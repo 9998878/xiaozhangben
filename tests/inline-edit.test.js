@@ -458,5 +458,5 @@ test('8.4 浮层滚动即关：外部 scroll 关闭，浮层内部 scroll 不误
 
 /* ============================== 汇总 ============================== */
 
-console.log('\n通过 ' + passCount + ' 项，失败 ' + failCount + ' 项');
+console.log('\n通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

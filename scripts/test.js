@@ -32,7 +32,9 @@ const results = files.map((file) => {
   const output = `${run.stdout || ''}${run.stderr || ''}`;
   /* 汇总协议：只认「通过 N / 失败 M（/ 观察项 K）」行。没有该行的文件仍按
      进程退出码判红绿，但 pass=null 不计入合计——合计是「已报告断言数」，
-     不是全断言计数（2.44.3 P3-2 口径明示，避免误读）。 */
+     不是全断言计数（2.44.3 P3-2 口径明示，避免误读）。
+     2.44.8 验收 P3-1：全部测试文件已统一该协议；退出 0 但未报告/零断言
+     的文件在末尾给警告，不再静默混绿。 */
   const m = output.match(/通过\s*(\d+)\s*\/\s*失败\s*(\d+)(?:\s*\/\s*观察项\s*(\d+))?/);
   return {
     file,
@@ -76,9 +78,24 @@ for (const r of results) {
   }
 }
 
-const unreported = results.filter((r) => r.pass == null).length;
+const unreported = results.filter((r) => r.pass == null);
+for (const r of unreported) {
+  console.log(`⚠ ${r.file} 未按「通过 N / 失败 M」协议报告断言数（按退出码判绿，请补汇总行）`);
+}
+/* 退出 0 但零断言同样给警告；scripts-status 在 status.js 嵌套口径下
+   防递归跳过报 0/0 属设计内（XZB_STATUS_RUN=1），不警告。 */
+const zeroReported = results.filter(
+  (r) =>
+    r.ok &&
+    r.pass != null &&
+    r.pass + r.fail + r.note === 0 &&
+    !(process.env.XZB_STATUS_RUN === '1' && r.file === 'scripts-status.test.js')
+);
+for (const r of zeroReported) {
+  console.log(`⚠ ${r.file} 退出 0 但零断言（请确认用例真的执行了）`);
+}
 console.log(
   `\n合计（已报告断言数）：${total.pass} 通过，${total.fail} 失败${total.note ? `，${total.note} 观察` : ''}，${files.length} 个文件` +
-    (unreported ? `（其中 ${unreported} 个未报告断言数，按退出码判绿）` : '')
+    (unreported.length ? `（其中 ${unreported.length} 个未报告断言数，按退出码判绿）` : '')
 );
 process.exit(failed.length ? 1 : 0);

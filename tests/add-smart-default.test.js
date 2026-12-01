@@ -232,5 +232,5 @@ test('3.5 收入类型独立窗口（type 匹配才计）', function () {
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');
-console.log('PASS ' + passCount + ' / FAIL ' + failCount);
+console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

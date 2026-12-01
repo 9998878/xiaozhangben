@@ -110,6 +110,7 @@
 - 导航键归一：2.44.7 的去重只管 install——直接访问 `/index.html`（或带 query 的启动变体）时 `networkFirst` 仍按请求键 `putInCache`，运行期会再存一份入口，绕过去重。本应用是单入口 SPA（hash 路由不产生新文档），`navigationKey()` 把导航的写缓存键与回退查找键统一归一到作用域根 `'./'`；`matchNavigation` 删除去重后永不命中的 `'./index.html'` 死分支，回退链简化为「归一键 → 离线提示」。回归 `tests/sw-cache.test.js` 2.7（在线导航 index.html 与 ?query 变体：缓存零新增键）。
 - 冒烟补拆块依赖断言（§6f）：`#/assistant` 访问后 `XZB.core.insightqa` 必须真值。manifest DEPS 漏写 `core-assistant→insight-qa` 时 `handleInsight` 静默降级 `handleQuery`，路由内容照样存在；frontend-perf 1.5 只锁声明不锁运行期，这条是唯一运行期闸门。
 - 文档体积口径：入口实测 1,308,974 B ≈ 1.31 MB，README/architecture/known-issues 统一更新（旧文 1.27/1.28 MB 为 2.44.2 时点口径）。
+- 测试侧修复（交付前验收 P1-1/P2-1/P3-1，业务代码零改动）：① exclude-stats 1.4 热力图用例补传固定月份 `M`——原不传 month 回落真实当前月，固定账期 2026-11 的数据跨月后必红（时钟炸弹，recurring-engine「固定日期 + 显式 today」范式漏套用）；② scripts-status 1.2 的「测试：」行断言放宽为全绿摘要与「N 个文件失败」两种合法输出——契约是 status 不崩、照常打印，不绑套件红绿；③ 8 个测试文件（add-smart-default / bill-import / bill-import-preview / budget-carryover / exclude-stats / habit / inline-edit / money-mask）汇总行统一为「通过 N / 失败 M」协议，失败不再漏出合计；`scripts/test.js` 对退出 0 但未报告/零断言的文件打警告（scripts-status 防递归 0/0 属设计内不警告），--json 协议不变。
 
 ## iOS 原生壳（Capacitor · 自签侧载）
 

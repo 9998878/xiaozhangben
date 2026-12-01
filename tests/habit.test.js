@@ -282,5 +282,5 @@ test('7.1 同一天 12:10 与 17:39 各一笔：傍晚查看也应命中（旧�
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');
-console.log('PASS ' + passCount + ' / FAIL ' + failCount);
+console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

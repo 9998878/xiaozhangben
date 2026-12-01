@@ -292,5 +292,5 @@ test('6.2 pickAccountId：按名称精确匹配，跳过已归档', function () 
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');
-console.log('PASS ' + passCount + ' / FAIL ' + failCount);
+console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

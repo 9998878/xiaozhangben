@@ -77,7 +77,9 @@ test('1.2 跳过 git 后仍打印版本、缓存名、测试合计和下一步',
   const output = runStatus(envWithoutGit()).stdout || '';
   check(/^版本：index\.html \d+\.\d+\.\d+ · sw xzb2-v\d+\.\d+\.\d+/m.test(output), '缺版本行：\n' + output);
   check(output.indexOf('缓存名：与版本一致') >= 0, '缓存名应与版本一致：\n' + output);
-  check(/^测试：\d+ 通过 \/ \d+ 文件全绿/m.test(output), '缺测试合计行：\n' + output);
+  /* 契约是「测试：」行照常打印，不绑套件红绿：全绿摘要与「N 个文件失败」
+     都是 status.js 的合法输出（2.44.8 验收 P2-1，红绿明细归 test.js 负责）。 */
+  check(/^测试：(\d+ 通过 \/ \d+ 文件全绿|\d+ 个文件失败)/m.test(output), '缺测试合计行：\n' + output);
   check(output.indexOf('node scripts/test.js && node scripts/check.js') >= 0, '缺下一步提示');
 });
 

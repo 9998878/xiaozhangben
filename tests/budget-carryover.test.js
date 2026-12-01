@@ -265,5 +265,5 @@ test('7.1 未开结转的分类不吸收上月剩余（同月两分类对照）'
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');
-console.log('PASS ' + passCount + ' / FAIL ' + failCount);
+console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

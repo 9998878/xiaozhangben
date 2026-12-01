@@ -215,5 +215,5 @@ test('3.2 没有账户：提示先去加账户，不打开预览弹层', functio
 
 /* ---------------- 汇总 ---------------- */
 
-console.log('\n通过 ' + passCount + ' 项，失败 ' + failCount + ' 项');
+console.log('\n通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

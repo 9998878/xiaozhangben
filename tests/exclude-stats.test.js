@@ -196,7 +196,9 @@ test('1.3 monthSummary 的 expenseCents 不含', function () {
 });
 
 test('1.4 日历热力图不含（walk 统一口径抽查）', function () {
-  const heat = statsApi.calendarHeatmap(modelBoth(), { bookId: BK });
+  /* 固定账期必须显式传月份（recurring-engine 范式）：不传 month 会回落到
+     真实当前月，测试数据在 2026-11，跨月后此用例必红（2.44.8 验收 P1-1）。 */
+  const heat = statsApi.calendarHeatmap(modelBoth(), M, { bookId: BK });
   const day = (heat.days || []).find((d) => d && d.date === M + '-06');
   check(!day || !day.expenseCents || day.expenseCents === 0, '06 当日热力为 0/不存在');
   const day5 = (heat.days || []).find((d) => d && d.date === M + '-05');
@@ -243,5 +245,5 @@ test('4.2 ai-insights buildMonthlyMetrics 含 excludeStats 过滤', function () 
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');
-console.log('PASS ' + passCount + ' / FAIL ' + failCount);
+console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

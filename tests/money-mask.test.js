@@ -120,5 +120,5 @@ test('3.1 XZB.app 异常形态（抛错）→ 不阻断显示', function () {
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');
-console.log('PASS ' + passCount + ' / FAIL ' + failCount);
+console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }
