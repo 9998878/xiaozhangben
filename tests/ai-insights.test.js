@@ -76,6 +76,10 @@ function findInlineBlock(marker) {
 
 const CORE_MARKERS = ['js/core/money.js', 'js/core/dates.js', 'js/core/schema.js'];
 const sandbox = { console, Date, JSON, Promise, Math, Number, String, Object, Array, isFinite };
+/* 2.44.9（F49）：定时器桩——记录 insightDelay 的等待时长并同步触发，便于断言 Retry-After 封顶 */
+sandbox.__delays = [];
+sandbox.setTimeout = function (fn, ms) { sandbox.__delays.push(ms); fn(); return 0; };
+sandbox.clearTimeout = function () {};
 sandbox.global = sandbox;
 vm.createContext(sandbox);
 
@@ -377,6 +381,34 @@ regCase('3.5 E_AS_NET_CONFIG（401/403/404 等）应归 config 桶，不得落 b
   const fake = fakeAssistant([{ ok: false, code: 'E_AS_NET_CONFIG' }]);
   const res = await withAssistant(fake, function () { return aiInsights.requestAiInsights(m, {}); });
   checkEq(res.reason, 'config', '配置类失败应归 config，当前 ' + JSON.stringify(res));
+});
+
+regCase('3.6 限流重试尊重 Retry-After：等待 retryAfterMs 后再发第二次（F49）', async function () {
+  const m = buildMetrics(buildRichDb());
+  sandbox.__delays.length = 0;
+  const fake = fakeAssistant([{ ok: false, code: 'E_AS_NET_RATE', retryAfterMs: 5000 }, AI_OK_JSON]);
+  const res = await withAssistant(fake, function () { return aiInsights.requestAiInsights(m, {}); });
+  checkEq(fake.calls.length, 2, '重试恰一次');
+  check(sandbox.__delays.indexOf(5000) >= 0, '重试前应等待 5000ms，实际 ' + JSON.stringify(sandbox.__delays));
+  checkEq(res.ok, true, '重试后成功');
+});
+
+regCase('3.7 Retry-After 超封顶按 15s 等（F49）', async function () {
+  const m = buildMetrics(buildRichDb());
+  sandbox.__delays.length = 0;
+  const fake = fakeAssistant([{ ok: false, code: 'E_AS_NET_RATE', retryAfterMs: 999999 }, AI_OK_JSON]);
+  await withAssistant(fake, function () { return aiInsights.requestAiInsights(m, {}); });
+  check(sandbox.__delays.indexOf(15000) >= 0, '应封顶 15000ms，实际 ' + JSON.stringify(sandbox.__delays));
+});
+
+regCase('3.8 超时重试不引入等待（无 Retry-After 可读）（F49）', async function () {
+  const m = buildMetrics(buildRichDb());
+  sandbox.__delays.length = 0;
+  const fake = fakeAssistant([{ ok: false, code: 'E_AS_NET_TIMEOUT' }, AI_OK_JSON]);
+  const res = await withAssistant(fake, function () { return aiInsights.requestAiInsights(m, {}); });
+  checkEq(fake.calls.length, 2, '重试恰一次');
+  checkEq(sandbox.__delays.length, 0, '超时重试不应 setTimeout 等待');
+  checkEq(res.ok, true, '重试后成功');
 });
 
 regCase('3.6 chat 抛异常 → 永不 reject，终态 bad', async function () {

@@ -836,6 +836,16 @@
 
   var INSIGHT_TIMEOUT_MS = 45000;  /* 实测 13s，留 3 倍余量 */
   var INSIGHT_MAX_TOKENS = 1500;
+  /* 2.44.9（F49）：限流重试尊重 Retry-After（mapStatus 已算好 retryAfterMs），封顶 15s。
+     与 plan 侧 R-04（不重试）口径分叉是有意取舍：insights 非交互阻塞、可后台重试一次；
+     plan 是用户当面等结果，不重试。两 surface 策略见 docs/architecture.md。 */
+  var INSIGHT_RETRY_AFTER_CAP = 15000;
+  function insightDelay(ms) {
+    var wait = Math.max(0, Number(ms) || 0);
+    /* 无等待或环境无定时器（测试沙箱）时立即继续，不引入额外宏任务 */
+    if (!wait || typeof setTimeout !== 'function') { return Promise.resolve(); }
+    return new Promise(function (resolve) { setTimeout(resolve, wait); });
+  }
   var INSIGHT_MAX_ITEMS = 5;       /* 全月最多 5 条 */
   var INSIGHT_EVIDENCE_MAX = 6;
   var AI_LEVELS = { red: 1, orange: 1, yellow: 1, info: 1 };
@@ -1528,13 +1538,15 @@
           currentOpts.extraBody = {};
           return llm.chat(messages, currentOpts).then(step);
         }
-        /* 超时 / 限流：保留去字段状态重试一次 */
+        /* 超时 / 限流：保留去字段状态重试一次。
+           2.44.9（F49）：限流先按 Retry-After 等待（封顶）再重试，不再立即撞第二次 429。 */
         if ((code === 'E_AS_NET_TIMEOUT' || code === 'E_AS_NET_RATE') && !retried) {
           retried = true;
           if (typeof o.onRetry === 'function') {
             try { o.onRetry(); } catch (error) { /* 回调失败不影响重试 */ }
           }
-          return llm.chat(messages, currentOpts).then(step);
+          var wait = code === 'E_AS_NET_RATE' ? Math.min(Number(res && res.retryAfterMs) || 0, INSIGHT_RETRY_AFTER_CAP) : 0;
+          return insightDelay(wait).then(function () { return llm.chat(messages, currentOpts); }).then(step);
         }
         if (code === 'E_AS_NET_TIMEOUT') { return { ok: false, reason: 'timeout' }; }
         if (code === 'E_AS_NET_RATE') { return { ok: false, reason: 'rate' }; }

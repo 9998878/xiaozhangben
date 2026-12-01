@@ -90,6 +90,14 @@ vm.runInContext(
   sandbox,
   { filename: 'js/modules/core-assistant.js' }
 );
+/* 2.44.9（F52）：加载真实 nl——parseCents 裸兜底移除后，金额识别必须走真 nl.parseAmount，
+   桩只覆盖 parse（置信度/分类），不再靠兜底捡数字。 */
+vm.runInContext(
+  fs.readFileSync(path.join(ROOT, 'js/modules/nl.js'), 'utf8'),
+  sandbox,
+  { filename: 'js/modules/nl.js' }
+);
+const REAL_NL = sandbox.XZB.Core.nl;
 
 const llm = sandbox.XZB.Core.assistant.llm;
 const asst = sandbox.XZB.Core.assistant;
@@ -125,7 +133,11 @@ function withNl(conf, categoryId, type) {
           matches: null, confidence: conf
         }
       };
-    }
+    },
+    /* 金额/日期解析保留真实引擎（F52：裸兜底已删，桩不得伪造金额识别） */
+    parseAmount: REAL_NL.parseAmount,
+    resolveDay: REAL_NL.resolveDay,
+    categoryAliases: REAL_NL.categoryAliases
   };
 }
 

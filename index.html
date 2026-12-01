@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.8';
+  XZB.version = '2.44.9';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -15210,7 +15210,7 @@ textarea::selection {
   var ACCOUNT_TYPES = ['cash', 'debit', 'wechat', 'alipay', 'credit', 'savings'];
   var TX_TYPES = ['expense', 'income', 'transfer'];
   var FREQS = ['daily', 'weekly', 'monthly', 'yearly'];
-  var SOURCES = ['manual', 'nl', 'recurring', 'import'];
+  var SOURCES = ['manual', 'nl', 'recurring', 'import', 'remote'];
   /* 报销标记：none 不涉及；pending 垫付未报；done 已报下来（本轮只写 none/pending） */
   var REIMBURSE_STATES = ['none', 'pending', 'done'];
   var SNAPSHOT_REASONS = ['auto', 'manual', 'pre-import', 'pre-restore', 'pre-migrate'];
@@ -24200,7 +24200,7 @@ textarea::selection {
     '金额（元）', '备注', '标签', '来源', '关联定期账单', '已删除'
   ];
   var TYPE_TEXT = { expense: '支出', income: '收入', transfer: '转账' };
-  var SOURCE_TEXT = { manual: '手动', nl: '一句话', recurring: '定期', import: '导入' };
+  var SOURCE_TEXT = { manual: '手动', nl: '一句话', recurring: '定期', import: '导入', remote: '云端' };
   var REASON_TEXT = {
     auto: '自动', manual: '手动', 'pre-import': '导入前',
     'pre-restore': '恢复前', 'pre-migrate': '迁移前'
@@ -32893,7 +32893,7 @@ textarea::selection {
 
 </script>
   <script>
-/* 小账本 2.44.8 · js/chunk-manifest.js · owner: frontend（T-02）：22 个 chunk 的产物/依赖真源 + URL 查表；纯数据，Node 可 require。 */
+/* 小账本 2.44.9 · js/chunk-manifest.js · owner: frontend（T-02）：22 个 chunk 的产物/依赖真源 + URL 查表；纯数据，Node 可 require。 */
 (function (global) {
   'use strict';
   var XZB = global.XZB || (global.XZB = {});

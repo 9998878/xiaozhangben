@@ -46,6 +46,13 @@
 
   function currentMonth() { return todayStr().slice(0, 7); }
 
+  /* 2.44.9（F40）：参考今天/月按 cx.today 优先（测试与日期覆盖场景一致），缺省真实今天。 */
+  function refToday(cx) {
+    var t = cx && typeof cx.today === 'string' ? cx.today : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : todayStr();
+  }
+  function refMonth(cx) { return refToday(cx).slice(0, 7); }
+
   function isMonth(v) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(v || '')); }
 
   function addMonth(key, delta) {
@@ -195,18 +202,21 @@
   }
 
   /* 句中可能同时出现「这个月」和「上月」（比较句），以最早出现的为准：
-   * 「这个月支出和上月比差在哪」问的是这个月，而不是上月。 */
-  function parseMonthIn(s) {
+   * 「这个月支出和上月比差在哪」问的是这个月，而不是上月。
+   * 2.44.9（F40）：参考月 ref 由调用方按 cx.today 传入（测试/日期覆盖场景一致），
+   * 缺省回落真实当前月。 */
+  function parseMonthIn(s, ref) {
+    var base = isMonth(ref) ? ref : currentMonth();
     var candidates = [];
     var m = /(\d{4})\s*年\s*(\d{1,2})\s*月/.exec(s);
     if (m) {
       var key = m[1] + '-' + pad2(Number(m[2]));
-      if (isMonth(key) && key <= currentMonth()) { candidates.push({ at: m.index, month: key }); }
+      if (isMonth(key) && key <= base) { candidates.push({ at: m.index, month: key }); }
     }
     m = /(\d{1,2})\s*月/.exec(s);
     if (m) {
-      var k2 = currentMonth().slice(0, 4) + '-' + pad2(Number(m[1]));
-      if (k2 > currentMonth()) { k2 = String(Number(currentMonth().slice(0, 4)) - 1) + '-' + pad2(Number(m[1])); }
+      var k2 = base.slice(0, 4) + '-' + pad2(Number(m[1]));
+      if (k2 > base) { k2 = String(Number(base.slice(0, 4)) - 1) + '-' + pad2(Number(m[1])); }
       if (isMonth(k2)) { candidates.push({ at: m.index, month: k2 }); }
     }
     m = /(上个月|上月)/.exec(s);
@@ -214,11 +224,11 @@
       /* 「比上月/和上月/跟上月」里的上月是比较基期，不是问句主语——跳过当月份 */
       var prefix = s.slice(Math.max(0, m.index - 2), m.index);
       if (!/[比和与同较跟]$/.test(prefix)) {
-        candidates.push({ at: m.index, month: addMonth(currentMonth(), -1) });
+        candidates.push({ at: m.index, month: addMonth(base, -1) });
       }
     }
     m = /(这个月|本月|当月)/.exec(s);
-    if (m) { candidates.push({ at: m.index, month: currentMonth() }); }
+    if (m) { candidates.push({ at: m.index, month: base }); }
     if (!candidates.length) { return ''; }
     candidates.sort(function (a, b) { return a.at - b.at; });
     return candidates[0].month;
@@ -272,10 +282,13 @@
     info = info || {};
 
     var cat = matchCategory(cx, s);
-    var month = parseMonthIn(s) ||
+    /* 2.44.9（F40）：默认月份按 cx.today 推导（测试/日期覆盖与 app 内一致），
+       不再一律用全局 currentMonth()（真实今天）。 */
+    var refMonth = (cx && /^\d{4}-\d{2}-\d{2}$/.test(String(cx.today || ''))) ? cx.today.slice(0, 7) : currentMonth();
+    var month = parseMonthIn(s, refMonth) ||
       (info.chip && info.chip.month) ||
       (info.last && info.last.month) ||
-      currentMonth();
+      refMonth;
     var months = parseMonthsIn(s) ||
       (info.chip && info.chip.rangeKey === '3m' ? 3 : (info.chip && info.chip.rangeKey === '6m' ? 6 : 0)) ||
       (info.last && info.last.months) || 1;
@@ -503,9 +516,9 @@
     var totalCents = bp ? Math.max(0, Math.round(Number(bp.totalCents) || 0)) : 0;
     var spentCents = bp ? Math.max(0, Math.round(Number(bp.spentCents) || 0)) : sum.expenseCents;
 
-    var isCurrent = p.month === currentMonth();
+    var isCurrent = p.month === refMonth(cx);
     var dim = daysInMonth(p.month);
-    var todayDate = Number(todayStr().slice(8, 10));
+    var todayDate = Number(refToday(cx).slice(8, 10));
     var daysElapsed = isCurrent ? Math.min(Math.max(1, todayDate), dim) : dim;
     var dailyAvg = Math.round(spentCents / daysElapsed);
     var projected = isCurrent ? dailyAvg * dim : spentCents;
@@ -560,12 +573,12 @@
 
   /* 节省模拟：纯计算，不改预算不改账 */
   function buildSave(cx, p) {
-    var month = p.month || currentMonth();
+    var month = p.month || refMonth(cx);
     var win = monthWindow(month, 1);
     var sum = sumWindow(cx, win.from, win.to, { withItems: false });
-    var isCurrent = month === currentMonth();
+    var isCurrent = month === refMonth(cx);
     var dim = daysInMonth(month);
-    var todayDate = Number(todayStr().slice(8, 10));
+    var todayDate = Number(refToday(cx).slice(8, 10));
     var daysLeft = isCurrent ? Math.max(0, dim - todayDate + 1) : 0; /* 含今天，与首页同口径 */
     var daysElapsed = isCurrent ? Math.min(Math.max(1, todayDate), dim) : dim;
     var dailyAvg = sum.expenseCents > 0 ? Math.round(sum.expenseCents / daysElapsed) : 0;
@@ -607,7 +620,7 @@
   /* 趋势：近 N 月支出序列 + 连续走高分类 */
   function buildTrend(cx, p) {
     var n = Math.max(2, Math.min(12, p.months || 3));
-    var endMonth = p.month || currentMonth();
+    var endMonth = p.month || refMonth(cx);
     var months = [];
     for (var i = n - 1; i >= 0; i -= 1) { months.push(addMonth(endMonth, -i)); }
     var series = [];

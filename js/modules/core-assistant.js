@@ -242,13 +242,9 @@
         else if (typeof mout === 'number' && Number.isInteger(mout)) { out = mout; }
       }
     }
-    if (out === null) {
-      var m = raw.replace(/[^\d.]/g, '');
-      if (m) {
-        var yuan = Number(m);
-        if (isFinite(yuan) && yuan > 0) { out = Math.round(yuan * 100); }
-      }
-    }
+    /* 2.44.9（F52）：裸数字兜底已删——旧版把非数字剥掉当元，会将 nl 明确拒绝的
+       「3号/15号」日期数字复活成金额（改错账/删错目标）。nl 与 money 都拒绝即返回
+       null，由上层 NO_AMOUNT 补问或日期分支承接；「35」这类裸数字 nl 本就接受。 */
     if (CENTS_CACHE_N >= CENTS_CACHE_MAX) { CENTS_CACHE = {}; CENTS_CACHE_N = 0; }
     CENTS_CACHE[raw] = out;
     CENTS_CACHE_N += 1;
@@ -303,6 +299,9 @@
       nowTime: /^\d{2}:\d{2}$/.test(String(raw.nowTime || '')) ? raw.nowTime : nowTime(),
       settings: settings,
       readonly: raw.readonly === true,
+      /* 2.44.9（F9）：洞察开关接设置项（默认开）——旧版 insightsEnabled 全仓无赋值方，
+         handleInsight 的死门永远不生效。settings.insightsEnabled=false 时回落普通查账。 */
+      insightsEnabled: settings.insightsEnabled !== false,
       accounts: accounts,
       categories: categories,
       liveAccounts: accounts.filter(function (a) { return a && a.archived !== true; }),
@@ -460,7 +459,10 @@
     /* 裸追问：「那交通呢？」「餐饮呢」——短句 + 呢结尾；太长的句子（比如「…花了多少呢」）
        不进这条，仍走普通查账。解析失败会在 handleInsight 里回落 query。 */
     { intent: 'insight', re: /^那?.{2,8}呢[?？]*$/ },
-    { intent: 'query', re: /(超过|大于|高于|不到|低于|少于|不少于)\s*\d+\s*(?:元|块)?\s*(?:的)?(支出|收入|花销|开销|转账|账)/ },
+    { intent: 'query', re: /(超过|大于|高于|不到|低于|少于|不少于|至多|不多于)\s*\d+\s*(?:元|块)?\s*(?:的)?(支出|收入|花销|开销|转账|账)/ },
+    /* 2.44.9（F34）：金额区间问句（「100到200的支出」）——旧版无单位区间不被任何
+       规则命中，detectIntent 兜底把末位数字当金额误归 create。 */
+    { intent: 'query', re: /\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:到|至)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:的)?(支出|收入|花销|开销|转账|账)/ },
     { intent: 'query', re: /(多少|几笔|几笔账|统计|汇总|合计|平均|查询|查一下|查一查|看看.*(账|花|支出|收入)|排行|占比)/ }
   ];
 
@@ -470,8 +472,11 @@
     /* 2.38.0：金额只解析一次（旧版守卫和兜底各调一次 parseCents） */
     var cents = parseCents(s);
     /* 记账守卫（在 insight 之前）：明确的记账句式即使带「预算/少花」等词也归 create，
-     * 例如「记一笔 加油 300 从预算出」「记一笔 少花点」——不能被吞成洞察问答。 */
-    if (cents && /^记(一笔|一记|个|上|下|一笔账)/.test(s)) { return 'create'; }
+     * 例如「记一笔 加油 300 从预算出」「记一笔 少花点」——不能被吞成洞察问答。
+     * 2.44.9（F54）：去掉 cents 条件——「记一笔工资」（无金额）旧版归 unknown 回「没听懂」，
+     * 现在归 create 由 parseCreate 的 NO_AMOUNT 补问承接（本地补问状态机完备）。
+     * 同批允许「请/帮我/帮忙」前缀（与 stripKnown 同口径），「帮我记一笔」不再掉聊天。 */
+    if (/^(请|帮我|帮忙)?记(一笔|一记|个|上|下|一笔账)/.test(s)) { return 'create'; }
     for (var i = 0; i < INTENT_RULES.length; i += 1) {
       if (INTENT_RULES[i].re.test(s)) { return INTENT_RULES[i].intent; }
     }
@@ -797,15 +802,25 @@
     if (/昨天|昨日/.test(s)) { var y = addDays(today, -1); return { key: 'yesterday', from: y, to: y, label: '昨天' }; }
     if (/大前天/.test(s)) { var d3 = addDays(today, -3); return { key: 'd3', from: d3, to: d3, label: '大前天' }; }
     if (/前天/.test(s)) { var q = addDays(today, -2); return { key: 'before', from: q, to: q, label: '前天' }; }
+    /* 2.44.9（F45）：单日词委托 nl 日期引擎（明天/后天/大后天/周X/上周X/下周X/N号/
+       M月D日/组合月日等），必须先于「上周/本月」等范围词——否则「上周三」被「上周」
+       吞掉答整周。nl 缺失时退回下方手写词表（ resilience）。 */
+    var nl = nlApi();
+    if (nl && typeof nl.resolveDay === 'function') {
+      var day = nl.resolveDay(s, { today: today });
+      if (day && day.ok) { return { key: 'day', from: day.date, to: day.date, label: day.raw }; }
+    }
     if (/上周末/.test(s)) { return weekendRange(cx, -1); }
     if (/下周末/.test(s)) { return weekendRange(cx, 1); }
     if (/本周末|这周末|周末/.test(s)) { return weekendRange(cx, 0); }
     if (/上上周/.test(s)) { return weekRange(cx, -2); }
     if (/本周|这周|这星期/.test(s)) { return weekRange(cx, 0); }
     if (/上周|上个星期|上星期/.test(s)) { return weekRange(cx, -1); }
+    if (/下周|下星期|下个星期|下礼拜|下个礼拜/.test(s)) { return weekRange(cx, 1); }
     if (/上上个月|上上月/.test(s)) { return monthRangeOf(cx, -2); }
     if (/上个月|上月/.test(s)) { return monthRangeOf(cx, -1); }
     if (/这个月|本月|这月/.test(s)) { return monthRangeOf(cx, 0); }
+    if (/下个月|下月/.test(s)) { return monthRangeOf(cx, 1); }
     if (/今年|本年/.test(s)) {
       var y0 = today.slice(0, 4);
       return { key: 'year', from: y0 + '-01-01', to: today.slice(0, 4) + '-12-31', label: y0 + ' 年' };
@@ -845,7 +860,9 @@
         return monthBlock(Number(today.slice(0, 4)), mm);
       }
     }
-    return monthRangeOf(cx, 0);
+    var fb = monthRangeOf(cx, 0);
+    fb.fallback = true;
+    return fb;
   }
 
   function monthBlock(year, month) {
@@ -861,8 +878,8 @@
     var year = d.getFullYear();
     var month = d.getMonth() + 1;
     var block = monthBlock(year, month);
-    block.label = (offset === 0 ? '本月' : '上月') + '（' + year + ' 年 ' + month + ' 月）';
-    block.key = offset === 0 ? 'thisMonth' : 'lastMonth';
+    block.label = (offset === 0 ? '本月' : (offset === 1 ? '下月' : '上月')) + '（' + year + ' 年 ' + month + ' 月）';
+    block.key = offset === 0 ? 'thisMonth' : (offset === 1 ? 'nextMonth' : 'lastMonth');
     return block;
   }
 
@@ -880,7 +897,7 @@
     }
     var from = offset === 0 ? start : addDays(start, 7 * offset);
     var to = addDays(from, 6);
-    return { key: offset === 0 ? 'week' : 'lweek', from: from, to: to, label: (offset === 0 ? '本周' : '上周') + '（' + from.slice(5) + '–' + to.slice(5) + '）' };
+    return { key: offset === 0 ? 'week' : (offset === 1 ? 'nweek' : 'lweek'), from: from, to: to, label: (offset === 0 ? '本周' : (offset === 1 ? '下周' : '上周')) + '（' + from.slice(5) + '–' + to.slice(5) + '）' };
   }
 
   /* ============================== 记账计划 ============================== */
@@ -944,7 +961,11 @@
       defaulted: {},
       issues: [],
       matches: null,
-      confidence: 0
+      confidence: 0,
+      /* 2.44.9（F53）：nl 的多金额/多日期/非法日期回落等警告与多解释候选不再丢弃，
+         挂到 item 上由 previewRows 汇总上屏——last-wins 口径的唯一缓解措施接通。 */
+      warnings: [],
+      candidates: null
     };
 
     var parsed = null;
@@ -969,6 +990,8 @@
       item.toAccountId = best.toAccountId || '';
       item.matches = best.matches || null;
       item.confidence = Number(best.confidence) || 0;
+      item.warnings = Array.isArray(parsed.warnings) ? parsed.warnings.slice() : [];
+      item.candidates = Array.isArray(parsed.candidates) && parsed.candidates.length > 1 ? parsed.candidates.slice() : null;
     } else {
       var partial = parsed && parsed.partial ? parsed.partial : null;
       if (partial) {
@@ -1118,10 +1141,16 @@
         defaulted: item.defaulted,
         future: !!item.future,
         issues: item.issues.slice(),
-        dup: !!item.dupOf
+        dup: !!item.dupOf,
+        warnings: (item.warnings || []).slice()
       });
       var j;
       for (j = 0; j < item.issues.length; j += 1) { warnings.push('第 ' + (i + 1) + ' 笔：' + item.issues[j].message); }
+      /* 2.44.9（F53）：nl 警告上屏（多金额取最后一个/多日期/非法日期回落等） */
+      var iw = item.warnings || [];
+      for (j = 0; j < iw.length; j += 1) { warnings.push('第 ' + (i + 1) + ' 笔：' + iw[j]); }
+      if (item.candidates && item.candidates.length > 1) { warnings.push('第 ' + (i + 1) + ' 笔可能有多种理解，已按最可能的一种记账，请核对'); }
+      if (item.confidence > 0 && item.confidence < 0.45) { warnings.push('第 ' + (i + 1) + ' 笔识别把握较低，请核对金额与分类'); }
       if (item.dupOf) { warnings.push('第 ' + (i + 1) + ' 笔和已有账目很像，确认后再保存'); }
       if (item.future) { warnings.push('第 ' + (i + 1) + ' 笔是未来日期，请确认'); }
     }
@@ -1237,9 +1266,13 @@
     }
     /* 3) 条件筛选；「把 28 那笔改成 30」里改成后面的金额是新值，不是筛选条件 */
     var directive = String(s).replace(/(改成|改为|调成|换成|更正为|变成)\s*[^，,；;、\s]*$/, '');
-    var cents = parseCents(directive === s ? s : directive);
+    var basis = directive === s ? s : directive;
+    var cents = parseCents(basis);
     var kind = typeFromText(s).type;
-    var range = /(今天|昨天|前天|本周|上周|本月|上个月|上月|今年|去年|\d+月)/.test(s) ? resolveRange(s, cx) : null;
+    /* 2.44.9（F52/F45）：日期门委托 resolveRange（含 nl 单日词），fallback=无日期条件；
+       basis 已剥「改成…」尾巴——新值不参与目标筛选，「删除15号那笔」按日期定位。 */
+    var rr = resolveRange(basis, cx);
+    var range = rr.fallback ? null : rr;
     var cat = resolveCategory(s, kind || null, cx);
     var pool = (cx.db.transactions || []).filter(function (tx) {
       if (!tx || tx.deleted === true) { return false; }
@@ -1278,17 +1311,28 @@
     var cents = parseCents(replaceText) || parseCents(s);
     var cat = resolveCategory(s, target.type, cx);
     var acct = resolveAccount(s, cx);
-    var range = /(今天|昨天|前天|本周|上周|本月|上个月|上月|今年|去年|\d+月|\d+日)/.test(s) ? resolveRange(s, cx) : null;
+    /* 2.44.9（F52/F45）：日期门委托 resolveRange；replaceText 里的有效日期（新值）
+       优先于整句，避免「把昨天那笔改成明天」被目标描述里的日期吞掉。
+       「改成3号」的金额污染由 parseCents 裸兜底移除根治（nl 掩码日期 span）。 */
+    var rre = replaceText ? resolveRange(replaceText, cx) : null;
+    var rr = (rre && !rre.fallback) ? rre : resolveRange(s, cx);
+    var range = rr.fallback ? null : rr;
+    var dateish = replaceText && /(\d+\s*[日号]|[明今昨前大后]天|周[一二三四五六日天末]|星期[一二三四五六日天])/.test(replaceText);
     var newType = typeFromText(s).type;
     var patch = {};
     var issues = [];
+    /* 2.44.9（F52）：replaceText 是日期样但解析不出有效日期（如「32号」）→ 明确报日期错，
+       不再静默落成金额修改或「没听出要改哪个字段」。 */
+    if (dateish && !(rre && !rre.fallback)) {
+      issues.push({ field: 'date', code: E.DATE_INVALID, message: M.E_AS_DATE });
+    }
     if (cents && cents !== Number(target.amountCents)) { patch.amountCents = cents; }
     if (cat.ok && cat.id !== target.categoryId) { patch.categoryId = cat.id; }
     if (acct.ok && acct.id !== target.accountId) { patch.accountId = acct.id; }
     if (range && range.from === range.to && range.from !== target.date) { patch.date = range.from; }
     if (!patch.amountCents && !patch.categoryId && !patch.accountId && !patch.date) {
-      /* 「把刚才那笔改成收入」：类型替换 */
-      if (newType && newType !== target.type) {
+      /* 「把刚才那笔改成收入」：类型替换（已有日期等 issue 时不抢先成功） */
+      if (newType && newType !== target.type && !issues.length) {
         return {
           ok: true,
           plan: {
@@ -1303,11 +1347,11 @@
           }
         };
       }
-      issues.push({ field: 'patch', code: E.UNKNOWN, message: '没听出要改哪个字段（金额/分类/账户/日期）' });
+      if (!issues.length) { issues.push({ field: 'patch', code: E.UNKNOWN, message: '没听出要改哪个字段（金额/分类/账户/日期）' }); }
     }
     var values = Object.assign({}, target, patch, { updatedAt: nowIso() });
     if (issues.length) {
-      return { ok: false, code: E.UNKNOWN, message: issues[0].message, target: target };
+      return { ok: false, code: issues[0].code || E.UNKNOWN, message: issues[0].message, target: target };
     }
     return {
       ok: true,
@@ -1368,7 +1412,9 @@
       note: short(item.note, MAX_NOTE),
       tags: item.tags || [],
       photoIds: [],
-      source: 'nl',
+      /* 2.44.9（F20）：来源标记随 item——云端装配标 'remote'，本地 nl 标 'nl'，
+         不再一律 'nl'（来源审计失真）。schema SOURCES 已含 'remote'。 */
+      source: item.source === 'remote' ? 'remote' : 'nl',
       reimburse: 'none'
     };
     if (schema && typeof schema.createTransaction === 'function') {
@@ -1455,7 +1501,10 @@
         }
         var exist = findIn(cx.db.transactions || [], tx.id);
         if (exist) {
-          if (sameTx(exist, tx)) { existing.push({ index: i, id: tx.id, same: true }); }
+          if (exist.deleted === true) {
+            /* 2.44.9（F18）：同 id 已软删 → 按新建重建（applyPlan 原位复活），
+               不再报「这笔账已经存在且内容不同」让用户困惑。 */
+          } else if (sameTx(exist, tx)) { existing.push({ index: i, id: tx.id, same: true }); }
           else { errors.push({ index: i, field: 'id', code: E.CONFLICT_ID, message: M.E_AS_CONFLICT_ID }); }
         }
       }
@@ -1492,6 +1541,12 @@
         if (item.issues.length) { continue; }
         var tx = txOfItem(item, plan, cx);
         var exist = findIn(working.transactions, tx.id);
+        if (exist && exist.deleted === true) {
+          /* 2.44.9（F18）：软删同 id 原位复活，避免 push 出重复 id（findIn 只取首条）。 */
+          working.transactions[working.transactions.indexOf(exist)] = tx;
+          result.created.push(tx.id);
+          continue;
+        }
         if (exist && sameTx(exist, tx)) { result.skipped.push(tx.id); continue; }
         working.transactions.push(tx);
         result.created.push(tx.id);
@@ -1501,6 +1556,12 @@
     if (plan.kind === 'update') {
       var target = findIn(working.transactions, plan.edit.ids[0]);
       if (!target) { return { ok: false, code: E.STALE, message: M.E_AS_STALE }; }
+      /* 2.44.9（F19）：staleness/deleted 复核移入 commit 克隆内——preflight 与 commit
+         之间若云端 sync restore 改写同笔，旧版照改不误（竞态窗）。preflight 保留做快速失败。 */
+      if (target.deleted === true) { return { ok: false, code: E.TARGET_MISSING, message: M.E_AS_TARGET_MISSING }; }
+      if (plan.edit.base && plan.edit.base.updatedAt && target.updatedAt !== plan.edit.base.updatedAt) {
+        return { ok: false, code: E.STALE, message: M.E_AS_STALE };
+      }
       if (plan.edit.replaceType && plan.edit.replaceType !== target.type) {
         /* 类型替换：同一事务里软删旧账 + 新建账目 */
         var stamp = nowIso();
@@ -1537,6 +1598,11 @@
     if (plan.kind === 'delete') {
       var victim = findIn(working.transactions, plan.edit.ids[0]);
       if (!victim) { return { ok: false, code: E.STALE, message: M.E_AS_STALE }; }
+      /* 2.44.9（F19）：commit 克隆内复核 deleted/staleness（同 update）。 */
+      if (victim.deleted === true) { return { ok: false, code: E.TARGET_MISSING, message: M.E_AS_TARGET_MISSING }; }
+      if (plan.edit.base && plan.edit.base.updatedAt && victim.updatedAt !== plan.edit.base.updatedAt) {
+        return { ok: false, code: E.STALE, message: M.E_AS_STALE };
+      }
       var at = nowIso();
       victim.deleted = true;
       victim.deletedAt = at;
@@ -1580,15 +1646,20 @@
     var quoted = s.match(/[「“"『]([^」”"』]{1,20})[」”"』]/);
     if (quoted) { filter.keyword = quoted[1]; }
 
-    var ge = s.match(/(?:超过|大于|高于|至少|不少于|>=?)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
+    /* 2.44.9（F34）：下界扫描前先掩码上界词——旧版「不超过100」里的「超过」被下界
+       正则命中，min=max=10000 变等值筛选；「不少于」里的「少于」同理污染上界。
+       区间第二数单位改可选（「100到200」不带单位也认），但排除日期语境（3到5号/8月到9月）。 */
+    var ge = s.replace(/不超过|不多于|不大于|不高于/g, ' ').match(/(?:超过|大于|高于|至少|不少于|>=?)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
     if (ge) { filter.minCents = Math.round(Number(ge[1]) * 100); }
-    var le = s.match(/(?:不到|低于|少于|不超过|至多|<=?)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
+    var le = s.replace(/不少于|不低于/g, ' ').match(/(?:不到|低于|少于|不超过|至多|<=?)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
     if (le) { filter.maxCents = Math.round(Number(le[1]) * 100); }
-    var between = s.match(/(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:到|至|-|~)\s*(\d+(?:\.\d+)?)\s*(?:元|块)/);
+    var between = s.match(/(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:到|至)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?(?![日号月\d])/) ||
+      s.match(/(\d+(?:\.\d+)?)\s*(?:元|块)?\s*[-~]\s*(\d+(?:\.\d+)?)\s*(?:元|块)/);
     if (between) {
       filter.minCents = Math.round(Number(between[1]) * 100);
       filter.maxCents = Math.round(Number(between[2]) * 100);
     }
+    filter.rangeFallback = !!range.fallback;
 
     /* 多轮：这句没说的维度沿用上一轮 */
     if (prev && prev.filter) {
@@ -1601,12 +1672,13 @@
         filter.minCents = prevFilter.minCents || 0;
         filter.maxCents = prevFilter.maxCents || 0;
       }
-      if (!/(今天|昨天|前天|本周|上周|本月|上个月|上月|今年|去年|近|月|年|日)/.test(s)) {
+      if (!/(今天|昨天|前天|大前天|明天|明日|后天|大后天|本周|上周|下周|周末|本月|上个月|上月|下个月|下月|今年|去年|明年|近|月|年|日|号|周|星期|礼拜)/.test(s)) {
         filter.from = prevFilter.from;
         filter.to = prevFilter.to;
         filter.label = prevFilter.label;
         filter.month = prevFilter.month || '';
         filter.inheritedRange = true;
+        filter.rangeFallback = false;
       }
     }
 
@@ -1624,11 +1696,21 @@
     for (i = 0; i < list.length; i += 1) {
       var tx = list[i];
       if (!tx || tx.deleted === true) { continue; }
+      /* 2.44.9（F39）：与 sumWindow/统计页/洞察同口径——「不计收支」的账不进查询合计。
+         findTargets 不加此过滤（不计收支的账仍是真实账，要能改能删）。 */
+      if (tx.excludeStats === true) { continue; }
       if (filter.bookId && tx.bookId !== filter.bookId) { continue; }
       if (tx.date < filter.from || tx.date > filter.to) { continue; }
       if (filter.type && tx.type !== filter.type) { continue; }
       if (filter.categoryId && (tx.categoryId || '') !== filter.categoryId) { continue; }
-      if (filter.accountId && tx.accountId !== filter.accountId) { continue; }
+      /* 2.44.9（F36）：转账账户筛选双边——「微信转出去多少」旧版只匹配 accountId，
+         漏掉现金→微信的转账。转账匹配 accountId 或 toAccountId（账户参与口径）；
+         非转账仍只匹配 accountId。 */
+      if (filter.accountId) {
+        if (tx.type === 'transfer') {
+          if (tx.accountId !== filter.accountId && tx.toAccountId !== filter.accountId) { continue; }
+        } else if (tx.accountId !== filter.accountId) { continue; }
+      }
       if (filter.minCents && Number(tx.amountCents) < filter.minCents) { continue; }
       if (filter.maxCents && Number(tx.amountCents) > filter.maxCents) { continue; }
       if (filter.keyword) {
@@ -1839,6 +1921,43 @@
     return out;
   }
 
+  /* 2.44.9（F29）：云端追问的持久补问态承接。
+     need_clarify 落 pending.field='remote-clarify'（带原话 raw + 选项），下一轮把
+     「原话 + 补答」合并交本地状态机解析——仍是用户自己的话，不涉历史流水（R-11 不破）。
+     选项 value 为 tx_id 时转目标选择（answerTarget）。参照 Rasa collect / LangGraph resume。 */
+  function resumeRemoteClarify(input, state, cx) {
+    var p = state.pending;
+    var s = norm(input);
+    if (!s || !p) { return null; }
+    if (isCancelText(s)) {
+      state.pending = null;
+      state.conflictText = '';
+      return { state: state, reply: { kind: 'hint', text: '好，这批不记了。想记账直接说一句就行。', options: [] } };
+    }
+    var answer = s;
+    var chosen = null;
+    for (var i = 0; i < (p.options || []).length; i += 1) {
+      var opt = p.options[i];
+      if (opt && (s === String(opt.value) || s === String(opt.label))) { chosen = opt; break; }
+    }
+    if (chosen && /^tx_/i.test(String(chosen.value))) {
+      state.pending = {
+        field: 'target', code: E.TARGET_MULTI,
+        intent: p.intent === 'delete' ? 'delete' : 'update',
+        raw: p.raw, question: '要改哪一笔？', options: p.options
+      };
+      var picked = answerTarget(String(chosen.value), state, cx);
+      if (picked) { return picked; }
+      state.pending = null;
+      return null;
+    }
+    if (chosen) { answer = String(chosen.label || chosen.value); }
+    var merged = norm(String(p.raw || '') + ' ' + answer);
+    state.pending = null;
+    state.conflictText = '';
+    return respond(merged, state, cx);
+  }
+
   /* respond(text, state, cx) → { state, reply }；纯计算，不写库、不写 DOM。 */
   function respond(text, state, cx) {
     var next = cloneState(state);
@@ -1857,6 +1976,13 @@
         state: next,
         reply: { kind: 'hint', text: '好，这批不记了。想记账直接说一句就行。', options: [] }
       };
+    }
+
+    /* 1c) 2.44.9（F29）：云端追问的补答——合并原话+补答交本地承接，
+       必须先于 detectIntent（否则选项 value 如 expense 被判 unknown 掉进聊天）。 */
+    if (next.pending && next.pending.field === 'remote-clarify') {
+      var remoteResume = resumeRemoteClarify(input, next, cx);
+      if (remoteResume) { return remoteResume; }
     }
 
     /* 1b) 草稿冲突的按钮/口语指令要先于补问处理：
@@ -1889,6 +2015,15 @@
 
     /* 2) 待确认草稿 + 新指令 → 先问「继续编辑 / 放弃草稿」 */
     if (next.draft && intent !== 'undo') {
+      /* 2.44.9（F3）：控制词+新账尾巴的复合句（「算了，记午饭35」「继续记一笔午饭35」）
+         直接丢旧草稿、解析新账，不再弹冲突气泡或只回「不记了」让新账蒸发。 */
+      var compound = input.match(/^(算了|不用了|不记了|不要了|放弃|丢掉|重来|取消|继续|接着|保留)[，,、\s]*(.*)$/);
+      if (compound && compound[2]) {
+        var tail = compound[2].replace(/^(记一笔|再记一笔|记|再记)\s*/, '');
+        if (tail && detectIntent(tail) === 'create') {
+          return switchToNewEntry(tail, next, cx);
+        }
+      }
       var resumed = tryResume(input, next, cx);
       if (resumed) { return resumed; }
       next.conflictText = input;
@@ -1928,8 +2063,10 @@
   }
 
   function tryResume(input, state, cx) {
-    /* 2.32.2：按钮传的是 value（keep/drop），旧版只认中文，点了没反应 */
-    if (/^(继续|接着|再改|保留|不放弃|keep)/.test(input)) {
+    /* 2.32.2：按钮传的是 value（keep/drop），旧版只认中文，点了没反应。
+       2.44.9（F3）：改全锚定，与 isCancelText/isResumeControl 同口径——
+       旧版前缀匹配会把「算了，记午饭35」的尾巴吞掉，新账蒸发。 */
+    if (/^(继续|接着|再改|保留|不放弃|keep)(编辑上一批|上一批|这次)?$/.test(input)) {
       state.conflictText = '';
       /* 旧批还有没补完的字段：把原来的补问连同选项一起端回来 */
       if (state.pending && state.draft) {
@@ -1950,7 +2087,7 @@
         reply: previewReply(state.draft, cx, '接着改这一批')
       };
     }
-    if (/^(放弃|丢掉|取消|重新|算了|不用了|不了|不要了|重来|清空|drop)/.test(input)) {
+    if (/^(放弃|丢掉|取消|重新|算了|不用了|不了|不要了|不记了|先不|重来|清空|drop)(并重新解析|编辑上一批|上一批|这次|吧|了|啦)?$/.test(input)) {
       var retryRaw = state.conflictText || '';
       state.draft = null;
       state.pending = null;
@@ -2111,8 +2248,17 @@
       if (opt && (input === String(opt.label) || input === String(opt.value))) { chosen = opt; break; }
     }
 
-    if (pending.field === 'amount' || /^(金额|钱)/.test(input)) {
-      var cents = parseCents(input);
+    if (pending.field === 'amount') {
+      /* 2.44.9（F6）：金额分支只认当前字段——旧版 /^(金额|钱)/ 与字段无关，
+         补问账户时答「钱包」被「钱」劫持进金额分支报 NO_AMOUNT。
+         2.44.9（F6b）：补金额时答的是另一笔完整账（不同分类+金额，如旧午饭笔答「打车15」）
+         → 转新账，不再把金额吸收进旧笔、分类却不切换。 */
+      var probeCents = parseCents(input);
+      var probeCat = resolveCategory(input, item.type === 'income' ? 'income' : 'expense', cx);
+      if (probeCents && probeCat.ok && item.categoryId && probeCat.id !== item.categoryId) {
+        return switchToNewEntry(input, state, cx);
+      }
+      var cents = probeCents;
       if (!cents) {
         return { state: state, reply: { kind: 'clarify', text: M.E_AS_NO_AMOUNT, code: E.NO_AMOUNT } };
       }
@@ -2269,6 +2415,8 @@
 
   function buildQueryAnswer(totals, cx) {
     var head = analyzeFilterText(totals.filter, cx);
+    /* 2.44.9（F45）：没说时间词时明示「按本月统计」，不再静默拿本月数据作答。 */
+    if (totals.filter.rangeFallback) { head += '（没说时间，按本月统计）'; }
     if (!totals.count) {
       return { text: head + '：没有匹配的账目。' };
     }
@@ -3494,7 +3642,7 @@
       time: cx.nowTime,
       note: '',
       tags: [],
-      source: 'nl',
+      source: 'remote',
       defaulted: {},
       issues: [],
       matches: null,
@@ -3706,7 +3854,10 @@
     }
     if (hasOwn(p, 'date') && typeof p.date === 'string' && p.date.trim()) {
       var day = dateOf(p.date, cx);
-      if (day.ok && day.given && day.date !== target.date) { out.date = day.date; }
+      /* 2.44.9（F25）：非法日期不再静默丢弃——旧版不进 patch 也不报错，回落本地
+         buildUpdatePlan 后叠加 F52 可能转成金额修改。现在明确报日期错。 */
+      if (!day.ok) { return { ok: false, code: E.DATE_INVALID }; }
+      if (day.given && day.date !== target.date) { out.date = day.date; }
     }
     return { ok: true, values: out };
   }
@@ -3750,7 +3901,8 @@
 
     var patch = patchOf(edit.patch, target, cx);
     if (!patch.ok) {
-      return askFail(patch.code, patch.code === E.NO_AMOUNT ? M.E_AS_NO_AMOUNT : M.E_AS_INVALID, []);
+      var patchMsg = patch.code === E.NO_AMOUNT ? M.E_AS_NO_AMOUNT : (patch.code === E.DATE_INVALID ? M.E_AS_DATE : M.E_AS_INVALID);
+      return askFail(patch.code, patchMsg, []);
     }
     var values = patch.values;
     var replaceType = null;
@@ -4027,6 +4179,11 @@
     }
     s = s.replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
     if (!s) { return ''; }
+    /* 2.44.9（F51）：模型把聊天当解析任务误返 plan JSON 时，不得把裸 JSON 上屏——
+       识别为合法 JSON 即清空，交回 localReply 兜底。 */
+    if (s.charAt(0) === '{' || s.charAt(0) === '[') {
+      try { JSON.parse(s); return ''; } catch (error) { /* 不是合法 JSON，照常当文本 */ }
+    }
     return short(s, CHAT_MAX_REPLY);
   }
 
@@ -4146,6 +4303,15 @@
           return;
         }
       }
+      /* 2.44.9（F29）：云端追问/多目标待答时，补答先交本地承接（合并原话+补答 / 点选目标），
+         不得让选项 value（expense/income/tx_id）掉进自由聊天把原账丢了。 */
+      if (state && state.pending && (state.pending.field === 'remote-clarify' || state.pending.field === 'target')) {
+        var rcOut = respond(text, state, ctx);
+        if (rcOut && rcOut.reply) {
+          resolve({ state: rcOut.state, reply: rcOut.reply, mode: 'local', reason: '' });
+          return;
+        }
+      }
       /* 2.29.2：自由对话兜底——本地意图听不懂的句子直接走聊天出口（先本地判意图，
          不为这类句子白等一次解析）；失败照常回落本地。 */
       if (detectIntent(text) === 'unknown') {
@@ -4205,7 +4371,24 @@
       }
       var ask = remoteClarify(proposal);
       if (!ask) { return null; }
-      return { state: cloneState(state), reply: ask, mode: 'online', reason: '' };
+      /* 2.44.9（F29）：追问落持久 pending——旧版 cloneState 不写 pending，
+         下一轮选项 value 被判 unknown 掉进聊天，原账永久丢失。 */
+      var nextClarify = cloneState(state);
+      var askOpts = ask.options || [];
+      var hasTxOpt = askOpts.some(function (o) { return o && /^tx_/i.test(String(o.value)); });
+      if (hasTxOpt) {
+        nextClarify.pending = {
+          field: 'target', code: E.TARGET_MULTI,
+          intent: detectIntent(text) === 'delete' ? 'delete' : 'update',
+          raw: norm(text), question: ask.text, options: askOpts
+        };
+      } else {
+        nextClarify.pending = {
+          field: 'remote-clarify', code: ask.code,
+          raw: norm(text), question: ask.text, options: askOpts
+        };
+      }
+      return { state: nextClarify, reply: ask, mode: 'online', reason: '' };
     }
     if (intent === 'query') {
       var q = remoteQuery(proposal, text, ctx, state);
@@ -4222,9 +4405,23 @@
     var built = buildPlan(proposal, text, ctx, state);
     if (!built || built.ok !== true) {
       if (built && built.ask) {
+        /* 2.44.9（F29）：装配阶段的追问（多目标/非法日期等）同样落持久 pending，
+           多目标选项可点选（answerTarget），其余走 remote-clarify 合并承接。 */
+        var nextAsk = cloneState(state);
+        var bOpts = built.options || [];
+        var bHasTx = built.code === E.TARGET_MULTI || bOpts.some(function (o) { return o && /^tx_/i.test(String(o.value)); });
+        if (bHasTx) {
+          nextAsk.pending = {
+            field: 'target', code: built.code,
+            intent: detectIntent(text) === 'delete' ? 'delete' : 'update',
+            raw: norm(text), question: built.question, options: bOpts
+          };
+        } else {
+          nextAsk.pending = { field: 'remote-clarify', code: built.code, raw: norm(text), question: built.question, options: bOpts };
+        }
         return {
-          state: cloneState(state),
-          reply: { kind: 'clarify', text: built.question, code: built.code, options: built.options || [] },
+          state: nextAsk,
+          reply: { kind: 'clarify', text: built.question, code: built.code, options: bOpts },
           mode: 'online',
           reason: ''
         };

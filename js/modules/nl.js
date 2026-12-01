@@ -549,6 +549,7 @@
       var hasUnit = false;
       var unitName = '';
       var error = '';
+      var embeddedModel = false;
 
       if (frac && frac.length > 3) {
         error = 'precision';
@@ -656,13 +657,20 @@
         if (next === ',' || next === '.') { error = 'invalid'; }
         if (!error) { cents = arabicCents(core, frac); }
         end = coreEnd;
+        /* 2.44.9（F43）：裸数字嵌在「汉字+数字+汉字」中间且无单位（苹果13手机壳）——
+           可能是产品型号而非金额。保守起见仍解析（避免误伤正常记账），但标记 embedded，
+           由 chooseAmountToken 产出「可能是型号」警告供用户核对（警告经 F53 上屏）。 */
+        var prevCh = tokenStart > 0 ? work.charAt(tokenStart - 1) : '';
+        if (!frac && /[一-龥]/.test(prevCh) && /[一-龥]/.test(next)) {
+          embeddedModel = true;
+        }
       }
 
       if (error) { cents = null; }
       pushAmountToken(tokens, {
         start: tokenStart, end: end, raw: work.slice(tokenStart, end),
         cents: cents, hasUnit: hasUnit, unit: unitName,
-        source: 'arabic', error: error
+        source: 'arabic', error: error, embedded: embeddedModel
       });
       re.lastIndex = Math.max(re.lastIndex, end);
     }
@@ -779,6 +787,10 @@
     }
     if (chosen.cents <= 0 || chosen.cents > MAX_CENTS) {
       return { ok: false, code: E_AMOUNT, token: chosen };
+    }
+    /* 2.44.9（F43）：嵌词裸数字可能是型号——产出核对警告（不改有效性，保守）。 */
+    if (chosen.embedded && !chosen.hasUnit) {
+      pushWarning(warnings, '「' + chosen.raw + '」嵌在词语中间，可能是型号而非金额，请核对');
     }
     return { ok: true, token: chosen };
   }
@@ -1148,6 +1160,29 @@
       spans: spans,
       warnings: warnings
     };
+  }
+
+  /* 2.44.9（F45/F52）：单日日期解析对外出口——core-assistant 的 resolveRange 与
+     修改/删除日期门委托同一套词表，消灭第二套手写日期表。只收「具体某一天」级命中
+     （明天/后天/周X/上周X/下周X/N号/M月D日/完整年月日/今早等组合词）；「上周/本月/下周」
+     这类范围词不在此消费，留给调用方的范围规则；非法日期（32号）不采纳。
+     多处命中取最后一个，与 planDate 同口径。 */
+  function resolveDay(text, ctx) {
+    var pre = preprocess(text);
+    if (!pre.work) { return { ok: false }; }
+    var matches = collectDateMatches(pre.work, normalizeCtx(ctx), {});
+    var best = null;
+    for (var i = 0; i < matches.length; i++) {
+      var m = matches[i];
+      if (!m.valid || !m.date) { continue; }
+      var dayLevel = m.kind === 'combined' || m.kind === 'iso' || m.kind === 'relative' ||
+        m.kind === 'day' || m.kind === 'md' ||
+        (m.kind === 'weekday' && /[一二三四五六日天]$/.test(m.raw)) ||
+        (m.kind === 'month' && /\d+[日号]$/.test(m.raw));
+      if (dayLevel) { best = m; }
+    }
+    if (!best) { return { ok: false }; }
+    return { ok: true, date: best.date, raw: best.raw, time: best.time || null };
   }
 
   /* ------------------------------------------------------------------ *
@@ -2367,6 +2402,7 @@
   var api = {
     parse: parse,
     parseAmount: parseAmount,
+    resolveDay: resolveDay,
     /* 2.38.0：权威词表对外只读暴露——core-assistant 的 EXTRA_ALIASES 与它取并集，
        消灭双词表漂移（机票/共享单车/油费各只有一边有的老问题）。消费方不得改写。 */
     categoryAliases: CATEGORY_ALIASES,
