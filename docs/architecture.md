@@ -111,6 +111,7 @@
 - 冒烟补拆块依赖断言（§6f）：`#/assistant` 访问后 `XZB.core.insightqa` 必须真值。manifest DEPS 漏写 `core-assistant→insight-qa` 时 `handleInsight` 静默降级 `handleQuery`，路由内容照样存在；frontend-perf 1.5 只锁声明不锁运行期，这条是唯一运行期闸门。
 - 文档体积口径：入口实测 1,308,974 B ≈ 1.31 MB，README/architecture/known-issues 统一更新（旧文 1.27/1.28 MB 为 2.44.2 时点口径）。
 - 测试侧修复（交付前验收 P1-1/P2-1/P3-1，业务代码零改动）：① exclude-stats 1.4 热力图用例补传固定月份 `M`——原不传 month 回落真实当前月，固定账期 2026-11 的数据跨月后必红（时钟炸弹，recurring-engine「固定日期 + 显式 today」范式漏套用）；② scripts-status 1.2 的「测试：」行断言放宽为全绿摘要与「N 个文件失败」两种合法输出——契约是 status 不崩、照常打印，不绑套件红绿；③ 8 个测试文件（add-smart-default / bill-import / bill-import-preview / budget-carryover / exclude-stats / habit / inline-edit / money-mask）汇总行统一为「通过 N / 失败 M」协议，失败不再漏出合计；`scripts/test.js` 对退出 0 但未报告/零断言的文件打警告（scripts-status 防递归 0/0 属设计内不警告），--json 协议不变。
+- 盲区行为测试补齐（交付前验收 P2-2/P3-2，业务代码零改动，沿用 books-dom「vm 加载真实内联块 + 极简 DOM 桩」范式）：`tests/keypad-eval.test.js` 真跑 keypad 多段算式（左结合、悬挂小数点、白名单清洗、按键路径、禁用态、money 缺失守卫）；`tests/charts.test.js` 断言 donut/line/bars/heatmap/sparkline/stackbar 的读屏数据表与 aria 口径、空/零/负值分支、真实月历（闰年 2 月）与颜色白名单（无写死色值）；`tests/icon-picker.test.js` 加载真实 icons 内联块验证未知键回退 ellipsis 图形不抛错、当前页/选中/最近/搜索/no-op 守卫。固定账期均显式传 month/today。
 
 ## iOS 原生壳（Capacitor · 自签侧载）
 
