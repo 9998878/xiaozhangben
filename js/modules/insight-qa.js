@@ -271,6 +271,8 @@
     top: /(最大|最高|排行|最多|top).{0,6}(三笔|3笔|几笔|几条|哪些|一笔|一笔)|最大的三笔|最大三笔/,
     frequent: /(小钱|高频|容易忽略|零碎|零零碎碎|碎花)/,
     trend: /(趋势|走势|连续|一路)/,
+    /* 2.44.10：结构问句（统计页「问为什么」无环比基期时的预填问题）本地可答 */
+    structure: /(结构|分布|构成|是什么样的|什么样|长什么样)/,
     followUpCat: /(?:呢|怎么样|如何|怎样|情况|如何看|多在哪|差在哪|为什么|明细|哪些)[?？!！。～~]*$/
   };
 
@@ -303,6 +305,9 @@
     }
     if (RE.frequent.test(s)) {
       return { type: 'frequent', month: month };
+    }
+    if (RE.structure.test(s)) {
+      return { type: 'structure', month: month, months: months };
     }
     if (RE.top.test(s)) {
       return { type: 'top', month: month, months: months };
@@ -780,6 +785,46 @@
     };
   }
 
+  /* 2.44.10：支出结构问答——总额 + 分类占比 Top5 + 最大三笔，全部本机计算。
+     承接统计页「问为什么」在无环比基期时的预填问句，不再掉进记账解析。 */
+  function buildStructure(cx, p) {
+    var win = monthWindow(p.month, p.months);
+    var cur = sumWindow(cx, win.from, win.to);
+    if (!cur.count || !cur.expenseCents) {
+      return insufficient(scopeText(win) + '还没有支出记录，先看收支摘要吧。', win);
+    }
+    var ids = Object.keys(cur.byCat).sort(function (a, b) { return cur.byCat[b].amountCents - cur.byCat[a].amountCents; });
+    var top = ids.slice(0, 5);
+    var lines = top.map(function (id, i) {
+      var c = cur.byCat[id];
+      return (i + 1) + '. ' + (catNameOf(cx, id) || '其他') + ' ' + fmt(c.amountCents) +
+        '（' + round1(c.amountCents / cur.expenseCents * 100) + '%，' + c.count + ' 笔）';
+    });
+    var headName = catNameOf(cx, top[0]) || '其他';
+    var headShare = round1(cur.byCat[top[0]].amountCents / cur.expenseCents * 100);
+    var text = scopeText(win) + '支出 ' + fmt(cur.expenseCents) + '（' + cur.count + ' 笔），分布在 ' +
+      ids.length + ' 个分类：' + lines.join('；') + '。最大头「' + headName + '」占 ' + headShare + '%。';
+    var items = (cur.items || []).slice().sort(function (a, b) { return b.amountCents - a.amountCents; }).slice(0, 3);
+    return {
+      ok: true,
+      reply: {
+        kind: 'insight',
+        type: 'structure',
+        text: text,
+        metrics: [
+          { label: '支出合计', value: fmt(cur.expenseCents), sub: cur.count + ' 笔' },
+          { label: '分类数', value: String(ids.length) }
+        ],
+        causes: [],
+        rows: items.map(function (tx) { return evidenceRow(cx, tx); }),
+        assumption: '口径：' + scopeText(win) + '，仅当前账本支出，不含转账与不计收支；全部由本机计算。',
+        links: [{ label: '看支出结构图', hash: '#/stats' }],
+        followUps: ['为什么' + monthLabel(p.month) + '支出比上月多？', '最大的三笔是哪些？'],
+        scope: scopeText(win)
+      }
+    };
+  }
+
   /* build(parsed, cx) → { ok:true, reply } | { ok:false, message, scope } */
   function build(parsed, cx) {
     if (!cx || !cx.db) { return insufficient('数据还没准备好，稍等一下再试。'); }
@@ -792,6 +837,7 @@
       case 'trend': return buildTrend(cx, parsed);
       case 'top': return buildTop(cx, parsed);
       case 'frequent': return buildFrequent(cx, parsed);
+      case 'structure': return buildStructure(cx, parsed);
       default: return insufficient('这个问题我还没学会。');
     }
   }

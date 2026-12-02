@@ -455,6 +455,9 @@
     { intent: 'insight', re: /(每天|一天|每日).{0,6}(少花|省)|(能省|省下)/ },
     { intent: 'insight', re: /(最大|最高|排行|最多).{0,6}(三笔|3笔|几笔|几条|哪些)/ },
     { intent: 'insight', re: /(趋势|走势|连续.{0,4}(涨|升|增))/ },
+    /* 2.44.10：结构问句（「支出结构是什么样的？」）旧版无规则命中，
+       detectIntent 兜底把年份「2026」当金额误归 create，弹出 ¥2026 的记账草稿。 */
+    { intent: 'insight', re: /(结构|分布|构成|是什么样的|什么样|长什么样)/ },
     { intent: 'insight', re: /(小钱|高频|容易忽略|零碎|零零碎碎)/ },
     /* 裸追问：「那交通呢？」「餐饮呢」——短句 + 呢结尾；太长的句子（比如「…花了多少呢」）
        不进这条，仍走普通查账。解析失败会在 handleInsight 里回落 query。 */
@@ -480,6 +483,9 @@
     for (var i = 0; i < INTENT_RULES.length; i += 1) {
       if (INTENT_RULES[i].re.test(s)) { return INTENT_RULES[i].intent; }
     }
+    /* 2.44.10：疑问句兜底不进记账——带问号的句子哪怕含数字也是提问，
+       归 insight（insight-qa 解析不了会在 handleInsight 回落 query），绝不产记账草稿。 */
+    if (/[?？]$/.test(s)) { return 'insight'; }
     if (cents) { return 'create'; }
     return 'unknown';
   }

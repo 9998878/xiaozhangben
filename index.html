@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.9';
+  XZB.version = '2.44.10';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -9938,6 +9938,82 @@ textarea::selection {
   color: var(--c-tint-soft-text); font-size: var(--fs-footnote); font-weight: var(--fw-semibold); text-decoration: none;
 }
 .s-insights-ai__hint.is-red { color: var(--c-danger); }
+
+/* ===== 2.44.10 统计页整理：降密度、明层次（信息不删，只改呈现） ===== */
+/* 控制区：月份导航独占一行，账期范围 + 收支类型并排一行（窄屏自动换行） */
+.s-insights-head { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.s-insights-head__top { flex: 1 1 100%; }
+.s-insights-range { flex: 1 1 220px; }
+.s-insights-kind { flex: 0 0 auto; margin-top: 0; }
+/* 卡距收紧、标题退后：让数字和结论说话，卡片标题只做分区 */
+.s-insights-content { gap: var(--sp-3); }
+.s-insights-mod { gap: var(--sp-2); }
+.s-insights-mod__title { font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); color: var(--c-text-2); }
+/* 摘要 2×2 指标格；环比作支出格副行，储蓄率收进第四格 */
+.s-insights-sum__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.s-insights-sum__mom { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: 2px; }
+.s-insights-sum__mom .s-insights-sum__label { font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); color: var(--c-text-3); }
+.s-insights-sum__mom .s-insights-sum__value { font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
+.s-insights-sum__sub { color: var(--c-text-3); font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
+/* 图例环比：概览清单一律次要色，红绿报警留给「值得留意」，避免满屏红字 */
+.s-insights-legend .s-stats-rank__mom--good,
+.s-insights-legend .s-stats-rank__mom--bad { color: var(--c-text-3); }
+.s-insights-donut__chart { min-height: 168px; }
+/* 行动建议：三条整行 → 横排胶囊按钮 */
+.s-insights-actions__list { flex-direction: row; flex-wrap: wrap; gap: var(--sp-2); }
+.s-insights-act {
+  width: auto; min-height: 36px; padding: 0 var(--sp-3);
+  border-top: 0; border-radius: var(--r-full); background: var(--c-fill);
+  font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); gap: var(--sp-2);
+}
+.s-insights-act__icon { width: 22px; height: 22px; }
+.s-insights-act__arrow { display: none; }
+/* 解读卡：说明独占一行，生成按钮 + 配置入口 + 存档同一行 */
+.s-insights-report .s-insights-ai__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.s-insights-report .s-insights-ai__hint { flex: 1 1 100%; margin: 0; }
+.s-insights-report__go { width: auto; margin-top: 0; min-height: 36px; padding: 0 var(--sp-4); }
+.s-insights-report__archive { margin-top: 0; margin-left: auto; }
+/* 体检全健康且无固定开销：整卡收一行，没消息不该占一屏 */
+.s-insights-audit.is-quiet .s-insights-mod__sub { display: none; }
+.s-insights-audit.is-quiet .s-insights-tip__list .s-insights-tip:last-child { display: none; }
+.s-insights-audit.is-quiet .s-insights-tip__text { display: none; }
+.s-insights-audit.is-quiet .s-insights-tip { padding: 0; border-top: 0; }
+.s-insights-audit.is-quiet .s-insights-tip__icon { width: 22px; height: 22px; }
+/* 核心结论卡：总额行已在渲染侧去掉（与摘要重复），问为什么收到结论右侧 */
+.s-insights-core { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3); }
+.s-insights-core__list { flex: 1 1 auto; gap: var(--sp-1); }
+.s-insights-core__ask { margin-top: 0; margin-left: auto; }
+/* 结构：环图与图例并排；概览行高收紧、环比与笔数收进展开层 */
+.s-insights-structure__body { flex-direction: row; align-items: center; gap: var(--sp-3); }
+.s-insights-donut { flex: 0 0 132px; max-width: 132px; }
+.s-insights-donut__chart { min-height: 132px; }
+.s-insights-legend { flex: 1 1 auto; min-width: 0; }
+.s-insights-legend__row { min-height: 28px; }
+.s-insights-structure .s-insights-legend__mom,
+.s-insights-structure .s-insights-legend__count { display: none; }
+/* 展开全部后恢复环比与笔数；概览仍保持紧凑，红绿语义也只在展开层出现 */
+.s-insights-structure.is-expanded .s-insights-legend__row { min-height: 52px; padding: 6px var(--sp-1); }
+.s-insights-structure.is-expanded .s-insights-legend__main { flex-wrap: wrap; gap: 2px var(--sp-2); }
+.s-insights-structure.is-expanded .s-insights-legend__mom { display: block; flex-basis: 100%; }
+.s-insights-structure.is-expanded .s-insights-legend__count { display: block; }
+.s-insights-structure.is-expanded .s-insights-legend .s-stats-rank__mom--good { color: var(--c-success); }
+.s-insights-structure.is-expanded .s-insights-legend .s-stats-rank__mom--bad { color: var(--c-danger); }
+/* 趋势：范围切换并入标题行后不再整宽 */
+.s-stats-trend .c-card__head { flex-wrap: wrap; gap: var(--sp-2); }
+.s-stats-trend__seg { width: auto; flex: 0 1 auto; margin: 0; }
+/* 解读卡：主按钮降体积，生成/配置/存档挤进同一行 */
+.s-insights-report { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.s-insights-report .s-insights-mod__head { flex: 1 1 100%; }
+.s-insights-report .s-insights-ai__body { flex: 1 1 240px; min-width: 0; }
+.s-insights-report__go { flex: 0 0 auto; min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); }
+.s-insights-report .s-insights-tip__action { margin-top: 0; }
+.s-insights-report__archive { margin-top: 0; margin-left: 0; }
+@media (min-width: 768px) {
+  .s-insights-mod__title { font-size: var(--fs-title-2); line-height: var(--lh-title-2); color: var(--c-text-2); }
+  .s-insights-sum__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .s-insights-donut { flex-basis: 200px; max-width: 200px; }
+  .s-insights-donut__chart { min-height: 200px; }
+}
 
 /* ===== 日历页（2.40.0）：净额红绿仅本页生效 ===== */
 .s-cal { padding-bottom: var(--sp-6); }
@@ -32893,7 +32969,7 @@ textarea::selection {
 
 </script>
   <script>
-/* 小账本 2.44.9 · js/chunk-manifest.js · owner: frontend（T-02）：22 个 chunk 的产物/依赖真源 + URL 查表；纯数据，Node 可 require。 */
+/* 小账本 2.44.10 · js/chunk-manifest.js · owner: frontend（T-02）：22 个 chunk 的产物/依赖真源 + URL 查表；纯数据，Node 可 require。 */
 (function (global) {
   'use strict';
   var XZB = global.XZB || (global.XZB = {});

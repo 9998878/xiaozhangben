@@ -102,6 +102,7 @@
     reportsCache: null,
     reportsLoading: false,
     reportError: '',
+    reportNotice: '',
     privacyPending: false,
     regenPending: false,
     todayCache: '',
@@ -1160,6 +1161,7 @@
     var cats = kindCats(report);
     var total = kindTotal(report);
     var card = moduleCard(kindName() + '结构', null, 's-insights-structure');
+    if (S.rankOpen) { card.className += ' is-expanded'; }
     if (!(total > 0)) {
       card.appendChild(el('p', { className: 's-insights-muted', text: '本期没有' + kindName() + '记录，暂时没有可拆分的结构。' }));
       return card;
@@ -1248,7 +1250,7 @@
       charts.donut(chartHost, folded.map(function (row) {
         return { label: row.name, amountCents: row.amountCents, color: row.colorVar };
       }), {
-        height: 196,
+        height: 168,
         thickness: 22,
         centerSub: '总' + kindName(),
         ariaLabel: kindName() + '分类构成，共 ' + folded.length + ' 类'
@@ -1454,7 +1456,8 @@
       });
       rangeSeg.appendChild(btn);
     });
-    card.appendChild(rangeSeg);
+    /* 2.44.10：范围切换并进标题行（标题 | 近12月/本月按日 | 折线/柱状），省一整行 */
+    head.insertBefore(rangeSeg, modeWrap);
 
     var box = el('div', { className: 's-stats-trend__box' });
     box.setAttribute('aria-hidden', 'false');
@@ -1604,6 +1607,8 @@
     var list = el('ul', { className: 's-insights-core__list' });
     for (var i = 0; i < report.core.length; i += 1) {
       (function (line) {
+        /* 2.44.10：总额行与摘要支出格+环比副行重复，卡上不再渲染（报告存档仍保留） */
+        if (line.icon === 'wallet') { return; }
         var item = el('li', { className: 's-insights-core__item' });
         var chip = el('span', { className: 's-insights-core__icon', 'aria-hidden': 'true' });
         chip.appendChild(iconNode(line.icon || 'info', 18));
@@ -1655,8 +1660,10 @@
     card.appendChild(hero);
     var grid = el('div', { className: 's-insights-sum__grid' });
     grid.appendChild(sumCell('收入', report.win.totals.incomeCents, 'income'));
-    grid.appendChild(sumCell('支出', report.win.totals.expenseCents, 'expense'));
-    var mom = el('div', { className: 's-insights-sum__cell' });
+    /* 2.44.10：摘要重排为 2×2 指标格——环比收进支出格副行，不再单独占一列；
+       储蓄率从卡底独立行收进第四格。信息不变，只降密度。 */
+    var expCell = sumCell('支出', report.win.totals.expenseCents, 'expense');
+    var mom = el('div', { className: 's-insights-sum__mom' });
     mom.appendChild(el('span', {
       className: 's-insights-sum__label',
       text: report.range.months === 1
@@ -1679,7 +1686,8 @@
       momValue.appendChild(el('span', { className: 's-insights-sum__sub', text: (delta.diff > 0 ? '多 ' : '少 ') + fmt(Math.abs(delta.diff)) }));
     }
     mom.appendChild(momValue);
-    grid.appendChild(mom);
+    expCell.appendChild(mom);
+    grid.appendChild(expCell);
     /* 2.40.0 合并：日均支出（原统计页摘要移植）；当月按已过天数，历史月按整月 */
     var now = currentMonth();
     var elapsed = 0;
@@ -1703,14 +1711,16 @@
       }));
     } else if (totals.incomeCents > 0) {
       var rate = round1((totals.incomeCents - totals.expenseCents) / totals.incomeCents * 100);
-      var line = el('p', { className: 's-insights-sum__saving' });
-      line.appendChild(el('span', { className: 's-insights-sum__label', text: '储蓄率' }));
-      line.appendChild(el('strong', {
+      var saveCell = el('div', { className: 's-insights-sum__cell' });
+      saveCell.appendChild(el('span', { className: 's-insights-sum__label', text: '储蓄率' }));
+      var saveValue = el('span', { className: 's-insights-sum__value u-tabular' });
+      saveValue.appendChild(el('strong', {
         className: 's-insights-sum__saving-value u-tabular' + (rate < 0 ? ' is-neg' : ''),
         text: (rate < 0 ? '\u2212' : '') + Math.abs(rate).toFixed(1) + '%'
       }));
-      line.appendChild(el('span', { className: 's-insights-muted', text: rate < 0 ? '支出高于收入' : '结余占收入的比例' }));
-      card.appendChild(line);
+      saveCell.appendChild(saveValue);
+      saveCell.appendChild(el('span', { className: 's-insights-sum__sub', text: rate < 0 ? '支出高于收入' : '结余占收入的比例' }));
+      grid.appendChild(saveCell);
     }
     card.appendChild(el('p', {
       className: 's-insights-note',
@@ -1746,7 +1756,7 @@
   }
 
   function tipsCard(report) {
-    var card = moduleCard('值得留意', '按数据质量、异常、结构与趋势排序', 's-insights-tips');
+    var card = moduleCard('值得留意', null, 's-insights-tips');
     var list = el('ul', { className: 's-insights-tip__list' });
     for (var i = 0; i < report.tips.length; i += 1) {
       (function (tip) {
@@ -2016,8 +2026,15 @@
       var meta = '生成于 ' + clockText(rec.generatedAt) + ' · ' + (rec.source === 'ai' ? 'AI 解读' : '本地解读');
       if (rec.source === 'ai' && rec.model) { meta += ' · ' + rec.model; }
       body.appendChild(el('p', { className: 's-insights-ai__hint', text: meta }));
+      if (S.reportNotice) {
+        body.appendChild(el('p', { className: 's-insights-ai__hint', 'aria-live': 'polite', text: S.reportNotice }));
+      }
       if (rec.payload && rec.payload.fp && rec.payload.fp !== localFp(report)) {
         body.appendChild(el('p', { className: 's-insights-ai__hint', text: '生成后账单有变动，报告是生成时的快照，可重新生成。' }));
+      }
+      /* 本地落档（包括云端失败回落）保留「重新生成」入口：修好模型后可直接重试，
+         不需要改账制造指纹变化。成功后 rec.source 变 ai，原因行随 startGeneration 清空。 */
+      if (rec.source !== 'ai' || (rec.payload && rec.payload.fp && rec.payload.fp !== localFp(report))) {
         body.appendChild(buttonNode('重新生成', {
           className: 's-insights-tip__action',
           icon: 'refresh',
@@ -2075,6 +2092,7 @@
   function startGeneration(report) {
     if (S.aiBusy || S.aiModuleLoading || S.privacyPending) { return; }
     S.reportError = '';
+    S.reportNotice = '';
     var llm = aiLlm();
     if (!llm && !S.aiModuleError) {
       /* core-assistant 按需加载；失败也继续（走本地报告） */
@@ -2145,6 +2163,7 @@
     S.aiRetryHint = '';
     if (res && res.ok) {
       /* 即使已离屏也落档：请求已计费，报告不能丢；重绘由存档回调按 dead 跳过 */
+      S.reportNotice = '';
       var payload = buildReportPayload(report);
       payload.ai = {
         summary: res.summary,
@@ -2157,9 +2176,23 @@
     }
     if (S.dead) { return; }
     var reason = res && res.reason ? res.reason : 'bad';
-    /* 2.40.0：AI 失败不落档，可重试；本地报告随时可另生成 */
-    S.reportError = aiFailureText(reason);
-    repaint(false);
+    /* 2.44.10：云端失败不再只留一句报错——自动回落本地解读并落档，
+       统计→解读联动始终有产出；「本期无数据」仍走报错（本地也无米下锅）。 */
+    if (reason === 'empty') {
+      S.reportError = aiFailureText(reason);
+      repaint(false);
+      return;
+    }
+    S.reportError = '';
+    S.reportNotice = '云端模型不可用（' + aiFailureShort(reason) + '），已改用本地解读；修好模型配置后可重新生成。';
+    archiveLocalReport(report, null);
+  }
+
+  function aiFailureShort(reason) {
+    if (reason === 'config') { return '配置或连接未就绪'; }
+    if (reason === 'timeout') { return '响应超时'; }
+    if (reason === 'rate') { return '请求被限流'; }
+    return '请求或返回内容异常';
   }
 
   function archiveLocalReport(report, metrics) {
@@ -2608,6 +2641,8 @@
       var card = moduleCard('账单体检',
         '整个账本 · 全部历史' + (audit.window ? '，最后一笔 ' + dateLabel(audit.window.to) : '') + ' · 只在本机计算',
         's-insights-audit');
+      /* 2.44.10：全健康且无固定开销时整卡收一行（is-quiet），没消息不该占一屏 */
+      if (!audit.findings.length && !audit.recurring.length) { card.className += ' is-quiet'; }
       var list = el('ul', { className: 's-insights-tip__list' });
 
       function row(options) {

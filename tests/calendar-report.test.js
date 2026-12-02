@@ -452,13 +452,23 @@ await test('3.5 有今日记录：按钮变「查看报告」，深链带 id；�
   checkEq(env.calls.start.length, 1, '触发重新生成');
 });
 
-await test('3.6 快照未变动：不出重新生成，仍可查看', function () {
-  const env = buildCard({ __rec: { id: 'r2', generatedAt: 1, source: 'local', model: '', payload: { fp: 'fp-now' } } });
+await test('3.6 快照未变动：AI 报告不出重新生成，仍可查看', function () {
+  const env = buildCard({ __rec: { id: 'r2', generatedAt: 1, source: 'ai', model: '模型A', payload: { fp: 'fp-now' } } });
   const card = env.sandbox.reportCard(REPORT);
   check(!textsOf(card).some((t) => t.indexOf('生成后账单有变动') >= 0), '无变动提示');
   check(!findByLabel(card, '重新生成'), '无重新生成按钮');
   check(findByText(card, '查看报告'), '查看报告仍在');
-  check(textsOf(card).some((t) => t.indexOf('本地解读') >= 0), '本地来源文案');
+  check(textsOf(card).some((t) => t.indexOf('AI 解读') >= 0), 'AI 来源文案');
+});
+
+await test('3.6b 本地报告保留重新生成入口，修好模型可直接重试', function () {
+  const env = buildCard({ __rec: { id: 'r2l', generatedAt: 1, source: 'local', model: '', payload: { fp: 'fp-now' } } });
+  const card = env.sandbox.reportCard(REPORT);
+  const regen = findByLabel(card, '重新生成');
+  check(regen, '本地报告有重新生成按钮');
+  regen.onClick();
+  checkEq(env.calls.start.length, 1, '触发重新生成');
+  check(findByText(card, '查看报告'), '查看报告仍在');
 });
 
 await test('3.7 无记录且未配置：生成解读＋去设置；点击触发生成', function () {
@@ -583,14 +593,14 @@ await test('6.2 chunk-manifest：22 项、无 insights、stats 依赖含 ai-insi
   lock(INDEX_HTML.indexOf("'core-assistant': ['insight-qa']") >= 0, 'core-assistant 依赖 insight-qa');
 });
 
-await test('6.3 sw.js：预缓存 35 项，含 calendar/report，无 insights，版本 2.44.9', function () {
+await test('6.3 sw.js：预缓存 35 项，含 calendar/report，无 insights，版本 2.44.10', function () {
   const pre = slice(SW_JS, 'var PRECACHE = [', '];', 'PRECACHE');
   const count = (pre.match(/'\.\//g) || []).length;
   checkEq(count, 35, 'PRECACHE 35 项');
   lock(pre.indexOf("'./js/screens/calendar.js'") >= 0, '含 calendar.js');
   lock(pre.indexOf("'./js/screens/report.js'") >= 0, '含 report.js');
   check(pre.indexOf("'./js/screens/insights.js'") < 0, '无 insights.js');
-  lock(/CACHE_NAME\s*=\s*'xzb2-v2\.44\.9'/.test(SW_JS), '缓存版本 2.44.9');
+  lock(/CACHE_NAME\s*=\s*'xzb2-v2\.44\.10'/.test(SW_JS), '缓存版本 2.44.10');
 });
 
 await test('6.4 底栏与路由：首页/日历/＋/统计/我的', function () {

@@ -264,6 +264,7 @@
     queue: [],
     typing: null,
     pendingRaw: '',       /* 在途云端请求的原话：「取消等待」的作废目标（2.28.2） */
+    inputText: '',        /* 输入框草稿：同屏路由重绘时保留，避免情境预填覆盖（2.44.10） */
     timers: []
   };
 
@@ -350,6 +351,7 @@
       autocomplete: 'off',
       enterkeyhint: 'send'
     });
+    input.value = session.inputText || '';
 
     var send = el('button', {
       className: 's-assistant__send',
@@ -427,9 +429,12 @@
     renderChips();
     autoGrow(input);
 
-    /* 情境入口（2.25.0 合并 2.24.3）：从首页/解读页带 ?q= 进来时预填问题，不替用户发 */
-    if (ctx && ctx.params && ctx.params.q && !input.value.trim()) {
+    /* 情境入口（2.25.0 合并 2.24.3）：从首页/解读页带 ?q= 进来时预填问题，不替用户发。
+       2.44.10：输入框已有草稿或助手仍有未确认 draft/pending 时，预填必须让路。 */
+    var hasUnconfirmed = session.core && (session.core.draft || session.core.pending);
+    if (ctx && ctx.params && ctx.params.q && !input.value.trim() && !hasUnconfirmed) {
       input.value = String(ctx.params.q).slice(0, 60);
+      session.inputText = input.value;
       autoGrow(input);
     }
 
@@ -440,7 +445,10 @@
       submit(text);
     });
 
-    input.addEventListener('input', function () { autoGrow(input); });
+    input.addEventListener('input', function () {
+      session.inputText = input.value;
+      autoGrow(input);
+    });
     input.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -851,6 +859,7 @@
   function fillInput(text) {
     if (!host || !host.input) { return; }
     host.input.value = String(text);
+    session.inputText = host.input.value;
     autoGrow(host.input);
     try {
       host.input.focus();
@@ -1161,6 +1170,7 @@
     pushTurn({ who: 'user', text: display });
     if (host.input) {
       host.input.value = '';
+      session.inputText = '';
       autoGrow(host.input);
     }
     paint();
@@ -1190,14 +1200,17 @@
     }
 
     var cfg = configNow();
-    if (!opts.local && shouldNotice(cfg)) {
+    /* 2.44.10：洞察问句直走本地 insight-qa（口径与统计页一致、离线可答、不上传），
+       不再先绕云端失败再回落——内置默认服务失效时那条回落横幅会把联动显得像坏了。 */
+    var insightLocal = as.detectIntent(raw) === 'insight';
+    if (!opts.local && !insightLocal && shouldNotice(cfg)) {
       pushTurn({ who: 'bot', notice: true, raw: raw });
       paint();
       scrollToEnd(true);
       return;
     }
 
-    if (!opts.local && readyNow()) {
+    if (!opts.local && !insightLocal && readyNow()) {
       sendRemote(raw);
       return;
     }
@@ -1324,6 +1337,7 @@
     if (!host || !host.input || !raw) { return; }
     if (host.input.value) { return; }
     host.input.value = String(raw);
+    session.inputText = host.input.value;
     autoGrow(host.input);
   }
 

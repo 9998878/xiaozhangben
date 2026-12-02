@@ -62,8 +62,8 @@
   }
 
   function iconNode(name, size) {
-    if (icons && typeof icons.create === 'function') {
-      try { return icons.create(name, { size: size || 16 }); } catch (error) { /* 回落 */ }
+    if (icons && typeof icons.node === 'function') {
+      try { return icons.node(name, { size: size || 16 }); } catch (error) { /* 回落 */ }
     }
     return el('span', { className: 's-report-glyph', text: String(name || '').slice(0, 1) });
   }
