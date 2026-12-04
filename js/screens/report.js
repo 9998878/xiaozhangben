@@ -362,17 +362,7 @@
       wrap.appendChild(tips);
     }
 
-    /* 账单体检 */
-    if (p.audit) {
-      var audit = moduleCard('账单体检', '评分 ' + p.audit.score + ' · ' + p.audit.grade, 's-report-audit');
-      if (p.audit.fixedMonthlyCents > 0) {
-        audit.appendChild(el('p', { className: 's-insights-note', text: '每月固定开销约 ' + fmt(p.audit.fixedMonthlyCents) }));
-      }
-      (p.audit.findings || []).forEach(function (f) {
-        audit.appendChild(el('p', { className: 's-insights-tip__text', text: f.title + '：' + f.text }));
-      });
-      wrap.appendChild(audit);
-    }
+    /* 2.44.12：体检段退场（与统计页同步）；存档 payload 仍保留 audit 数据不删 */
 
     /* 行动建议（快照里的深链） */
     if (Array.isArray(p.actions) && p.actions.length) {
