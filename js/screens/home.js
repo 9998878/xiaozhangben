@@ -1055,6 +1055,9 @@
     var mask = mk('div', 'c-reminder-mask');
     mask.setAttribute('data-reminder', '1');
     var card = mk('div', 'c-reminder-card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-labelledby', 'c-reminder-title');
 
     var ico = mk('div', 'c-reminder-ico');
     ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
@@ -1062,6 +1065,7 @@
       + '<path d="M8.4 3v18"/><path d="M11.8 8.6h4.4M11.8 12.4h4.4"/></svg>';
 
     var title = mk('h2', 'c-reminder-title', REMINDER_TITLE_NAME + '，今天记账了吗？');
+    title.id = 'c-reminder-title';
 
     var sub = mk('p', 'c-reminder-sub');
     var label = dayLabel(today);

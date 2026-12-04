@@ -197,6 +197,14 @@ async function useMemoryMode() {
     checkEq(store.reminder.shouldPrompt(value, '2026-12-05', false), true, '第二天照弹');
   });
 
+  await test('2.5 resetRuntime 清掉 memReminder（测试间不串状态）', async function () {
+    await store.reminder.save({ lastDate: '2026-12-04' });
+    store.__test.resetRuntime();
+    await useMemoryMode();
+    const value = await store.reminder.get();
+    checkEq(value.lastDate === undefined, true, 'reset 后 lastDate 已清');
+  });
+
   section('3 门面与接线');
 
   await test('3.1 XZB.app.reminder 门面存在且转发到 store', async function () {
@@ -219,6 +227,30 @@ async function useMemoryMode() {
     const hits = home.match(/markReminderShown\(today\);/g) || [];
     checkEq(hits.length, 2, '去记一笔 / 今天先不记了 各写一次');
     check(home.indexOf("router.hash({ view: 'add'") >= 0, '去记一笔跳记账页');
+  });
+
+  section('4 复查修复回归（2.44.16 自检）');
+
+  await test('4.1 reminderSave 接住 tx.onabort（abort 不触发 onerror，漏接则 Promise 永悬）', async function () {
+    const start = INDEX_HTML.indexOf('function reminderSave');
+    const end = INDEX_HTML.indexOf('/* ============================== API 组装', start);
+    const block = INDEX_HTML.slice(start, end);
+    check(/tx\.onabort = function/.test(block), 'reminderSave 缺 tx.onabort');
+  });
+
+  await test('4.2 遮罩真压暗且层级走令牌（不许硬编码 2200）', async function () {
+    const start = INDEX_HTML.indexOf('.c-reminder-mask {');
+    const block = INDEX_HTML.slice(start, INDEX_HTML.indexOf('}', start));
+    check(/background:\s*rgba\(0, 0, 0, \.32\)/.test(block), '遮罩缺压暗背景');
+    check(/z-index:\s*var\(--z-menu\)/.test(block), '层级未走 --z-menu 令牌');
+  });
+
+  await test('4.3 弹窗有 dialog 语义（role/aria-modal/aria-labelledby）', async function () {
+    const home = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'home.js'), 'utf8');
+    check(home.indexOf("'role', 'dialog'") >= 0, '缺 role=dialog');
+    check(home.indexOf("'aria-modal', 'true'") >= 0, '缺 aria-modal');
+    check(home.indexOf("'aria-labelledby', 'c-reminder-title'") >= 0, '缺 aria-labelledby');
+    check(home.indexOf("title.id = 'c-reminder-title'") >= 0, '标题缺对应 id');
   });
 
   function indexHas(fragment) {

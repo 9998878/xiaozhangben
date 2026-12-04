@@ -14634,11 +14634,13 @@ textarea::selection {
     .c-reminder-mask {
       position: fixed;
       inset: 0;
-      z-index: 2200;
+      /* 高于 sheet(200)、低于 toast(300)：报错提示仍要能盖过提醒卡 */
+      z-index: var(--z-menu);
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 24px;
+      background: rgba(0, 0, 0, .32);
     }
     .c-reminder-card {
       width: 300px;
@@ -20167,6 +20169,8 @@ textarea::selection {
         };
         tx.oncomplete = function () { resolve({ ok: true, value: clone(written || {}) }); };
         tx.onerror = function () { reject(tx.error || new Error('保存提醒失败')); };
+        /* abort 只触发 onabort 不触发 onerror：不接住会让 Promise 永远悬着（对齐 reportsSave） */
+        tx.onabort = function () { reject(tx.error || new Error('保存提醒中止')); };
       });
     }).catch(function () { return { ok: false, code: 'E_STORAGE_WRITE' }; });
   }
@@ -20284,6 +20288,7 @@ textarea::selection {
         lastOpenCode = null;
         memRecord = null;
         memSnapshots = [];
+        memReminder = null;
         listeners = [];
         queueTail = Promise.resolve();
         inTx = false;
