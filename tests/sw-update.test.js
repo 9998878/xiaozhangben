@@ -8,6 +8,7 @@
  *   3. iOS 冻结场景：hidden 回调没跑，回前台（无输入）补刷一次。
  *   4. 接管时已在后台：立即刷新一次，且只一次。
  *   5. 首装（无 controller）：controllerchange 不触发刷新。
+ *   6. 2.44.18 防循环：自动刷新 30 秒节流，窗口内重复接管不再立即刷；超窗放行。
  * 做法：从 index.html 切出 registerServiceWorker 真函数，vm + navigator/document/location 桩真跑。
  * 只读业务代码，不修改任何业务文件。
  */
@@ -37,7 +38,7 @@ const FN_SRC = INDEX_HTML.slice(start, end);
 function harness(hasController) {
   const handlers = {};
   const docHandlers = {};
-  const state = { reloads: 0, updates: 0, visibility: 'visible', active: null, hash: '' };
+  const state = { reloads: 0, updates: 0, visibility: 'visible', active: null, hash: '', store: {} };
   const reg = { update() { state.updates += 1; return Promise.resolve(); } };
   const swApi = {
     controller: hasController ? {} : null,
@@ -47,6 +48,10 @@ function harness(hasController) {
   const sandbox = {
     console,
     navigator: { serviceWorker: swApi },
+    sessionStorage: {
+      getItem(k) { return Object.prototype.hasOwnProperty.call(state.store, k) ? state.store[k] : null; },
+      setItem(k, v) { state.store[k] = String(v); }
+    },
     location: {
       protocol: 'https:',
       get hash() { return state.hash; },
@@ -65,6 +70,9 @@ function harness(hasController) {
     state,
     fireController() { if (handlers.controllerchange) handlers.controllerchange(); },
     fireVisibility(v) { state.visibility = v; if (docHandlers.visibilitychange) docHandlers.visibilitychange(); },
+    /* 模拟自动刷新后落到的新页面：闭包状态（reloading/pendingReload）重置，
+       sessionStorage 与可见性沿用——和真机 reload 后的世界一致 */
+    freshPage() { vm.runInContext(FN_SRC + '\nregisterServiceWorker();', sandbox, { filename: 'inline:registerServiceWorker' }); },
     tick() { return new Promise((r) => setTimeout(r, 0)); }
   };
 }
@@ -124,6 +132,33 @@ await test('1.5 iOS 冻结：hidden 回调没跑，回前台（无输入）补�
   h.state.active = null;
   h.fireVisibility('visible');
   checkEq(h.state.reloads, 1, '回前台补刷');
+});
+
+await test('1.6 防循环：30 秒内第二次自动接管不再立即刷新（2.44.18）', async function () {
+  const h = harness(true);
+  await h.tick();
+  h.fireController();
+  checkEq(h.state.reloads, 1, '首次自动刷新');
+  h.freshPage();
+  await h.tick();
+  /* 模拟构建错位：刚刷完又触发 controllerchange */
+  h.fireController();
+  checkEq(h.state.reloads, 1, '窗口内不重复自动刷新');
+  /* 退后台路径不受节流影响 */
+  h.fireVisibility('hidden');
+  checkEq(h.state.reloads, 2, '退后台仍可刷新');
+});
+
+await test('1.7 防循环窗口过期后放行正常更新', async function () {
+  const h = harness(true);
+  await h.tick();
+  h.fireController();
+  checkEq(h.state.reloads, 1, '首次自动刷新');
+  h.freshPage();
+  await h.tick();
+  h.state.store['xzb-sw-reload-at'] = String(Date.now() - 31000);
+  h.fireController();
+  checkEq(h.state.reloads, 2, '超窗后允许再次自动刷新');
 });
 
 section('用例 2：首装（无 controller）不刷新');

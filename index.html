@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.17';
+  XZB.version = '2.44.18';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -35142,6 +35142,22 @@ textarea::selection {
         reloading = true;
         global.location.reload();
       }
+      /* 2.44.18 防循环：自动刷新 30 秒内只允许一次。构建错位 / 灰度不一致时
+         controllerchange 可能反复触发，无节流会无限刷新；超窗后放行，
+         不影响正常的一次性更新接管。sessionStorage 不可用时退化为不节流。 */
+      var RELOAD_GUARD_KEY = 'xzb-sw-reload-at';
+      var RELOAD_GUARD_MS = 30000;
+      function autoReloadAllowed() {
+        try {
+          var ss = global.sessionStorage;
+          if (!ss) return true;
+          var last = Number(ss.getItem(RELOAD_GUARD_KEY) || 0);
+          var now = Date.now();
+          if (last && now - last < RELOAD_GUARD_MS) return false;
+          ss.setItem(RELOAD_GUARD_KEY, String(now));
+          return true;
+        } catch (error) { return true; }
+      }
       function inputBusy() {
         var doc = global.document;
         var el = doc && doc.activeElement;
@@ -35163,7 +35179,7 @@ textarea::selection {
           if (!hadController) return;
           if (global.document && global.document.visibilityState === 'visible') {
             pendingReload = true;
-            if (!inputBusy()) { reloadOnce(); }
+            if (!inputBusy() && autoReloadAllowed()) { reloadOnce(); }
           } else { reloadOnce(); }
         });
       }
@@ -35175,7 +35191,7 @@ textarea::selection {
               if (global.document.visibilityState === 'visible') {
                 checkUpdate(reg);
                 /* iOS 后台冻结时 hidden 回调可能没跑：回前台补刷 */
-                if (pendingReload && !inputBusy()) { reloadOnce(); }
+                if (pendingReload && !inputBusy() && autoReloadAllowed()) { reloadOnce(); }
               } else if (pendingReload) { reloadOnce(); }
             });
           }
