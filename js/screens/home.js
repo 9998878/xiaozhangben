@@ -991,6 +991,138 @@
     };
   }
 
+  /* ---------------- 启动记账提醒（2.44.16） ----------------
+     只在冷启动第一次进首页时问一次「今天记账了吗」，当天已提示过或已有流水都不弹。
+     状态走 XZB.app.reminder（独立 state key，不进备份）；本文件不直接碰 IndexedDB。 */
+
+  var REMINDER_TITLE_NAME = '巴克';
+  var REMINDER_DELAY_MS = 320;   /* 首屏先渲染，再问，不抢白屏时间 */
+  var reminderChecked = false;   /* 进程级：路由来回切首页不重复弹 */
+  var activeReminder = null;     /* 当前挂着的遮罩，屏销毁时兜底清掉 */
+
+  function hasTxOn(db, date) {
+    var rows = db && Array.isArray(db.transactions) ? db.transactions : [];
+    for (var i = 0; i < rows.length; i += 1) {
+      var item = rows[i];
+      if (item && item.date === date && item.deleted !== true) { return true; }
+    }
+    return false;
+  }
+
+  function dayLabel(date) {
+    var m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(date || ''));
+    if (!m) { return ''; }
+    return Number(m[1]) + '月' + Number(m[2]) + '日';
+  }
+
+  function removeReminder() {
+    if (!activeReminder || !activeReminder.parentNode) { activeReminder = null; return; }
+    activeReminder.parentNode.removeChild(activeReminder);
+    activeReminder = null;
+  }
+
+  function markReminderShown(today) {
+    var app = appApi();
+    if (!app || !app.reminder || typeof app.reminder.save !== 'function') { return; }
+    try {
+      var pending = app.reminder.save({ lastDate: today });
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch(function () { /* 写失败不阻断交互 */ });
+      }
+    } catch (error) { /* 忽略 */ }
+  }
+
+  function goAdd() {
+    var router = XZB.router;
+    if (router && typeof router.hash === 'function') {
+      try {
+        global.location.hash = router.hash({ view: 'add', sub: '', params: {} });
+        return;
+      } catch (error) { /* 回退到字面量 */ }
+    }
+    global.location.hash = '#/add';
+  }
+
+  function buildReminder(today) {
+    var doc = global.document;
+    function mk(tag, className, text) {
+      var item = doc.createElement(tag);
+      if (className) { item.className = className; }
+      if (text != null) { item.textContent = text; }
+      return item;
+    }
+
+    var mask = mk('div', 'c-reminder-mask');
+    mask.setAttribute('data-reminder', '1');
+    var card = mk('div', 'c-reminder-card');
+
+    var ico = mk('div', 'c-reminder-ico');
+    ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+      + ' stroke-linecap="round" stroke-linejoin="round"><rect x="4.8" y="3" width="14.4" height="18" rx="3"/>'
+      + '<path d="M8.4 3v18"/><path d="M11.8 8.6h4.4M11.8 12.4h4.4"/></svg>';
+
+    var title = mk('h2', 'c-reminder-title', REMINDER_TITLE_NAME + '，今天记账了吗？');
+
+    var sub = mk('p', 'c-reminder-sub');
+    var label = dayLabel(today);
+    sub.appendChild(doc.createTextNode(label ? label + '还没有流水' : '今天还没有流水'));
+    sub.appendChild(mk('br'));
+    sub.appendChild(doc.createTextNode('三十秒就能补上'));
+
+    var primary = mk('button', 'c-reminder-primary', '去记一笔');
+    primary.setAttribute('type', 'button');
+    var ghost = mk('button', 'c-reminder-ghost', '今天先不记了');
+    ghost.setAttribute('type', 'button');
+
+    primary.addEventListener('click', function () {
+      removeReminder();
+      markReminderShown(today);
+      goAdd();
+    });
+    ghost.addEventListener('click', function () {
+      removeReminder();
+      markReminderShown(today);
+    });
+
+    card.appendChild(ico);
+    card.appendChild(title);
+    card.appendChild(sub);
+    card.appendChild(primary);
+    card.appendChild(ghost);
+    mask.appendChild(card);
+    return mask;
+  }
+
+  function scheduleReminder(view) {
+    if (reminderChecked) { return; }
+    reminderChecked = true;
+    var app = appApi();
+    if (!app || !app.reminder || typeof app.reminder.get !== 'function') { return; }
+    var today = (view && view.today) || todayStr();
+    global.setTimeout(function () {
+      if (!view || view.dead || view.destroyed) { return; }
+      var pending;
+      try { pending = app.reminder.get(); } catch (error) { return; }
+      if (!pending || typeof pending.then !== 'function') { return; }
+      pending.then(function (state) {
+        if (!view || view.dead || view.destroyed) { return; }
+        var has = hasTxOn(view.db, today);
+        var show = false;
+        try {
+          show = typeof app.reminder.shouldPrompt === 'function'
+            ? app.reminder.shouldPrompt(state, today, has)
+            : false;
+        } catch (error) { show = false; }
+        if (!show) { return; }
+        var doc = global.document;
+        if (!doc || !doc.body) { return; }
+        if (doc.querySelector('[data-reminder="1"]')) { return; }
+        activeReminder = buildReminder(today);
+        doc.body.appendChild(activeReminder);
+      }).catch(function () { /* 读不到就不打扰 */ });
+    }, REMINDER_DELAY_MS);
+  }
+
   /* ---------------- 屏幕 ---------------- */
 
   function render(root, ctx) {
@@ -1097,6 +1229,7 @@
        列表还不够高会被夹回 0）。 */
     var targetScroll = Number(ctx && ctx.scrollTop) || 0;
     ctx.afterMount = function () {
+      scheduleReminder(view);
       global.setTimeout(function () {
         if (view.dead || view.destroyed) { return; }
         view.controller = mountLedger(ledgerHost, ctx, view);
@@ -1142,6 +1275,7 @@
           try { controller.destroy(); } catch (error) { warn('[home] 销毁嵌入明细失败', error); }
         }
         if (typeof unbindPull === 'function') { unbindPull(); }
+        removeReminder();
         view.dead = true;
       }
     };

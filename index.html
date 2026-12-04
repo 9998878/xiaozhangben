@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.15';
+  XZB.version = '2.44.16';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -14627,6 +14627,97 @@ textarea::selection {
         transition: none;
       }
     }
+
+    /* ---------- 启动记账提醒（2.44.16） ---------- */
+    /* 全屏遮罩 + 卡片：不参与布局计算，层级高于路由壳与 TabBar；
+       背景只压暗不模糊——用户刚打开自己的账本，首页要还认得出。 */
+    .c-reminder-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 2200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .c-reminder-card {
+      width: 300px;
+      max-width: 100%;
+      box-sizing: border-box;
+      background: var(--c-bg-elev);
+      border: 3px solid var(--c-text);
+      border-radius: 24px;
+      padding: 25px 22px 17px;
+      text-align: center;
+      box-shadow: 0 22px 46px rgba(0, 0, 0, .3);
+    }
+    .c-reminder-ico {
+      width: 60px;
+      height: 60px;
+      margin: 0 auto 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2.5px solid var(--c-text);
+      border-radius: 18px;
+      background: var(--c-tint);
+      color: var(--c-text);
+      box-shadow: 0 3px 0 var(--c-text);
+    }
+    .c-reminder-ico svg { display: block; width: 27px; height: 27px; }
+    .c-reminder-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.32;
+      letter-spacing: .4px;
+      color: var(--c-text);
+    }
+    .c-reminder-sub {
+      margin: 9px 0 0;
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--c-text-3);
+    }
+    .c-reminder-primary {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 50px;
+      margin-top: 20px;
+      border: 2.5px solid var(--c-text);
+      border-radius: 16px;
+      background: var(--c-tint);
+      color: var(--c-on-tint);
+      font: inherit;
+      font-size: 15.5px;
+      font-weight: 800;
+      letter-spacing: .8px;
+      box-shadow: 0 3px 0 var(--c-text);
+      cursor: pointer;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .c-reminder-primary:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 var(--c-text);
+    }
+    .c-reminder-ghost {
+      display: block;
+      width: 100%;
+      height: 40px;
+      margin-top: 10px;
+      border: 0;
+      background: none;
+      color: var(--c-text-3);
+      font: inherit;
+      font-size: 13px;
+      letter-spacing: .4px;
+      cursor: pointer;
+      -webkit-appearance: none;
+      appearance: none;
+    }
   </style>
 </head>
 <body>
@@ -19986,7 +20077,101 @@ textarea::selection {
         };
       });
     }).catch(function () { return { ok: false, removed: 0 }; });
-  }  /* ============================== API 组装 ============================== */
+  }
+
+  /* ============================== 启动记账提醒（2.44.16） ==============================
+     独立 key 'reminder' 与账本主记录平行存放在 state store（keyPath:key，无需升 DB 版本）。
+     只记 UI 派生状态（lastDate=哪天弹过），不进 schema.validateDb / TABLES / 导出备份 / 云备份：
+     换设备重装后最多多弹一次，不影响账目。 */
+
+  var REMINDER_KEY = 'reminder';
+  var memReminder = null;
+
+  /* 纯函数：该不该弹。今天已经提示过、或今天已经有流水，都不弹。
+     state 只读 lastDate；hasTxToday 由调用方按当日流水算好传进来，本函数不碰库。 */
+  function reminderShouldPrompt(state, today, hasTxToday) {
+    var todayStr = String(today || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayStr)) { return false; }
+    var last = state && typeof state.lastDate === 'string' ? state.lastDate : '';
+    if (last === todayStr) { return false; }
+    return !hasTxToday;
+  }
+
+  function reminderReadRaw() {
+    if (mode === 'memory' || state === 'memory') {
+      return Promise.resolve(memReminder ? clone(memReminder) : {});
+    }
+    if (!rawDb) { return Promise.resolve({}); }
+    return new Promise(function (resolve, reject) {
+      var tx;
+      try { tx = rawDb.transaction([STORE_STATE], 'readonly'); } catch (error) { reject(error); return; }
+      var request;
+      try { request = tx.objectStore(STORE_STATE).get(REMINDER_KEY); } catch (error) { reject(error); return; }
+      request.onsuccess = function () {
+        var value = request.result && request.result.value;
+        resolve(value && typeof value === 'object' ? clone(value) : {});
+      };
+      request.onerror = function () { reject(request.error || new Error('读取提醒失败')); };
+      tx.onerror = function () { reject(tx.error || new Error('读取提醒失败')); };
+      tx.onabort = function () { reject(tx.error || new Error('读取提醒中止')); };
+    });
+  }
+
+  function reminderGet() {
+    return ensureDbOpen().then(function () {
+      return reminderReadRaw();
+    }, function () { return {}; }).catch(function () { return {}; });
+  }
+
+  /* 只合并增量字段，不做整体替换（后续若加 muted，不会把 lastDate 冲掉） */
+  function reminderSave(patch) {
+    var next = {};
+    if (patch && typeof patch === 'object') {
+      Object.keys(patch).forEach(function (key) { next[key] = patch[key]; });
+    }
+    function merge(base) {
+      var out = {};
+      var source = base && typeof base === 'object' ? base : {};
+      Object.keys(source).forEach(function (key) { out[key] = source[key]; });
+      Object.keys(next).forEach(function (key) { out[key] = next[key]; });
+      return out;
+    }
+    if (mode === 'memory' || state === 'memory') {
+      memReminder = merge(memReminder);
+      return Promise.resolve({ ok: true, value: clone(memReminder) });
+    }
+    return ensureDbOpen().then(function (opened) {
+      if (!opened) { return { ok: false, code: 'E_STORAGE_WRITE' }; }
+      return new Promise(function (resolve, reject) {
+        var tx;
+        try { tx = rawDb.transaction([STORE_STATE], 'readwrite'); } catch (error) { reject(error); return; }
+        var request;
+        try { request = tx.objectStore(STORE_STATE).get(REMINDER_KEY); } catch (error) { reject(error); return; }
+        var written = null;
+        request.onsuccess = function () {
+          var value = merge(request.result && request.result.value);
+          written = value;
+          try {
+            tx.objectStore(STORE_STATE).put({
+              key: REMINDER_KEY,
+              value: value,
+              savedAt: new Date().toISOString()
+            });
+          } catch (error) {
+            try { tx.abort(); } catch (abortError) { /* 事务已结束，忽略 */ }
+          }
+        };
+        request.onerror = function () {
+          try { tx.abort(); } catch (error) { /* 忽略 */ }
+          reject(request.error || new Error('读取提醒失败'));
+        };
+        tx.oncomplete = function () { resolve({ ok: true, value: clone(written || {}) }); };
+        tx.onerror = function () { reject(tx.error || new Error('保存提醒失败')); };
+      });
+    }).catch(function () { return { ok: false, code: 'E_STORAGE_WRITE' }; });
+  }
+
+  /* ============================== API 组装 ============================== */
 
   var api = {
     /* 常量（供其他模块引用，避免各写一份） */
@@ -20018,6 +20203,13 @@ textarea::selection {
       get: reportsGet,
       save: reportsSave,
       remove: reportsRemove
+    }),
+
+    /* 启动记账提醒（2.44.16）：只记「哪天弹过」，派生 UI 状态，不进备份 */
+    reminder: Object.freeze({
+      get: reminderGet,
+      save: reminderSave,
+      shouldPrompt: reminderShouldPrompt
     }),
 
     /* 读 */
@@ -36077,6 +36269,18 @@ textarea::selection {
       get: function (id) { return store && store.reports ? store.reports.get(id) : Promise.resolve(null); },
       save: function (entry) { return store && store.reports ? store.reports.save(entry) : Promise.resolve({ ok: false, code: 'E_UNKNOWN' }); },
       remove: function (id) { return store && store.reports ? store.reports.remove(id) : Promise.resolve({ ok: false, removed: 0 }); }
+    }),
+    /* 启动记账提醒门面（2.44.16）：屏幕层只经这里读写；store 未就绪时安全降级 */
+    reminder: Object.freeze({
+      get: function () { return store && store.reminder ? store.reminder.get() : Promise.resolve({}); },
+      save: function (patch) {
+        return store && store.reminder ? store.reminder.save(patch) : Promise.resolve({ ok: false, code: 'E_UNKNOWN' });
+      },
+      shouldPrompt: function (state, today, hasTxToday) {
+        return store && store.reminder && typeof store.reminder.shouldPrompt === 'function'
+          ? store.reminder.shouldPrompt(state, today, hasTxToday)
+          : false;
+      }
     }),
     getState: function () { return state; }
   };
