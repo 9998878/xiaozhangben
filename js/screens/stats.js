@@ -1187,6 +1187,9 @@
     var prevById = {};
     for (var p = 0; p < prevCats.length; p += 1) { prevById[prevCats[p].id] = prevCats[p].amountCents; }
     var baseLabel = '较上月' + (report.isPartial ? '同期' : '');
+    /* 2.44.13：多月窗基期是前 N 个月同长窗口（buildReport 的 prev 按 range.months 取），
+       措辞跟窗口走——近 3/6 个月不能继续写「较上月」，否则读起来像三个月比一个月 */
+    if (report.range.months > 1) { baseLabel = '较前' + report.range.months + '个月' + (report.isPartial ? '同期' : ''); }
     /* foldCats 输出即「前 N ＋ 其他收尾」；展开态全是真实分类，直接沿用 */
     var visible = legendRows;
     var legend = el('div', { className: 's-insights-legend', role: 'group', 'aria-label': kindName() + '分类排行' });
@@ -1203,16 +1206,24 @@
         item.appendChild(dot);
         var main = el('span', { className: 's-insights-legend__main' });
         main.appendChild(el('span', { className: 's-insights-legend__name', text: row.name }));
-        main.appendChild(el('span', { className: 's-insights-legend__meta u-tabular', text: fmt(row.amountCents) + ' · ' + row.pct.toFixed(1) + '%' }));
-        if (!row.folded) {
+        /* 2.44.13 两行左右对齐：第一行 类别名↔金额，第二行 环比↔占比·笔数；
+           「其他」汇总行没有环比，保持单行（is-folded），不再让笔数悬在两行中间 */
+        var side = el('span', { className: 's-insights-legend__side' });
+        if (row.folded) {
+          item.className += ' is-folded';
+          side.appendChild(el('span', { className: 's-insights-legend__meta u-tabular', text: fmt(row.amountCents) + ' · ' + row.pct.toFixed(1) + '%' }));
+          side.appendChild(el('span', { className: 's-insights-legend__count', text: String(row.count) + ' 笔' }));
+        } else {
           var mom = rankMomText(row.amountCents, prevById[row.id], isIncome);
           main.appendChild(el('span', {
             className: 's-insights-legend__mom s-stats-rank__mom--' + mom.tone,
             text: baseLabel + ' ' + mom.text
           }));
+          side.appendChild(el('span', { className: 's-insights-legend__meta u-tabular', text: fmt(row.amountCents) }));
+          side.appendChild(el('span', { className: 's-insights-legend__sub u-tabular', text: row.pct.toFixed(1) + '% · ' + String(row.count) + ' 笔' }));
         }
         item.appendChild(main);
-        item.appendChild(el('span', { className: 's-insights-legend__count', text: String(row.count) + ' 笔' }));
+        item.appendChild(side);
         item.addEventListener('click', function () {
           var all = legend.querySelectorAll('.s-insights-legend__row');
           for (var q = 0; q < all.length; q += 1) { all[q].classList.toggle('is-selected', all[q] === item); }
@@ -2308,6 +2319,7 @@
       month: S.month,
       rangeKey: S.range,
       rangeLabel: report.range.label,
+      months: report.range.months,
       startMonth: report.win.months[0],
       endMonth: report.endMonth,
       isPartial: report.isPartial === true,

@@ -228,7 +228,18 @@
       grid.appendChild(sumCell('收入', p.totals.incomeCents, 'income'));
       grid.appendChild(sumCell('支出', p.totals.expenseCents, 'expense'));
       var mom = el('div', { className: 's-insights-sum__cell' });
-      mom.appendChild(el('span', { className: 's-insights-sum__label', text: p.isPartial ? '支出较上月同期' : '支出环比' }));
+      /* 2.44.13：多月存档的基期是前 N 个月同长窗口，措辞跟窗口走；
+         旧存档没有 months 字段时从 rangeLabel 回退解析 */
+      var spanMonths = Number(p.months) > 1 ? Number(p.months) : (function () {
+        var mm = /近(\d+)个月/.exec(String(p.rangeLabel || ''));
+        return mm ? Number(mm[1]) : 1;
+      })();
+      mom.appendChild(el('span', {
+        className: 's-insights-sum__label',
+        text: spanMonths > 1
+          ? '支出较前' + spanMonths + '个月' + (p.isPartial ? '同期' : '')
+          : (p.isPartial ? '支出较上月同期' : '支出环比')
+      }));
       var momValue = el('span', { className: 's-insights-sum__value' });
       var m = p.mom || {};
       if (!m.hasPrev) {
@@ -269,11 +280,15 @@
         var dot = el('span', { className: 's-insights-legend__dot', 'aria-hidden': 'true' });
         dot.style.background = 'var(' + (c.colorVar || '--c-text-3') + ')';
         row.appendChild(dot);
+        /* 2.44.13：快照清单单行对齐——类别名左，金额·占比·笔数右同一基线 */
+        row.className += ' is-folded';
         var main = el('span', { className: 's-insights-legend__main' });
         main.appendChild(el('span', { className: 's-insights-legend__name', text: c.name }));
-        main.appendChild(el('span', { className: 's-insights-legend__meta u-tabular', text: fmt(c.amountCents) + ' · ' + (Number(c.pct) || 0).toFixed(1) + '%' }));
         row.appendChild(main);
-        row.appendChild(el('span', { className: 's-insights-legend__count', text: String(c.count || 0) + ' 笔' }));
+        var side = el('span', { className: 's-insights-legend__side' });
+        side.appendChild(el('span', { className: 's-insights-legend__meta u-tabular', text: fmt(c.amountCents) + ' · ' + (Number(c.pct) || 0).toFixed(1) + '%' }));
+        side.appendChild(el('span', { className: 's-insights-legend__count', text: String(c.count || 0) + ' 笔' }));
+        row.appendChild(side);
         legend.appendChild(row);
       });
       body.appendChild(legend);

@@ -199,6 +199,14 @@ regCase('4.6 结构卡 2.44.11：折叠前5+其他同环图口径，展开全量
   check(fn.indexOf('buildTrendCard(report)') < fn.indexOf('coreCard(report)'), '核心结论移到趋势后');
   check(INDEX_HTML.indexOf('.s-insights-structure__body { flex-direction: column;') >= 0, '结构卡垂直布局');
 });
+regCase('4.7 排行两行左右对齐（2.44.13）：名↔金额、环比↔占比·笔数，其他行单行', function () {
+  check(STATS_JS.indexOf('s-insights-legend__side') >= 0, '右列容器已接线');
+  check(STATS_JS.indexOf('s-insights-legend__sub') >= 0, '第二行占比·笔数已接线');
+  check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__main { flex-direction: column;') >= 0, '左列两行竖排');
+  check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__side { display: flex; flex-direction: column;') >= 0, '右列两行竖排');
+  check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__side { flex-direction: row;') >= 0, '其他汇总行单行');
+  check(REPORT_JS.indexOf("row.className += ' is-folded'") >= 0, '报告快照行单行对齐');
+});
 
 (async function run() {
   let lastSection = '';

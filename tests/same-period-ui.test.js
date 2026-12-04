@@ -25,6 +25,7 @@ const ROOT = path.resolve(__dirname, '..');
 const CA_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'core-assistant.js'), 'utf8');
 const STATS_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'stats.js'), 'utf8');
 const INSIGHTS_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'stats.js'), 'utf8');
+const REPORT_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'report.js'), 'utf8');
 
 /* ============================== 极简测试骨架 ============================== */
 
@@ -228,6 +229,12 @@ test('4.1 排行环比 / 摘要 / 追问 / 核心结论在 isPartial 时写「�
   lock(STATS_JS.indexOf("'支出和上月' + (report.isPartial ? '同期' : '')") >= 0, '核心结论追问基期措辞');
   lock(STATS_JS.indexOf('isPartial: same.isPartial') >= 0, 'report 暴露 isPartial');
   lock(STATS_JS.indexOf('periodDay: same.isPartial ? same.day : 0') >= 0, 'report 暴露同期截止日');
+});
+
+test('4.2 多月窗口排行环比措辞跟窗口走（2.44.13）', function () {
+  lock(STATS_JS.indexOf("if (report.range.months > 1) { baseLabel = '较前' + report.range.months + '个月' + (report.isPartial ? '同期' : ''); }") >= 0, '多月基期措辞覆盖');
+  lock(STATS_JS.indexOf('months: report.range.months,') >= 0, '存档 payload 暴露窗口月数');
+  lock(REPORT_JS.indexOf("'支出较前' + spanMonths + '个月' + (p.isPartial ? '同期' : '')") >= 0, '报告摘要多月措辞');
 });
 
 section('用例 5：合并统计页（原解读页）取数口径源码锁');

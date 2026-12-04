@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.12';
+  XZB.version = '2.44.13';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -10030,6 +10030,26 @@ textarea::selection {
 .s-insights-structure .s-insights-legend__count { display: block; }
 .s-insights-legend .s-stats-rank__mom--good { color: var(--c-success); }
 .s-insights-legend .s-stats-rank__mom--bad { color: var(--c-danger); }
+
+/* ===== 2.44.13 排行两行左右对齐：第一行 名↔金额，第二行 环比↔占比·笔数 ===== */
+.s-insights-structure .s-insights-legend__row { display: flex; align-items: flex-start; gap: 0 var(--sp-2); min-height: 0; padding: 8px var(--sp-1); }
+.s-insights-structure .s-insights-legend__dot { margin-top: 6px; }
+.s-insights-structure .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
+.s-insights-structure .s-insights-legend__name { font-size: var(--fs-callout); line-height: var(--lh-callout); }
+.s-insights-structure .s-insights-legend__side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
+.s-insights-structure .s-insights-legend__meta { margin-left: 0; color: var(--c-text); font-size: var(--fs-callout); line-height: var(--lh-callout); font-weight: var(--fw-semibold); }
+.s-insights-structure .s-insights-legend__sub { color: var(--c-text-3); font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); white-space: nowrap; }
+.s-insights-structure .s-insights-legend__mom { display: block; flex-basis: auto; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
+.s-insights-structure .s-insights-legend__count { display: block; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
+/* 「其他」汇总行与报告快照行：单行，右侧 金额·占比·笔数 同一基线 */
+.s-insights-structure .s-insights-legend__row.is-folded { align-items: center; }
+.s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__dot { margin-top: 0; }
+.s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__side { flex-direction: row; align-items: baseline; gap: var(--sp-2); }
+.s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__meta { color: var(--c-text-2); font-size: var(--fs-footnote); line-height: var(--lh-footnote); font-weight: var(--fw-medium); }
+/* 展开态沿用两行对齐（覆盖 2.44.10 展开层的 wrap 与 52px 行高） */
+.s-insights-structure.is-expanded .s-insights-legend__row { min-height: 0; padding: 8px var(--sp-1); }
+.s-insights-structure.is-expanded .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
+.s-insights-structure.is-expanded .s-insights-legend__mom { flex-basis: auto; }
 
 /* ===== 日历页（2.40.0）：净额红绿仅本页生效 ===== */
 .s-cal { padding-bottom: var(--sp-6); }
