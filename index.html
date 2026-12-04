@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.10';
+  XZB.version = '2.44.11';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -10014,6 +10014,22 @@ textarea::selection {
   .s-insights-donut { flex-basis: 200px; max-width: 200px; }
   .s-insights-donut__chart { min-height: 200px; }
 }
+
+/* ===== 2.44.11 支出结构回归主导：垂直大环图＋环比/笔数回概览行；摘要压扁横条 ===== */
+.s-insights-summary--strip { gap: var(--sp-2); padding: var(--sp-3) var(--card-pad); }
+.s-insights-summary--strip .s-insights-sum__grid { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); padding: 0; gap: var(--sp-2) var(--sp-3); }
+.s-insights-summary--strip .s-insights-sum__money { font-size: var(--fs-subhead); line-height: var(--lh-subhead); }
+.s-insights-summary--strip .s-insights-note { font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); color: var(--c-text-3); }
+.s-insights-structure__body { flex-direction: column; align-items: stretch; gap: var(--sp-3); }
+.s-insights-donut { flex: 0 0 auto; align-self: center; width: 100%; max-width: 240px; }
+.s-insights-donut__chart { min-height: 196px; }
+.s-insights-structure .s-insights-legend__row { min-height: 52px; padding: 6px var(--sp-1); border-radius: 0; }
+.s-insights-structure .s-insights-legend__row + .s-insights-legend__row { border-top: var(--hairline) solid var(--c-stroke); }
+.s-insights-structure .s-insights-legend__main { flex-wrap: wrap; gap: 2px var(--sp-2); }
+.s-insights-structure .s-insights-legend__mom { display: block; flex-basis: 100%; }
+.s-insights-structure .s-insights-legend__count { display: block; }
+.s-insights-legend .s-stats-rank__mom--good { color: var(--c-success); }
+.s-insights-legend .s-stats-rank__mom--bad { color: var(--c-danger); }
 
 /* ===== 日历页（2.40.0）：净额红绿仅本页生效 ===== */
 .s-cal { padding-bottom: var(--sp-6); }

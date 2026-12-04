@@ -1180,18 +1180,15 @@
     chartBox.appendChild(chartHost);
     body.appendChild(chartBox);
 
-    /* 图例与排行合并为同一份清单：默认前 5 ＋「其他」，展开看全部（含环比） */
-    var legendRows = foldCats(report, cats, RULES.LEGEND_TOP, total);
+    /* 2.44.11：折叠 = 前 5 ＋「其他」（与环图同口径，其他 = 第 6 类起全部）；
+       展开 = 全部分类按金额降序逐行列出，不再合并「其他」 */
+    var legendRows = foldCats(report, cats, S.rankOpen ? cats.length : RULES.RANK_FOLDED, total);
     var prevCats = isIncome ? report.prev.incomeCats : report.prev.cats;
     var prevById = {};
     for (var p = 0; p < prevCats.length; p += 1) { prevById[prevCats[p].id] = prevCats[p].amountCents; }
     var baseLabel = '较上月' + (report.isPartial ? '同期' : '');
-    var visible = S.rankOpen ? legendRows : legendRows.filter(function (row) { return row.folded; }).concat(legendRows.filter(function (row) { return !row.folded; }).slice(0, RULES.RANK_FOLDED));
-    /* 折叠态顺序：前 5 在前，「其他」收尾 */
-    if (!S.rankOpen) {
-      visible = legendRows.filter(function (row) { return !row.folded; }).slice(0, RULES.RANK_FOLDED)
-        .concat(legendRows.filter(function (row) { return row.folded; }));
-    }
+    /* foldCats 输出即「前 N ＋ 其他收尾」；展开态全是真实分类，直接沿用 */
+    var visible = legendRows;
     var legend = el('div', { className: 's-insights-legend', role: 'group', 'aria-label': kindName() + '分类排行' });
     for (var j = 0; j < visible.length; j += 1) {
       (function (row) {
@@ -1250,7 +1247,7 @@
       charts.donut(chartHost, folded.map(function (row) {
         return { label: row.name, amountCents: row.amountCents, color: row.colorVar };
       }), {
-        height: 168,
+        height: 196,
         thickness: 22,
         centerSub: '总' + kindName(),
         ariaLabel: kindName() + '分类构成，共 ' + folded.length + ' 类'
@@ -1639,7 +1636,10 @@
   }
 
   function summaryCard(report) {
-    var card = moduleCard('收支摘要', null, 's-insights-summary');
+    /* 2.44.11：摘要压成扁横条（无标题、无结余大数字块），支出结构升为第一主卡。
+       结余收进收入格副行（仅有收入时显示，收入为 0 时 -支出 无信息量）；
+       储蓄率仍按原条件作第四格，信息不删。 */
+    var card = el('section', { className: 'c-card s-insights-mod s-insights-summary s-insights-summary--strip' });
     var delta = expenseDelta(report);
     var net = report.win.netCents;
     var totals = report.win.totals;
@@ -1647,21 +1647,13 @@
        不当作「支出高于收入」下结论，只说明“可能没记全”。 */
     var coveragePct = totals.expenseCents > 0 ? totals.incomeCents / totals.expenseCents * 100 : null;
     var incomePartial = totals.incomeCents > 0 && coveragePct !== null && coveragePct < 50;
-    var hero = el('div', { className: 's-insights-sum__hero' });
-    hero.appendChild(el('span', { className: 's-insights-sum__hero-label', text: '结余' }));
-    hero.appendChild(el('strong', {
-      className: 's-insights-sum__hero-value u-tabular' + (net < 0 ? ' is-neg' : ''),
-      text: fmt(net)
-    }));
-    hero.appendChild(el('span', {
-      className: 's-insights-sum__hero-sub',
-      text: incomePartial ? '收入可能没记全' : (net < 0 ? '支出高于收入' : '收入减去支出')
-    }));
-    card.appendChild(hero);
     var grid = el('div', { className: 's-insights-sum__grid' });
-    grid.appendChild(sumCell('收入', report.win.totals.incomeCents, 'income'));
-    /* 2.44.10：摘要重排为 2×2 指标格——环比收进支出格副行，不再单独占一列；
-       储蓄率从卡底独立行收进第四格。信息不变，只降密度。 */
+    var incCell = sumCell('收入', totals.incomeCents, 'income');
+    if (totals.incomeCents > 0) {
+      incCell.appendChild(el('span', { className: 's-insights-sum__sub', text: '结余 ' + fmt(net) }));
+    }
+    grid.appendChild(incCell);
+    /* 环比作支出格副行（2.44.10 口径沿用）：月中「支出较上月同期」，整月「支出环比」 */
     var expCell = sumCell('支出', report.win.totals.expenseCents, 'expense');
     var mom = el('div', { className: 's-insights-sum__mom' });
     mom.appendChild(el('span', {
@@ -2734,13 +2726,15 @@
   /* ---------------- 渲染主流程 ---------------- */
 
   function paintCards(report) {
-    S.contentEl.appendChild(coreCard(report));
+    /* 2.44.11：支出结构主导——摘要扁条置顶，结构卡紧随其后占最大面积；
+       核心结论移到趋势之后，其余模块顺序不变（体检仍在留意与行动之间） */
     S.contentEl.appendChild(summaryCard(report));
     var reimburse = buildReimburseCard(report);
     if (reimburse) { S.contentEl.appendChild(reimburse); }
     S.contentEl.appendChild(structureCard(report));
     var trendNode = buildTrendCard(report);
     S.contentEl.appendChild(trendNode);
+    S.contentEl.appendChild(coreCard(report));
     var reportNode = reportCard(report);
     if (reportNode) { S.contentEl.appendChild(reportNode); }
     if (report.tips.length) { S.contentEl.appendChild(tipsCard(report)); }

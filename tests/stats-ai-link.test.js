@@ -175,10 +175,10 @@ regCase('4.2 云端解读失败自动回落本地落档', function () {
   check(seg.indexOf("reason === 'empty'") >= 0, '无数据仍走报错');
   check(STATS_JS.indexOf("if (rec.source !== 'ai' ||") >= 0, '本地报告保留重新生成入口');
 });
-regCase('4.3 展开全部后恢复环比与笔数，概览仍隐藏', function () {
+regCase('4.3 概览行即带环比与笔数（2.44.11 结构卡回归主导）', function () {
   check(STATS_JS.indexOf("card.className += ' is-expanded'") >= 0, '展开态类名已接线');
-  check(INDEX_HTML.indexOf('.s-insights-structure.is-expanded .s-insights-legend__mom { display: block;') >= 0, '展开态显示环比');
-  check(INDEX_HTML.indexOf('.s-insights-structure.is-expanded .s-insights-legend__count { display: block;') >= 0, '展开态显示笔数');
+  check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__mom { display: block;') >= 0, '概览显示环比');
+  check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__count { display: block;') >= 0, '概览显示笔数');
 });
 regCase('4.4 情境预填不覆盖输入草稿或未确认 draft/pending', function () {
   check(ASSISTANT_JS.indexOf("input.value = session.inputText || '';") >= 0, '重绘恢复输入草稿');
@@ -188,6 +188,16 @@ regCase('4.4 情境预填不覆盖输入草稿或未确认 draft/pending', funct
 regCase('4.5 报告详情使用正式 SVG 图标 API', function () {
   check(REPORT_JS.indexOf("typeof icons.node === 'function'") >= 0, '使用 icons.node');
   check(REPORT_JS.indexOf('icons.create(') < 0, '不再调用不存在的 icons.create');
+});
+regCase('4.6 结构卡 2.44.11：折叠前5+其他同环图口径，展开全量降序，摘要扁条置顶', function () {
+  check(STATS_JS.indexOf('S.rankOpen ? cats.length : RULES.RANK_FOLDED') >= 0, '折叠/展开清单口径');
+  check(STATS_JS.indexOf('height: 196') >= 0, '环图恢复 196px');
+  check(STATS_JS.indexOf('s-insights-summary--strip') >= 0, '摘要扁条类名');
+  const fn = STATS_JS.slice(STATS_JS.indexOf('function paintCards('), STATS_JS.indexOf('function paint('));
+  check(fn.indexOf('summaryCard(report)') < fn.indexOf('structureCard(report)'), '摘要在结构卡前');
+  check(fn.indexOf('structureCard(report)') < fn.indexOf('buildTrendCard(report)'), '结构卡在趋势前');
+  check(fn.indexOf('buildTrendCard(report)') < fn.indexOf('coreCard(report)'), '核心结论移到趋势后');
+  check(INDEX_HTML.indexOf('.s-insights-structure__body { flex-direction: column;') >= 0, '结构卡垂直布局');
 });
 
 (async function run() {
