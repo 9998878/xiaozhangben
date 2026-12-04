@@ -89,7 +89,9 @@
     /* 2.40.0 合并：原统计页的类型切换与趋势形态（会话内保留，不进地址栏） */
     kind: 'expense',
     trend: 'line',
-    trendRange: '12',
+    trendRange: 'mon',
+    trendKind: 'expense',
+    trendPick: -1,
     rankOpen: false,
     seq: 0,
     timer: 0,
@@ -1363,17 +1365,30 @@
   }
 
   function trendData(db, month, bookId) {
-    var range = monthRange(month);
-    var opts = { from: range.start, to: range.end, granularity: 'month' };
+    /* 2.44.14 修：monthRange 返回月份键数组、没有 start/end，旧代码 from/to 落空，
+       「按日」实际画了本年 1 月 1 日到今天。这里显式给月窗口：本月到今天、过去月整月。 */
+    var dim = daysInMonthOf(month);
+    var end = month + '-' + ('0' + dim).slice(-2);
+    var to = month === currentMonth() ? todayStr() : end;
+    var opts = { from: month + '-01', to: to, granularity: 'month' };
     if (bookId) { opts.bookId = bookId; }
     if (S.trendRange === 'mon') {
       opts.granularity = 'day';
     } else {
       opts.from = addMonth(month, -(12 - 1)) + '-01';
+      opts.to = end;
     }
     if (stats && typeof stats.trend === 'function') {
       var out = stats.trend(db, opts);
-      if (out && Array.isArray(out.labels)) { return trimEmptyHead(out); }
+      if (out && Array.isArray(out.labels)) {
+        if (opts.granularity === 'day') {
+          /* core 同年日标签是 MM-DD；补年份还原全日期，下钻链接与笔数口径才匹配 */
+          for (var i = 0; i < out.labels.length; i += 1) {
+            if (String(out.labels[i]).length === 5) { out.labels[i] = month.slice(0, 4) + '-' + out.labels[i]; }
+          }
+        }
+        return trimEmptyHead(out);
+      }
     }
     return { labels: [], series: [], granularity: opts.granularity, from: opts.from, to: opts.to };
   }
@@ -1429,7 +1444,41 @@
     var card = el('section', { className: 'c-card s-stats-trend', 'aria-label': '收支趋势' });
     var head = el('div', { className: 'c-card__head' });
     head.appendChild(el('h2', { className: 'c-card__title', text: '收支趋势' }));
+    /* 2.44.14：系列下拉（学鲨鱼「支出▼」）——一次只看一条线，收入不再画贴底灰线 */
+    var kindSel = el('select', { className: 's-stats-trend__kind', 'aria-label': '趋势系列' });
+    [{ key: 'expense', label: '支出' }, { key: 'income', label: '收入' }].forEach(function (k) {
+      var opt = el('option', { value: k.key, text: k.label });
+      if (S.trendKind === k.key) { opt.selected = true; }
+      kindSel.appendChild(opt);
+    });
+    kindSel.addEventListener('change', function () {
+      S.trendKind = kindSel.value === 'income' ? 'income' : 'expense';
+      S.trendPick = -1;
+      repaint(false);
+    });
+    head.appendChild(kindSel);
+    card.appendChild(head);
 
+    /* 2.44.14：粒度 tab 把窗口写在脸上（按日·M月 / 按月·近12月） */
+    var ctrl = el('div', { className: 's-stats-trend__ctrl' });
+    var rangeSeg = el('div', { className: 'c-segmented s-stats-trend__seg', role: 'tablist', 'aria-label': '趋势粒度' });
+    [{ key: 'mon', label: '按日 · ' + Number(month.slice(5, 7)) + '月' }, { key: '12', label: '按月 · 近12月' }].forEach(function (range) {
+      var btn = el('button', {
+        className: 'c-segmented__item' + (S.trendRange === range.key ? ' is-active' : ''),
+        type: 'button',
+        role: 'tab',
+        text: range.label,
+        'aria-selected': S.trendRange === range.key ? 'true' : 'false'
+      });
+      btn.addEventListener('click', function () {
+        if (S.trendRange === range.key) { return; }
+        S.trendRange = range.key;
+        S.trendPick = -1;
+        repaint(false);
+      });
+      rangeSeg.appendChild(btn);
+    });
+    ctrl.appendChild(rangeSeg);
     var modeWrap = el('div', { className: 'c-card__action s-stats-trend__modes' });
     [{ key: 'line', label: '折线' }, { key: 'bars', label: '柱状' }].forEach(function (mode) {
       var btn = el('button', {
@@ -1445,31 +1494,14 @@
       });
       modeWrap.appendChild(btn);
     });
-    head.appendChild(modeWrap);
-    card.appendChild(head);
+    ctrl.appendChild(modeWrap);
+    card.appendChild(ctrl);
 
-    var rangeSeg = el('div', { className: 'c-segmented s-stats-trend__seg', role: 'tablist', 'aria-label': '趋势范围' });
-    [{ key: '12', label: '近 12 月' }, { key: 'mon', label: '本月按日' }].forEach(function (range) {
-      var btn = el('button', {
-        className: 'c-segmented__item' + (S.trendRange === range.key ? ' is-active' : ''),
-        type: 'button',
-        role: 'tab',
-        text: range.label,
-        'aria-selected': S.trendRange === range.key ? 'true' : 'false'
-      });
-      btn.addEventListener('click', function () {
-        if (S.trendRange === range.key) { return; }
-        S.trendRange = range.key;
-        repaint(false);
-      });
-      rangeSeg.appendChild(btn);
-    });
-    /* 2.44.10：范围切换并进标题行（标题 | 近12月/本月按日 | 折线/柱状），省一整行 */
-    head.insertBefore(rangeSeg, modeWrap);
-
-    var box = el('div', { className: 's-stats-trend__box' });
-    box.setAttribute('aria-hidden', 'false');
-    card.appendChild(box);
+    var isDay = S.trendRange === 'mon';
+    var avgName = isDay ? '日均' : '月均';
+    var kName = S.trendKind === 'income' ? '收入' : '支出';
+    /* 2.44.14：形状含义一句话，不写长说明 */
+    card.appendChild(el('p', { className: 's-stats-trend__cap', text: (S.trend === 'bars' ? '柱状比大小' : '折线看节奏') + ' · 虚线＝' + avgName }));
 
     var trend = trendData(db, month, bookId);
     var labels = trend.labels || [];
@@ -1481,61 +1513,133 @@
       if (s.key === 'income') { incomeValues = s.values || []; }
       if (s.key === 'expense') { expenseValues = s.values || []; }
     }
+    var source = S.trendKind === 'income' ? incomeValues : expenseValues;
+    var total = 0;
+    for (var ti = 0; ti < labels.length; ti += 1) { total += Number(source[ti]) || 0; }
+    var elapsed = isDay
+      ? (month === currentMonth() ? Number(todayStr().slice(8, 10)) : daysInMonthOf(month))
+      : labels.length;
+    var avg = elapsed > 0 ? Math.round(total / elapsed) : 0;
+    card.appendChild(el('p', { className: 's-stats-trend__sum u-tabular', text: '总' + kName + ' ' + fmt(total) + ' · ' + avgName + ' ' + fmt(avg) }));
 
-    var kindLabel = kindName();
-    /* 图表要等 DOM 有宽度才画：paintCards  append 之后调 __paint */
+    var box = el('div', { className: 's-stats-trend__box' });
+    box.setAttribute('aria-hidden', 'false');
+    card.appendChild(box);
+    var read = el('div', { className: 's-stats-trend__read' });
+    card.appendChild(read);
+
+    /* 笔数/环比取 model.items（与 collect 同账本口径） */
+    var items = report.model && Array.isArray(report.model.items) ? report.model.items : [];
+    function countAt(label) {
+      var n = 0;
+      for (var c = 0; c < items.length; c += 1) {
+        var it = items[c];
+        if (it.type !== S.trendKind) { continue; }
+        if (isDay ? it.date === label : it.month === label) { n += 1; }
+      }
+      return n;
+    }
+    function monthTotal(mKey, cutDay) {
+      var sum = 0;
+      for (var m = 0; m < items.length; m += 1) {
+        var it2 = items[m];
+        if (it2.type !== S.trendKind || it2.month !== mKey) { continue; }
+        if (cutDay && Number(it2.date.slice(8, 10)) > cutDay) { continue; }
+        sum += it2.amountCents;
+      }
+      return sum;
+    }
+    function pickIndex() {
+      if (S.trendPick >= 0 && S.trendPick < labels.length) { return S.trendPick; }
+      if (!labels.length) { return -1; }
+      if (isDay && month === currentMonth()) {
+        var t = todayStr();
+        for (var p = 0; p < labels.length; p += 1) { if (labels[p] === t) { return p; } }
+      }
+      return labels.length - 1;
+    }
+
+    /* 2.44.14：点按读数行——选中点是什么＋下钻链接，图上不堆数字 */
+    var pi0 = pickIndex();
+    if (pi0 < 0) {
+      read.appendChild(el('span', { className: 's-stats-trend__readtext', text: '这段时间还没有数据' }));
+    } else {
+      var label0 = labels[pi0];
+      var val0 = Number(source[pi0]) || 0;
+      var cnt0 = countAt(label0);
+      if (isDay) {
+        read.appendChild(el('span', { className: 's-stats-trend__readtext u-tabular', text: dateLabel(label0) + ' · ' + fmt(val0) + ' · ' + cnt0 + ' 笔' }));
+        read.appendChild(el('a', { className: 's-stats-trend__readlink', href: '#/ledger?date=' + encodeURIComponent(label0), text: '看当日明细 ›' }));
+      } else {
+        var cut0 = label0 === currentMonth() ? Number(todayStr().slice(8, 10)) : 0;
+        var mom0 = rankMomText(val0, monthTotal(addMonth(label0, -1), cut0), S.trendKind === 'income');
+        read.appendChild(el('span', { className: 's-stats-trend__readtext u-tabular', text: monthLabel(label0) + ' · ' + fmt(val0) + ' · ' + cnt0 + ' 笔 · ' + (cut0 ? '较上月同期 ' : '较上月 ') + mom0.text }));
+        read.appendChild(el('a', { className: 's-stats-trend__readlink', href: '#/stats?m=' + encodeURIComponent(label0) + '&r=month', text: '看该月统计 ›' }));
+      }
+    }
+
+    /* 图表要等 DOM 有宽度才画：paintCards append 之后调 __paint */
     card.__paint = function () {
       if (!charts || typeof charts.line !== 'function') { return; }
       var width = box.clientWidth || 320;
+      var pi = pickIndex();
+      var displayLabels = [];
+      for (var t = 0; t < labels.length; t += 1) {
+        displayLabels.push(trendLabelText(labels[t], trend.granularity));
+      }
+      var avgOpt = { value: avg, label: avgName + ' ' + fmt(avg) };
+      var onPick = function (index) {
+        S.trendPick = index;
+        repaint(false);
+      };
       if (S.trend === 'bars') {
         var data = [];
-        var source = S.kind === 'expense' ? expenseValues : incomeValues;
         for (var b = 0; b < labels.length; b += 1) {
+          var v = Number(source[b]) || 0;
           data.push({
             label: trendLabelText(labels[b], trend.granularity),
-            value: Number(source[b]) || 0,
-            color: S.kind === 'expense' ? '--c-tint' : '--c-text-2'
+            value: v,
+            color: v > 0 ? (S.trendKind === 'income' ? '--c-income' : '--c-tint') : '--c-fill'
           });
         }
         charts.bars(box, data, {
           horizontal: false,
           width: width,
           height: 180,
-          showValue: data.length <= 12,
-          formatValue: function (cents) { return axisText(cents); },
+          showValue: false,
+          valueOnPick: true,
+          pick: pi,
+          xAll: !isDay,
+          xEvery: isDay ? 5 : 0,
+          avg: avgOpt,
+          formatValue: function (cents) { return fmt(cents); },
           emptyText: '这段时间还没有数据',
-          ariaLabel: monthLabel(month) + kindLabel + '柱状趋势，共 ' + data.length + ' 个时间点'
+          ariaLabel: monthLabel(month) + kName + '柱状趋势，共 ' + data.length + ' 个时间点',
+          onPick: onPick
         });
         return;
       }
-      var list = [
-        { key: 'income', name: '收入', values: incomeValues, color: '--c-text-2' },
-        { key: 'expense', name: '支出', values: expenseValues, color: '--c-tint' }
-      ];
-      var displayLabels = [];
-      for (var t = 0; t < labels.length; t += 1) {
-        displayLabels.push(trendLabelText(labels[t], trend.granularity));
-      }
-      charts.line(box, list, {
+      charts.line(box, [{
+        key: S.trendKind,
+        name: kName,
+        values: source,
+        color: S.trendKind === 'income' ? '--c-income' : '--c-tint',
+        fill: false
+      }], {
         labels: displayLabels,
         width: width,
         height: 180,
-        showGrid: false,
-        showDots: labels.length <= 12,
+        showGrid: true,
+        dots: 'all',
+        showMarkers: false,
+        pick: pi,
+        xAll: !isDay,
+        xEvery: isDay ? 5 : 0,
+        avg: avgOpt,
         formatY: function (cents) { return axisText(cents); },
         emptyText: '这段时间还没有数据',
-        ariaLabel: monthLabel(month) + '收支折线趋势，共 ' + labels.length + ' 个时间点',
-        /* 2.40.0：点某月＝切换统计月份（原柱图交互的延续）；按日粒度仍弹当日收支 */
-        onPick: function (index) {
-          var label = labels[index] || '';
-          if (trend.granularity === 'month' && MONTH_RE.test(label)) {
-            setMonth(label);
-            return;
-          }
-          var income = Number(incomeValues[index]) || 0;
-          var expense = Number(expenseValues[index]) || 0;
-          toast(trendLabelText(label, trend.granularity) + ' · 支出 ' + fmt(expense) + ' · 收入 ' + fmt(income), { type: 'info' });
-        }
+        ariaLabel: monthLabel(month) + kName + '折线趋势，共 ' + labels.length + ' 个时间点',
+        onPick: onPick
       });
     };
     return card;

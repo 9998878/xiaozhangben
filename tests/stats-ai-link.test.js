@@ -164,6 +164,7 @@ section('4 源码锁：联动兜底不被回退');
 const ASSISTANT_JS = fs.readFileSync(path.join(ROOT, 'js/screens/assistant.js'), 'utf8');
 const STATS_JS = fs.readFileSync(path.join(ROOT, 'js/screens/stats.js'), 'utf8');
 const REPORT_JS = fs.readFileSync(path.join(ROOT, 'js/screens/report.js'), 'utf8');
+const CHARTS_JS = fs.readFileSync(path.join(ROOT, 'js/modules/charts.js'), 'utf8');
 regCase('4.1 dispatch 洞察问句直走本地，不绕云端', function () {
   check(ASSISTANT_JS.indexOf("var insightLocal = as.detectIntent(raw) === 'insight';") >= 0, 'insightLocal 判定在');
   check(ASSISTANT_JS.indexOf('!opts.local && !insightLocal && readyNow()') >= 0, '远端分支排除洞察');
@@ -206,6 +207,21 @@ regCase('4.7 排行两行左右对齐（2.44.13）：名↔金额、环比↔占
   check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__side { display: flex; flex-direction: column;') >= 0, '右列两行竖排');
   check(INDEX_HTML.indexOf('.s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__side { flex-direction: row;') >= 0, '其他汇总行单行');
   check(REPORT_JS.indexOf("row.className += ' is-folded'") >= 0, '报告快照行单行对齐');
+});
+regCase('4.8 趋势卡重做（2.44.14）：粒度写窗口、形状含义短文案、均值虚线、读数行下钻', function () {
+  check(STATS_JS.indexOf("'按日 · '") >= 0 && STATS_JS.indexOf("'按月 · 近12月'") >= 0, '粒度 tab 写明窗口');
+  check(STATS_JS.indexOf('折线看节奏') >= 0 && STATS_JS.indexOf('柱状比大小') >= 0, '形状含义一句话');
+  check(STATS_JS.indexOf("' · 虚线＝'") >= 0, '均值虚线说明');
+  check(STATS_JS.indexOf('s-stats-trend__kind') >= 0, '收/支系列下拉');
+  check(STATS_JS.indexOf('s-stats-trend__read') >= 0 && STATS_JS.indexOf('s-stats-trend__readlink') >= 0, '点按读数行＋下钻链接');
+  check(STATS_JS.indexOf("'#/ledger?date='") >= 0, '按日下钻明细页当天');
+  check(STATS_JS.indexOf("'#/stats?m='") >= 0, '按月下钻该月统计');
+  check(STATS_JS.indexOf('valueOnPick: true') >= 0 && STATS_JS.indexOf("dots: 'all'") >= 0, '仅选中柱标值＋全点空心');
+  check(CHARTS_JS.indexOf('opts.avg && finite(opts.avg.value) >= 0') >= 0, 'charts 均值虚线 additive');
+  check(CHARTS_JS.indexOf('opts.valueOnPick === true') >= 0, 'charts 仅选中标值 additive');
+  check(INDEX_HTML.indexOf('.s-stats-trend__read {') >= 0 && INDEX_HTML.indexOf('.s-stats-trend__cap {') >= 0, '读数行/含义小字样式');
+  check(STATS_JS.indexOf("var opts = { from: month + '-01', to: to, granularity: 'month' };") >= 0, '按日窗口显式月窗（修 monthRange 落空旧 bug）');
+  check(STATS_JS.indexOf('showMarkers: false') >= 0, '折线不画峰值标记保持图面干净');
 });
 
 (async function run() {

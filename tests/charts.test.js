@@ -297,6 +297,93 @@ test('6.1 非法颜色回落分类色槽；输出不含任何十六进制色值'
   checkEq(hexFound, '', '不应出现写死十六进制色值');
 });
 
+/* ============================== 用例 7：2.44.14 趋势 additive 选项 ============================== */
+
+section('用例 7：均值虚线 / 选中光晕 / 全点空心 / 仅选中柱标值（additive，默认行为不变）');
+
+function textsOf(root) {
+  const out = [];
+  walk(root, (n) => { if (n.tag === 'text') { out.push(n.textContent); } });
+  return out;
+}
+function hasAttr(root, key, val) {
+  let found = false;
+  walk(root, (n) => { if (n.attrs[key] === val) { found = true; } });
+  return found;
+}
+function hasStyle(root, frag) {
+  let found = false;
+  walk(root, (n) => { if (String(n.attrs.style || '').indexOf(frag) >= 0) { found = true; } });
+  return found;
+}
+
+test('7.1 line opts.avg：均值虚线＋右端标签；不传 avg 不画', function () {
+  const h = charts.line(container(), [{ name: '支出', values: [10000, 30000, 20000] }],
+    Object.assign({ labels: ['1日', '2日', '3日'], avg: { value: 20000, label: '日均 ¥200.00' } }, SIZE));
+  check(hasStyle(h.svg, 'stroke-dasharray:4 3'), '均值虚线');
+  check(textsOf(h.svg).indexOf('日均 ¥200.00') >= 0, '均值标签');
+  const plain = charts.line(container(), [{ name: '支出', values: [10000, 30000] }],
+    Object.assign({ labels: ['1日', '2日'] }, SIZE));
+  check(!hasStyle(plain.svg, 'stroke-dasharray:4 3'), '默认不画虚线');
+});
+
+test('7.2 line opts.pick：选中点光晕 r=6；不传 pick 无光晕', function () {
+  const h = charts.line(container(), [{ name: '支出', values: [10000, 30000, 20000] }],
+    Object.assign({ labels: ['1日', '2日', '3日'], pick: 1 }, SIZE));
+  check(hasAttr(h.svg, 'r', '6'), '光晕圆');
+  const plain = charts.line(container(), [{ name: '支出', values: [10000, 30000, 20000] }],
+    Object.assign({ labels: ['1日', '2日', '3日'] }, SIZE));
+  check(!hasAttr(plain.svg, 'r', '6'), '默认无光晕');
+});
+
+test('7.3 line opts.dots=all：超过 12 点也全画空心点，圆点数=可见点数', function () {
+  const values = [];
+  const labels = [];
+  for (let i = 1; i <= 15; i++) { values.push(i * 1000); labels.push(i + '日'); }
+  const h = charts.line(container(), [{ name: '支出', values: values }],
+    Object.assign({ labels: labels, dots: 'all' }, SIZE));
+  checkEq(countTag(h.svg, 'circle'), 15, '全点空心');
+  check(hasStyle(h.svg, 'fill:var(--c-bg-elev)'), '空心填充');
+});
+
+test('7.4 bars valueOnPick：只给选中柱顶标金额；默认 showValue 行为不变', function () {
+  const data = [
+    { label: '1月', value: 10000 }, { label: '2月', value: 0 },
+    { label: '3月', value: 30000 }, { label: '4月', value: 20000 }
+  ];
+  const h = charts.bars(container(), data, Object.assign({
+    horizontal: false, showValue: false, valueOnPick: true, pick: 3,
+    formatValue: (c) => 'V' + c
+  }, SIZE));
+  const texts = textsOf(h.svg);
+  checkEq(texts.filter((t) => t === 'V20000').length, 1, '仅选中柱顶标金额');
+  check(texts.indexOf('V10000') < 0, '未选中柱不标值');
+  const plain = charts.bars(container(), data, Object.assign({
+    horizontal: false, showValue: true, formatValue: (c) => 'V' + c
+  }, SIZE));
+  checkEq(textsOf(plain.svg).filter((t) => t.indexOf('V') === 0).length, 5, '默认全标＋左上最大值不变');
+});
+
+test('7.5 bars opts.avg：均值虚线＋标签；选中柱描边', function () {
+  const h = charts.bars(container(), [
+    { label: '1月', value: 10000 }, { label: '2月', value: 30000 }
+  ], Object.assign({
+    horizontal: false, pick: 1, avg: { value: 20000, label: '月均 ¥200.00' }
+  }, SIZE));
+  check(hasStyle(h.svg, 'stroke-dasharray:4 3'), '均值虚线');
+  check(textsOf(h.svg).indexOf('月均 ¥200.00') >= 0, '均值标签');
+  check(hasStyle(h.svg, 'stroke:var(--c-text);'), '选中柱描边');
+});
+
+test('7.6 line showMarkers=false：带 onPick 也不画峰值/末点标记，圆点数=可见点数', function () {
+  const h = charts.line(container(), [{ name: '支出', values: [10000, 30000, 20000] }],
+    Object.assign({ labels: ['1日', '2日', '3日'], showMarkers: false, onPick: function () {} }, SIZE));
+  checkEq(countTag(h.svg, 'circle'), 3, '无额外标记圆');
+  const auto = charts.line(container(), [{ name: '支出', values: [10000, 30000, 20000] }],
+    Object.assign({ labels: ['1日', '2日', '3日'], onPick: function () {} }, SIZE));
+  check(countTag(auto.svg, 'circle') > 3, '默认 onPick 仍带标记（行为不变）');
+});
+
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');

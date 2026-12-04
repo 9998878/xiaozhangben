@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.13';
+  XZB.version = '2.44.14';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -10050,6 +10050,37 @@ textarea::selection {
 .s-insights-structure.is-expanded .s-insights-legend__row { min-height: 0; padding: 8px var(--sp-1); }
 .s-insights-structure.is-expanded .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
 .s-insights-structure.is-expanded .s-insights-legend__mom { flex-basis: auto; }
+
+/* ===== 2.44.14 趋势卡重做：系列下拉＋粒度/形状两行控件＋含义小字＋读数行 ===== */
+.s-stats-trend__kind {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--c-fill);
+  color: var(--c-text-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption-1);
+  line-height: var(--lh-caption-1);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.s-stats-trend__ctrl { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.s-stats-trend__ctrl .s-stats-trend__seg { margin-bottom: 0; }
+.s-stats-trend__cap { margin: 0; color: var(--c-text-3); font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
+.s-stats-trend__sum { margin: 0; color: var(--c-text); font-size: var(--fs-footnote); line-height: var(--lh-footnote); font-weight: var(--fw-semibold); }
+.s-stats-trend__read {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  margin-top: var(--sp-2); padding: 6px var(--sp-3);
+  border-radius: var(--r-md); background: var(--c-fill);
+}
+.s-stats-trend__readtext { min-width: 0; color: var(--c-text-2); font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); }
+.s-stats-trend__readlink {
+  flex: 0 0 auto; color: var(--c-tint-soft-text); font-size: var(--fs-caption-2);
+  line-height: var(--lh-caption-2); font-weight: var(--fw-semibold);
+  text-decoration: none; white-space: nowrap;
+}
 
 /* ===== 日历页（2.40.0）：净额红绿仅本页生效 ===== */
 .s-cal { padding-bottom: var(--sp-6); }

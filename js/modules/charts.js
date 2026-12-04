@@ -752,7 +752,7 @@
       return plotY + ((yMax - value) / (yMax - yMin)) * plotH;
     }
 
-    var pointsShown = labels.length <= 12;
+    var pointsShown = opts.dots === 'all' ? true : labels.length <= 12;
 
     for (var k = 0; k < list.length; k++) {
       var seriesItem = list[k];
@@ -829,13 +829,24 @@
         if (seriesItem.values[p] === null) continue;
         var isLast = p === lastIndex;
         if (!pointsShown && !isLast) continue;
-        var dot = mk(doc, 'circle', {
-          cx: n2(xAt(p)),
-          cy: n2(yAt(seriesItem.values[p])),
-          r: isLast ? 3 : 2.2
-        }, {
-          fill: seriesItem.color
-        });
+        /* 2.44.14：dots='all' 时画空心点（趋势卡按日粒度），默认实心点行为不变 */
+        var dot = opts.dots === 'all'
+          ? mk(doc, 'circle', {
+            cx: n2(xAt(p)),
+            cy: n2(yAt(seriesItem.values[p])),
+            r: isLast ? 3 : 2.6
+          }, {
+            fill: 'var(--c-bg-elev)',
+            stroke: seriesItem.color,
+            'stroke-width': 1.5
+          })
+          : mk(doc, 'circle', {
+            cx: n2(xAt(p)),
+            cy: n2(yAt(seriesItem.values[p])),
+            r: isLast ? 3 : 2.2
+          }, {
+            fill: seriesItem.color
+          });
         svg.appendChild(dot);
       }
     }
@@ -846,7 +857,7 @@
        opts.showMarkers === true 时绘制。
        默认（无交互的纯渲染，如自检/离屏导出）不画标记，
        保证 line() 输出里 <circle> 数量恒等于可见数据点数（_t06 契约）。 */
-    var showMarkers = opts.showMarkers === true || typeof opts.onPick === 'function';
+    var showMarkers = opts.showMarkers === false ? false : (opts.showMarkers === true || typeof opts.onPick === 'function');
     var globalMax = -Infinity;
     for (var gm = 0; gm < list.length; gm++) {
       for (var gv = 0; gv < list[gm].values.length; gv++) {
@@ -933,6 +944,42 @@
       }
     }
 
+    /* 2.44.14：均值参考虚线（opts.avg={value,label}）， additive，默认不画 */
+    if (opts.avg && finite(opts.avg.value) >= 0) {
+      var avgY = clamp(yAt(finite(opts.avg.value)), plotY, plotY + plotH);
+      svg.appendChild(mk(doc, 'line', {
+        x1: n2(plotX), y1: n2(avgY), x2: n2(plotX + plotW), y2: n2(avgY)
+      }, {
+        stroke: 'var(--c-text-3)',
+        'stroke-width': 1,
+        'stroke-dasharray': '4 3'
+      }));
+      if (opts.avg.label) {
+        addText(doc, svg, text(opts.avg.label, 16), {
+          x: n2(plotX),
+          y: n2(Math.max(8, avgY - 4)),
+          'text-anchor': 'start'
+        }, {
+          fill: 'var(--c-text-3)',
+          'font-size': FS_11
+        });
+      }
+    }
+
+    /* 2.44.14：选中点光晕（opts.pick=index）， additive，默认不画 */
+    if (typeof opts.pick === 'number' && opts.pick >= 0 && opts.pick < labels.length && list.length) {
+      var pv = list[0].values[opts.pick];
+      if (pv !== null && pv !== undefined) {
+        svg.appendChild(mk(doc, 'circle', {
+          cx: n2(xAt(opts.pick)), cy: n2(yAt(pv)), r: 6
+        }, {
+          fill: 'var(--c-bg-elev)',
+          stroke: list[0].color,
+          'stroke-width': 2
+        }));
+      }
+    }
+
     addText(doc, svg, byCaller(opts.formatY, maxVal, fmtCompact(maxVal)), {
       x: n2(plotX + plotW),
       y: n2(Math.max(8, plotY - 5)),
@@ -964,6 +1011,14 @@
     var idx = [];
     if (labels.length === 1) {
       idx.push(0);
+    } else if (opts.xAll === true) {
+      /* 2.44.14：x 轴全标签（按月 12 格） */
+      for (var xa = 0; xa < labels.length; xa++) { idx.push(xa); }
+    } else if (finite(opts.xEvery) > 0) {
+      /* 2.44.14：x 轴按间隔抽标签（按日每 5 天）＋末点 */
+      var step = Math.max(1, Math.round(finite(opts.xEvery)));
+      for (var xe = 0; xe < labels.length; xe += step) { idx.push(xe); }
+      if (idx[idx.length - 1] !== labels.length - 1) { idx.push(labels.length - 1); }
     } else {
       idx.push(0);
       idx.push(Math.floor((labels.length - 1) / 2));
@@ -1197,13 +1252,24 @@
         var barH2 = Math.max(2, frac * vPlotH);
         var barY = vp.top + vPlotH - barH2;
 
-        svg.appendChild(mk(doc, 'rect', {
+        /* 2.44.14：选中柱描边（opts.pick）， additive */
+        var barAttrs = {
           x: n2(barX), y: n2(barY), width: n2(vBarW), height: n2(barH2), rx: n2(vRadius)
-        }, {
+        };
+        var barStyle = {
           fill: frac >= 1 ? 'var(--c-danger)' : items[vI].color
-        }));
+        };
+        if (opts.pick === vI) {
+          barStyle.stroke = 'var(--c-text)';
+          barStyle['stroke-width'] = 1.5;
+        }
+        svg.appendChild(mk(doc, 'rect', barAttrs, barStyle));
 
-        if (showValue && items.length <= 8) {
+        /* 2.44.14：valueOnPick=true 时只给选中柱顶标金额，其余不堆数字 */
+        var wantValue = opts.valueOnPick === true
+          ? opts.pick === vI
+          : (showValue && items.length <= 8);
+        if (wantValue) {
           addText(doc, svg, byCaller(opts.formatValue, items[vI].value, fmtCompact(items[vI].value)), {
             x: n2(barX + vBarW / 2),
             y: n2(Math.max(10, barY - 5)),
@@ -1215,13 +1281,50 @@
           });
         }
 
-        var showLabel = items.length <= 6 || vI === 0 || vI === items.length - 1 ||
+        var showLabel = opts.xAll === true ||
+          (finite(opts.xEvery) > 0 && (vI % Math.max(1, Math.round(finite(opts.xEvery))) === 0 || vI === items.length - 1)) ||
+          items.length <= 6 || vI === 0 || vI === items.length - 1 ||
           vI === Math.floor((items.length - 1) / 2);
         if (showLabel) {
           addText(doc, svg, shortLabel(items[vI].label), {
             x: n2(barX + vBarW / 2),
             y: n2(b.h - 4),
             'text-anchor': 'middle'
+          }, {
+            fill: 'var(--c-text-3)',
+            'font-size': FS_11
+          });
+        }
+
+        /* 2.44.14：柱状点按（opts.onPick）， additive；能力守卫同折线 */
+        if (typeof opts.onPick === 'function') {
+          var bandRect = mk(doc, 'rect', {
+            x: n2(bandX), y: n2(vp.top), width: n2(bandW), height: n2(vPlotH), fill: 'transparent'
+          }, { cursor: 'pointer' });
+          svg.appendChild(bandRect);
+          if (typeof bandRect.addEventListener === 'function') {
+            bandRect.addEventListener('click', (function (index) {
+              return function () { opts.onPick(index); };
+            }(vI)));
+          }
+        }
+      }
+
+      /* 2.44.14：均值参考虚线（opts.avg={value,label}）， additive */
+      if (opts.avg && finite(opts.avg.value) >= 0) {
+        var bAvgY = vp.top + vPlotH - clamp(finite(opts.avg.value) / max, 0, 1) * vPlotH;
+        svg.appendChild(mk(doc, 'line', {
+          x1: n2(vp.left), y1: n2(bAvgY), x2: n2(vp.left + vPlotW), y2: n2(bAvgY)
+        }, {
+          stroke: 'var(--c-text-3)',
+          'stroke-width': 1,
+          'stroke-dasharray': '4 3'
+        }));
+        if (opts.avg.label) {
+          addText(doc, svg, text(opts.avg.label, 16), {
+            x: n2(vp.left),
+            y: n2(Math.max(8, bAvgY - 4)),
+            'text-anchor': 'start'
           }, {
             fill: 'var(--c-text-3)',
             'font-size': FS_11
