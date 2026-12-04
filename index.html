@@ -54,7 +54,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.14';
+  XZB.version = '2.44.15';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -34893,6 +34893,44 @@ textarea::selection {
         registration.catch(function () {
           global.navigator.serviceWorker.register('pwa/sw.js').catch(function () { /* 两种布局都不可用则放弃 */ });
         });
+      }
+      /* 2.44.15：更新自动接管。sw.js 已 skipWaiting+claim，但旧页面内存里还是旧 JS，
+         iOS 回前台又不走导航、不触发更新检查——于是「发布了但手机没变」。
+         这里：回前台主动 reg.update()；新 SW 接管（controllerchange）时，
+         若启动时已有旧 controller（=更新而非首装），等页面退到后台再刷新一次，
+         不打断正在输入的前台会话。 */
+      var swApi = global.navigator.serviceWorker;
+      var hadController = !!swApi.controller;
+      var pendingReload = false;
+      var reloading = false;
+      function reloadOnce() {
+        if (reloading) return;
+        reloading = true;
+        global.location.reload();
+      }
+      function checkUpdate(reg) {
+        if (reg && typeof reg.update === 'function') {
+          var p = reg.update();
+          if (p && typeof p.catch === 'function') { p.catch(function () { /* 离线等失败静默 */ }); }
+        }
+      }
+      if (typeof swApi.addEventListener === 'function') {
+        swApi.addEventListener('controllerchange', function () {
+          if (!hadController) return;
+          if (global.document && global.document.visibilityState === 'visible') { pendingReload = true; }
+          else { reloadOnce(); }
+        });
+      }
+      if (registration && typeof registration.then === 'function') {
+        registration.then(function (reg) {
+          checkUpdate(reg);
+          if (global.document && typeof global.document.addEventListener === 'function') {
+            global.document.addEventListener('visibilitychange', function () {
+              if (global.document.visibilityState === 'visible') { checkUpdate(reg); }
+              else if (pendingReload) { reloadOnce(); }
+            });
+          }
+        }, function () { /* 注册失败已在上面回退 */ });
       }
     } catch (error) {
       /* 静默 */
