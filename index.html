@@ -35129,9 +35129,10 @@ textarea::selection {
       }
       /* 2.44.15：更新自动接管。sw.js 已 skipWaiting+claim，但旧页面内存里还是旧 JS，
          iOS 回前台又不走导航、不触发更新检查——于是「发布了但手机没变」。
-         这里：回前台主动 reg.update()；新 SW 接管（controllerchange）时，
-         若启动时已有旧 controller（=更新而非首装），等页面退到后台再刷新一次，
-         不打断正在输入的前台会话。 */
+         2.44.17：不再无限等退后台——iOS 后台冻结 JS，hidden 回调经常跑不到，
+         旧内容就一直留着（版本号新、内容旧的根因之一）。接管时若没在输入、
+         不在记账页，立即刷新（通常还在启动阶段，遮罩盖住）；否则留给
+         退后台 / 回前台时机。回前台仍主动 reg.update()。 */
       var swApi = global.navigator.serviceWorker;
       var hadController = !!swApi.controller;
       var pendingReload = false;
@@ -35140,6 +35141,16 @@ textarea::selection {
         if (reloading) return;
         reloading = true;
         global.location.reload();
+      }
+      function inputBusy() {
+        var doc = global.document;
+        var el = doc && doc.activeElement;
+        var tag = el && el.tagName ? String(el.tagName).toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+        if (el && el.isContentEditable) return true;
+        /* 记账页可能有未保存输入，不重载 */
+        var hash = global.location ? String(global.location.hash || '') : '';
+        return hash.indexOf('#/add') === 0;
       }
       function checkUpdate(reg) {
         if (reg && typeof reg.update === 'function') {
@@ -35150,8 +35161,10 @@ textarea::selection {
       if (typeof swApi.addEventListener === 'function') {
         swApi.addEventListener('controllerchange', function () {
           if (!hadController) return;
-          if (global.document && global.document.visibilityState === 'visible') { pendingReload = true; }
-          else { reloadOnce(); }
+          if (global.document && global.document.visibilityState === 'visible') {
+            pendingReload = true;
+            if (!inputBusy()) { reloadOnce(); }
+          } else { reloadOnce(); }
         });
       }
       if (registration && typeof registration.then === 'function') {
@@ -35159,8 +35172,11 @@ textarea::selection {
           checkUpdate(reg);
           if (global.document && typeof global.document.addEventListener === 'function') {
             global.document.addEventListener('visibilitychange', function () {
-              if (global.document.visibilityState === 'visible') { checkUpdate(reg); }
-              else if (pendingReload) { reloadOnce(); }
+              if (global.document.visibilityState === 'visible') {
+                checkUpdate(reg);
+                /* iOS 后台冻结时 hidden 回调可能没跑：回前台补刷 */
+                if (pendingReload && !inputBusy()) { reloadOnce(); }
+              } else if (pendingReload) { reloadOnce(); }
             });
           }
         }, function () { /* 注册失败已在上面回退 */ });

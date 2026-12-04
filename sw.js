@@ -100,7 +100,7 @@
 
   /* 缓存键归一化：只剥重试参数 r，保留版本参数 v。
      预缓存的 js 分块按 ?v=<VERSION> 写入（见 precacheKey），与加载器运行时键一致；
-     旧 index 带旧 ?v= 时由 cacheFirst 的 ignoreSearch 兜底命中同路径当前分块。 */
+     跨版本 ?v= 请求由 cacheFirst 直走网络（2.44.17），不再用 ignoreSearch 兜底。 */
   function normalizeKey(request) {
     var url = new URL(request.url, global.location.href);
     /* 2.41.3：保留版本 query v 作为缓存键的一部分——旧版删掉 v 导致所有版本共用一条
@@ -273,13 +273,20 @@
     });
   }
 
-  /* 静态资源：缓存优先，未命中再走网络并写入缓存 */
+  /* 静态资源：缓存优先，未命中再走网络并写入缓存。
+     2.44.17：请求带 ?v= 且与本 SW 版本不一致时直走网络——更新窗口期旧 SW 仍在接管，
+     新 index 的 ?v=新版 请求若走 ignoreSearch 会命中本 SW 缓存里的旧分块，
+     造成「版本号新、内容旧」。缓存只属于本 SW 自己的版本，版本不符一律绕过。 */
   function cacheFirst(request) {
     var key = normalizeKey(request);
+    var reqVersion = new URL(key).searchParams.get('v');
+    if (reqVersion && reqVersion !== VERSION) {
+      return fetch(request);
+    }
     return caches.match(key).then(function (hit) {
       if (hit) return hit;
-      /* 兜底：旧 index 引用上一版 ?v= 时精确键必 miss，忽略 query 命中同路径当前分块。
-         旧版本缓存已由 activate 按 CACHE_NAME 清除，ignoreSearch 不会串到旧版本。 */
+      /* 兜底：同版本下剥掉重试参数等 query 变体，忽略 query 命中同路径分块。
+         跨版本请求已在上面绕过缓存，ignoreSearch 不会串到别的版本。 */
       return caches.match(key, { ignoreSearch: true });
     }).then(function (hit) {
       if (hit) return hit;

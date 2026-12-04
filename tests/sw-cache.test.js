@@ -9,7 +9,7 @@
  * install 预缓存 → 断网 → fetch 事件，断言：
  *   1. 预缓存写入键 === cacheFirst 查找键（js 分块带 ?v=<版本>，r 被剥掉）；
  *   2. 断网冷启动 21 个分块 ?v= 请求全部命中缓存，零网络请求；
- *   3. 旧 index 的上一版 ?v= 经 ignoreSearch 兜底命中同路径当前分块；
+ *   3. 跨版本 ?v= 直走网络不喂旧分块（2.44.17）；同版本 query 变体经 ignoreSearch 命中；
  *   4. 图标/入口等无 query 资源照常命中；导航断网回退根路径入口（2.44.8 键归一）；
  *   5. MISSING 清单带版本重试同键；旧版本清单作废。
  * 不锁源码字符串，锁的是真实缓存行为。只读业务代码，不修改任何业务文件。
@@ -242,10 +242,28 @@ const JS_CHUNKS = [
     check(res && res.ok, 'r=2 重试应命中');
   });
 
-  await test('2.3 旧 index 的上一版 ?v= 经 ignoreSearch 兜底命中当前分块', async () => {
-    const res = await fire('fetch', getReq('js/screens/ledger.js?v=2.43.0'));
-    check(res && res.ok, '旧 ?v= 应兜底命中');
-    check(String(res._body).indexOf('js/screens/ledger.js') >= 0, '兜底应命中同路径当前分块');
+  await test('2.3 跨版本 ?v= 直走网络：在线拿网络响应，不喂缓存旧分块（2.44.17）', async () => {
+    networkOnline = true;
+    fetchCalls = 0;
+    const res = await fire('fetch', getReq('js/screens/ledger.js?v=9.9.9'));
+    check(res && res.ok, '跨版本应走网络');
+    checkEq(fetchCalls, 1, '应发起一次网络请求');
+    check(String(res._body).indexOf('v=9.9.9') >= 0, '返回的应是网络响应而非缓存旧分块');
+    networkOnline = false;
+  });
+
+  await test('2.3b 跨版本 ?v= 断网：宁可失败也不经 ignoreSearch 喂旧分块', async () => {
+    networkOnline = false;
+    let rejected = false;
+    try { await fire('fetch', getReq('js/screens/ledger.js?v=9.9.9')); } catch (e) { rejected = true; }
+    check(rejected, '断网跨版本请求应失败，不得命中旧缓存');
+  });
+
+  await test('2.3c 同版本 query 变体仍经 ignoreSearch 命中缓存', async () => {
+    networkOnline = false;
+    const res = await fire('fetch', getReq('js/screens/ledger.js?v=' + VERSION + '&from=pwa'));
+    check(res && res.ok, '同版本变体应命中缓存');
+    check(String(res._body).indexOf('js/screens/ledger.js') >= 0, '命中的应是同路径分块');
   });
 
   await test('2.4 图标/清单无 query 请求断网命中', async () => {

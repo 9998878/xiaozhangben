@@ -1,11 +1,13 @@
 'use strict';
 /*
  * tests/sw-update.test.js
- * 2.44.15「SW 更新自动接管」行为级回归：
- *   1. 启动时已有旧 controller（=更新场景）：新 SW 接管时前台不刷新（不打断输入），
- *      退到后台才刷新一次；回前台主动 reg.update()。
- *   2. 首装（无 controller）：controllerchange 不触发刷新。
- *   3. 接管时页面已在后台：立即刷新一次，且只一次。
+ * 2.44.15「SW 更新自动接管」+ 2.44.17「不再无限等退后台」行为级回归：
+ *   1. 更新场景前台接管：没在输入、不在记账页 → 立即刷新一次（旧逻辑等退后台，
+ *      iOS 后台冻结 JS 导致 hidden 回调跑不到，旧内容一直留着）。
+ *   2. 前台接管但正在输入 / 在记账页 → 不打断，退后台才刷新。
+ *   3. iOS 冻结场景：hidden 回调没跑，回前台（无输入）补刷一次。
+ *   4. 接管时已在后台：立即刷新一次，且只一次。
+ *   5. 首装（无 controller）：controllerchange 不触发刷新。
  * 做法：从 index.html 切出 registerServiceWorker 真函数，vm + navigator/document/location 桩真跑。
  * 只读业务代码，不修改任何业务文件。
  */
@@ -35,7 +37,7 @@ const FN_SRC = INDEX_HTML.slice(start, end);
 function harness(hasController) {
   const handlers = {};
   const docHandlers = {};
-  const state = { reloads: 0, updates: 0, visibility: 'visible' };
+  const state = { reloads: 0, updates: 0, visibility: 'visible', active: null, hash: '' };
   const reg = { update() { state.updates += 1; return Promise.resolve(); } };
   const swApi = {
     controller: hasController ? {} : null,
@@ -45,9 +47,14 @@ function harness(hasController) {
   const sandbox = {
     console,
     navigator: { serviceWorker: swApi },
-    location: { protocol: 'https:', reload() { state.reloads += 1; } },
+    location: {
+      protocol: 'https:',
+      get hash() { return state.hash; },
+      reload() { state.reloads += 1; }
+    },
     document: {
       get visibilityState() { return state.visibility; },
+      get activeElement() { return state.active; },
       addEventListener(type, fn) { docHandlers[type] = fn; }
     }
   };
@@ -62,21 +69,19 @@ function harness(hasController) {
   };
 }
 
+(async function run() {
 section('用例 1：更新接管（启动时有旧 controller）');
 
-(async function run() {
-await test('1.1 前台接管不刷新；退后台刷新一次；回前台主动 update', async function () {
+await test('1.1 前台接管且无输入：立即刷新一次，不重复（2.44.17）', async function () {
   const h = harness(true);
   await h.tick();
   check(h.state.updates >= 1, '注册后主动检查更新');
   h.fireController();
-  checkEq(h.state.reloads, 0, '前台不打断');
+  checkEq(h.state.reloads, 1, '无输入前台接管应立即刷新');
   h.fireVisibility('hidden');
-  checkEq(h.state.reloads, 1, '退后台刷新一次');
   h.fireVisibility('visible');
-  check(h.state.updates >= 2, '回前台再检查更新');
-  h.fireVisibility('hidden');
   checkEq(h.state.reloads, 1, '不重复刷新');
+  check(h.state.updates >= 2, '回前台仍主动检查更新');
 });
 
 await test('1.2 接管时已在后台：立即刷新一次', async function () {
@@ -85,6 +90,40 @@ await test('1.2 接管时已在后台：立即刷新一次', async function () {
   h.state.visibility = 'hidden';
   h.fireController();
   checkEq(h.state.reloads, 1, '后台立即刷新');
+});
+
+await test('1.3 前台接管但输入框聚焦：不打断，退后台才刷新', async function () {
+  const h = harness(true);
+  await h.tick();
+  h.state.active = { tagName: 'INPUT', isContentEditable: false };
+  h.fireController();
+  checkEq(h.state.reloads, 0, '输入中不打断');
+  h.state.active = null;
+  h.fireVisibility('hidden');
+  checkEq(h.state.reloads, 1, '退后台刷新一次');
+});
+
+await test('1.4 前台接管但在记账页（#/add）：不打断，退后台才刷新', async function () {
+  const h = harness(true);
+  await h.tick();
+  h.state.hash = '#/add';
+  h.fireController();
+  checkEq(h.state.reloads, 0, '记账页不打断');
+  h.fireVisibility('hidden');
+  checkEq(h.state.reloads, 1, '退后台刷新一次');
+});
+
+await test('1.5 iOS 冻结：hidden 回调没跑，回前台（无输入）补刷一次', async function () {
+  const h = harness(true);
+  await h.tick();
+  h.state.active = { tagName: 'TEXTAREA', isContentEditable: false };
+  h.fireController();
+  checkEq(h.state.reloads, 0, '输入中先挂起');
+  /* 模拟 iOS：退后台时 JS 被冻结，visibilitychange→hidden 没有执行 */
+  h.state.visibility = 'visible';
+  h.state.active = null;
+  h.fireVisibility('visible');
+  checkEq(h.state.reloads, 1, '回前台补刷');
 });
 
 section('用例 2：首装（无 controller）不刷新');
