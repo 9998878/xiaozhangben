@@ -188,13 +188,13 @@ const JS_CHUNKS = [
 (async function main() {
   section('1 install 预缓存：写入键带当前版本');
 
-  await test('1.1 install 真跑完成，35 项全部入缓存', async () => {
+  await test('1.1 install 真跑完成，37 项全部入缓存', async () => {
     const p = fire('install', {});
     check(p && typeof p.then === 'function', 'install 应 waitUntil');
     await p;
     const cache = stores.get(CACHE_NAME);
     check(cache, '当前版本缓存应存在');
-    checkEq(cache.map.size, 35, '预缓存条目数');
+    checkEq(cache.map.size, 37, '预缓存条目数');
   });
 
   await test('1.2 22 个 js 分块写入键 === 运行时查找键（?v= 当前版本，r 被剥）', async () => {

@@ -21,7 +21,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
 
-  <!-- 8 张 iOS 启动图：尺寸必须与 src/pwa/splash 下的文件一一对应 -->
+  <!-- 10 张 iOS 启动图：尺寸必须与 splash/ 下的文件一一对应 -->
   <link rel="apple-touch-startup-image" href="splash/splash-1170x2532.png"
         media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="splash/splash-1284x2778.png"
@@ -30,6 +30,10 @@
         media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="splash/splash-1290x2796.png"
         media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)">
+  <link rel="apple-touch-startup-image" href="splash/splash-1320x2868.png"
+        media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)">
+  <link rel="apple-touch-startup-image" href="splash/splash-1206x2622.png"
+        media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="splash/splash-1125x2436.png"
         media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="splash/splash-828x1792.png"
@@ -54,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.16';
+  XZB.version = '2.44.17';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -14512,6 +14516,31 @@ textarea::selection {
       color: var(--c-text-2);
     }
 
+    /* 启动遮罩内容与品牌启动图（splash/）同款：字标 + 黄胶囊；
+       胶囊呼吸动画告诉用户「在加载，没卡死」，数据就绪后整罩淡出 */
+    .app-boot__inner {
+      display: grid;
+      justify-items: center;
+      gap: 14px;
+    }
+
+    .app-boot__pill {
+      padding: 7px 18px;
+      border-radius: 999px;
+      background: var(--c-tint);
+      color: var(--c-on-tint);
+      font-size: var(--fs-footnote);
+      line-height: var(--lh-footnote);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      animation: app-boot-breathe 1.2s var(--ease-ios) infinite;
+    }
+
+    @keyframes app-boot-breathe {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.96); }
+    }
+
     /* iOS 安装引导卡 */
     .app-install {
       position: fixed;
@@ -14625,6 +14654,10 @@ textarea::selection {
       .app-boot,
       .app-install {
         transition: none;
+      }
+
+      .app-boot__pill {
+        animation: none;
       }
     }
 
@@ -14759,7 +14792,10 @@ textarea::selection {
 
   <!-- 启动遮罩 -->
   <div id="boot" class="app-boot" role="status" aria-live="polite">
-    <div class="app-boot__mark">小账本</div>
+    <div class="app-boot__inner">
+      <div class="app-boot__mark">小账本</div>
+      <div class="app-boot__pill">纯本地记账</div>
+    </div>
   </div>
 
   <noscript>
