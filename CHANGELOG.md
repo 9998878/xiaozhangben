@@ -2,6 +2,14 @@
 
 用户可感知的变化。内部重构、文档调整不写。更早版本见 `README.md` 的「更新了什么」历史。
 
+## [2.46.0] 2026-12-06
+
+- **筛选 / 搜索 / 待报销入口常驻**：这三个工具位原先混排在可横滑的 `.s-ledger-chips` 里，390px 视口下初始落在视口外、只能靠用户主动横滑发现。现在引入 `.s-ledger-chipsrow`（flex 行）= `.s-ledger-chips`（只剩 4 个类型 chip，继续横滑 + 右侧渐隐）+ `.s-ledger-tools`（工具位，`flex:0 0 auto`，不参与滚动）。Tab 聚焦任一 chip 自动 `scrollIntoView({inline:'nearest'})`；筛选状态条仍插在 chipsRow 之后（sticky z=3 层级不变）。
+- **明细行三行 → 两行（R4 + R5）**：`buildItem()` 新增 `span.s-ledger-item__subline` 包裹 `__sub1`（账户）+ `__sub2`（备注）——CSS 做不到，列向 flex 兄弟无法同行。`--h-row-min` 由 80px 改 72px（= 媒体列 64 + 上下 padding 4×2，媒体列不压缩，SPEC E-3）；账户 `--c-text-2`、备注 `--c-text-3`，中间「 · 」分隔。`__sub` 完整语义串仍在 DOM 且视觉高度 0（读屏不变），无备注时 `__sub2[hidden]` 不留空行。
+- **记账页金额区放大（R6）**：`.s-add-draft` 高度 88px，金额 48px / 行高 52px、右对齐并垂直居中；分类小标收为左下辅助（20px 图标 + 13px 文案），视觉盒收小后用 `::after{inset:-8px 0}` 把命中区补回 ≥44 高。金额按字符数降档（≥10 → 34px，≥13 → 26px），长金额不裁切、右边界不抖。零值态沿用 `--c-text-3`，不新增令牌。
+- **统计页月份切换按钮命中区（R9）**：`.s-insights-monthbtn` 视觉盒 32×32 一字未改，加 `::after{inset:-6px}` 把命中区扩到 44×44；其余三项热区（dock 收起 / 属性栏 chip / 明细 chips）已有伪元素扩区且达标，本轮只复核不改。
+- 回归：新增 `tests/ledger-chips-row.test.js`（16 断言：chipsRow 结构 / 工具位不在 chips 子树 / activebar 插入点 / focus 可见 / 既有交互未回归）、`tests/ledger-row-two-line.test.js`（16 断言：subline 结构真跑源码 + 令牌与注释锁）、`tests/polish-r6-r9.test.js`（9 断言：金额区与热区契约）；版本锁同步 2.46.0。
+
 ## [2.44.19] 2026-12-05
 
 - **明细日分组头不再重复同一个金额**：单笔日的分组头小计（「支出 ¥12.00」）与紧随其后的唯一一行金额（「-¥12.00」）完全同值，零信息量。现在小计只在该日 ≥ 2 笔时渲染，单笔日整段不生成节点（不是 `display:none`，读屏不会读到空节点）；≥2 笔时文案逐字不变，支出 / 收入 / 转账口径与「无金额」兜底全部照旧。

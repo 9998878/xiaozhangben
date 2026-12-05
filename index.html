@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.44.19';
+  XZB.version = '2.46.0';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -418,7 +418,7 @@
   --h-tap-min: 44px;            /* 点击区最小边长 */
   --size-compose: 52px;         /* 中央「＋」直径 */
   --size-media: 64px;           /* 列表媒体列宽：恒 64px，任何视口都不压缩（SPEC E-3） */
-  --h-row-min: 80px;            /* 列表行高最小（三列度量的唯一定义处之一） */
+  --h-row-min: 72px;            /* 列表行高最小（三列度量的唯一定义处之一；2.46.0 由 80px 收到 72px = 媒体列 64 + 上下 padding 4×2） */
   --size-quick-icon: 24px;      /* 快捷入口图标 */
   --size-icon: 24px;            /* 普通图标 */
   --content-max: 768px;         /* 桌面内容最大宽 */
@@ -3639,7 +3639,7 @@ textarea::selection {
    ------------------------------------------------------------
    三列度量只在 tokens.css 定义一次：
      var(--size-media) 64px 媒体列 / var(--sp-col) 12px 列间距 /
-     var(--h-row-min) 80px 行高下限。
+     var(--h-row-min) 72px 行高下限。
    本文件与 home.css、ledger.css 只引用，不写字面值（SPEC E-3 硬口径：
    媒体列恒 64px，任何视口都不压缩，靠 minmax(0,1fr) 文字区让位）。
    ============================================================ */
@@ -4806,29 +4806,39 @@ textarea::selection {
   background: var(--c-danger-soft);
 }
 
-/* ---------- 摘要条：当前分类 + 金额大数字（34/800，键盘常驻的金额主角） ---------- */
+/* ---------- 摘要条：当前分类 + 金额大数字（R6·2.46.0：金额区 56→88px，金额 28→48px 成主角） ---------- */
 .s-add-draft {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
+  box-sizing: border-box;
+  min-height: 88px;
   margin: var(--sp-1) 0 0;
 }
 
+/* 分类小标退为左下辅助信息：视觉盒收小，命中区用伪元素补回 ≥44×44 */
 .s-add-draft__cat {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
-  min-height: var(--tap);
+  min-height: 28px;
   padding: 0 var(--sp-1);
   border: 0;
   background: transparent;
   color: var(--c-text);
-  font-size: var(--fs-subhead);
+  font-size: var(--fs-footnote);
   font-weight: var(--fw-semibold);
   font-family: var(--font-sans);
   text-align: left;
+}
+
+.s-add-draft__cat::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
 }
 
 .s-add-draft__ico {
@@ -4836,8 +4846,8 @@ textarea::selection {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   border-radius: var(--r-full);
   background: var(--c-fill);
   color: var(--c-text-2);
@@ -4849,26 +4859,47 @@ textarea::selection {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--c-text-2);
+  font-size: var(--fs-footnote);
 }
 
 .s-add-draft__cat.is-active .s-add-draft__name {
   color: var(--c-text);
 }
 
+/* 金额：右对齐（位数增长时右边界锚定不抖）、垂直居中于 88px 金额区 */
 .s-add-draft__amt {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  align-self: center;
+  min-width: 0;
+  max-width: 100%;
   min-height: var(--tap);
+  margin-left: auto;
   padding: 0 var(--sp-1);
   border: 0;
   background: transparent;
-  font-size: var(--fs-large-title);
-  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: var(--fs-money-display);
+  line-height: var(--lh-money-display);
   font-weight: var(--fw-bold);
   letter-spacing: var(--ls-tight);
   color: var(--c-text);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-sans);
   transition: color var(--dur-1) var(--ease-out);
+}
+
+/* 位数降档（add.js syncDraft 按字符数挂类）：保证长金额不裁切、右边界不抖 */
+.s-add-draft__amt.is-len-2 {
+  font-size: var(--fs-money-hero);
+  line-height: var(--lh-title-1);
+}
+
+.s-add-draft__amt.is-len-3 {
+  font-size: var(--fs-money-hero-3);
+  line-height: var(--lh-title-3);
 }
 
 .s-add-draft__amt.is-empty {
@@ -6630,19 +6661,40 @@ textarea::selection {
   display: none;
 }
 
-/* 筛选 chip 行 */
-.s-ledger-chips {
+/* 筛选 chip 行
+ * R1（2.46.0）：行内拆成「可横滑的类型 chips」+「右侧常驻工具位」两段。
+ * 左右 page-x 留白上移到 .s-ledger-chipsrow，chips 自己只留右侧 16px 渐隐区。
+ */
+.s-ledger-chipsrow {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   box-sizing: border-box;
   padding: var(--sp-1) calc(var(--page-x) + var(--safe-right)) var(--sp-2)
     calc(var(--page-x) + var(--safe-left));
+}
+
+.s-ledger-tools {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--sp-2);
+  padding-left: var(--sp-2);
+  border-left: var(--hairline) solid var(--c-separator);
+}
+
+.s-ledger-chips {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: var(--sp-2);
+  box-sizing: border-box;
+  padding: 0 16px 0 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  padding-right: calc(var(--page-x) + var(--safe-right) + 16px);
   mask-image: linear-gradient(to right, var(--c-bg) calc(100% - 16px), transparent); /* mask 只取 alpha，用不透明 token 即可 */
 }
 
@@ -6878,7 +6930,7 @@ textarea::selection {
 }
 
 /* 三列度量与首页行共用同一组变量（tokens.css 里唯一定义）：
-   var(--size-media) 64px / var(--sp-col) 12px / var(--h-row-min) 80px。
+   var(--size-media) 64px / var(--sp-col) 12px / var(--h-row-min) 72px。
    本文件不写 64/12/80 字面值，窄屏也不压缩媒体列与金额列。 */
 .s-ledger-item__main {
   display: grid;
@@ -6990,12 +7042,10 @@ textarea::selection {
   flex-direction: column;
   gap: 0;
   min-width: 0;
-  /* __text 同时带 c-row__main（components.css: padding: --sp-2 0），
-     三行文字 22*3 + gap 2*2 = 70，再加继承来的 8px 上下内边距 = 78，
-     单看没超 --h-row-min 80，但它顶穿 __main 的 min-height 后被 grid 结算成 86，
-     行高随备注有无在 80/86 之间跳（A8b 实测）。
-     行内容器的上下留白已由 __main 的 padding 提供，这里把继承来的内边距与 gap 收掉，
-     三行合计 66px，有备注/无备注两态恒为 80px。 */
+  /* R4（2.46.0）两行化：title 22px + subline 18px = 40px；__main 上下 padding 各 4px；
+     媒体列 64px + 8px padding = 72px 恰好等于 --h-row-min；
+     文字区 40px ≤ 64px 媒体列高度，不撑高；有备注/无备注两态恒为 72px。
+     行内容器的上下留白已由 __main 的 padding 提供，这里把继承来的内边距与 gap 收掉。 */
   padding-top: 0;
   padding-bottom: 0;
 }
@@ -7010,15 +7060,15 @@ textarea::selection {
   text-overflow: ellipsis;
 }
 
-/* P1 副标题拆行（SPEC R1–R4 / R8–R9 / A7–A10）
- * 结构：__sub1（账户）+ __sub2（备注）+ __sub（保留的完整语义串，视觉高度 0）。
+/* P1 副标题拆行（SPEC R1–R4 / R8–R9 / A7–A10），R4+R5（2.46.0）合并为一行
+ * 结构：__subline（包裹 __sub1 账户 + __sub2 备注）+ __sub（保留的完整语义串，视觉高度 0）。
  * 三条硬约束：
  *   ① __sub 必须留在 DOM 且 getBoundingClientRect().height === 0 ⇒ 只做视觉隐藏，
  *      **不用 display:none / visibility**（几何断言要能查到它，A9）；
- *   ② 行高不得被撑高（__main 恒 --h-row-min 80px ±2px，A8）：
- *      __sub 绝对定位 + __sub2 的 [hidden] 都退出流；两行同高，
- *      故有备注/无备注两态下文字列高度一致（78px ≤ 80px，不撑高）；
- *   ③ 两行各自单行省略（__sub2 拿独立宽度预算，A10），
+ *   ② 行高不得被撑高（__main 恒 --h-row-min 72px ±2px，A8）：
+ *      __sub 绝对定位 + __sub2 的 [hidden] 都退出流；账户与备注同行，
+ *      故有备注/无备注两态下文字列高度一致（40px ≤ 72px，不撑高）；
+ *   ③ 单行省略：__sub1 拿自身内容宽（可压缩），__sub2 拿剩余宽度预算（flex: 1 1 auto），
  *      本段只作用于文字列内部，**不碰** __trail / c-row__value 的金额列
  *      （金额防裁切靠 .s-ledger-item__trail.c-row__value 的等价特异度规则，本次未改）。
  */
@@ -7037,6 +7087,18 @@ textarea::selection {
   pointer-events: none;
 }
 
+/* R4+R5：账户 · 备注 同一行；行高 18px（--lh-footnote），单行省略 */
+.s-ledger-item__subline {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-aux-lg);
+  line-height: var(--lh-footnote);
+  white-space: nowrap;
+}
+
 .s-ledger-item__sub1,
 .s-ledger-item__sub2 {
   display: block;
@@ -7044,9 +7106,23 @@ textarea::selection {
   overflow: hidden;
   color: var(--c-text-2);
   font-size: var(--fs-aux-lg);
-  line-height: var(--lh-body);
+  line-height: var(--lh-footnote);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* R5：账户名 --c-text-2（主），备注降一级到 --c-text-3（辅），中间用「 · 」分隔 */
+.s-ledger-item__sub1 {
+  flex: 0 1 auto;
+}
+
+.s-ledger-item__sub2 {
+  flex: 1 1 auto;
+  color: var(--c-text-3);
+}
+
+.s-ledger-item__sub2::before {
+  content: " \00b7 ";
 }
 
 /* 账户查不到（不存在 / 已软删）⇒ 弱化，但对比度仍过 AA（--c-text-3 白底 5.07:1） */
@@ -7149,17 +7225,30 @@ textarea::selection {
   outline: var(--focus-width) solid var(--c-focus);
   outline-offset: calc(var(--focus-offset) * -1);
 }
+/* R4（2.46.0）连带：两行化后文字热区内容高只剩 40px（title 22 + subline 18），
+   低于 44px 触控下限。热区是 grid 项且居中，补 min-height 不改视觉（内容仍居中）、不撑行高（44 ≤ 64 媒体列）。 */
 .s-ledger-item__zone--text {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   min-width: 0;
   width: 100%;
+  min-height: var(--tap);
   padding: 0;
 }
 .s-ledger-item__zone--amount,
 .s-ledger-item__zone--time {
   display: block;
   text-align: right;
+  position: relative;
+}
+/* 金额 / 时间热区内容高只有 20~21px：伪元素纵向扩到 ≥44px（横向不扩，避免与相邻热区重叠）。
+   伪元素是 button 的子节点，命中仍归 button —— 与 chips / dock 的扩区写法一致。 */
+.s-ledger-item__zone--amount::after,
+.s-ledger-item__zone--time::after {
+  content: "";
+  position: absolute;
+  inset: -12px 0;
 }
 .s-ledger-item__zone--time {
   padding: var(--sp-2) var(--sp-1);
@@ -8089,7 +8178,7 @@ textarea::selection {
   /* 内容按 --content-max 居中；sticky 条与列表同宽，桌面端不左右飘 */
   .s-ledger-monthrow,
   .s-ledger-search,
-  .s-ledger-chips,
+  .s-ledger-chipsrow,
   .s-ledger-activebar,
   .s-ledger-days,
   .s-ledger-more {
@@ -9926,10 +10015,15 @@ textarea::selection {
 
 /* ===== 2.40.0 合并统计页补充 ===== */
 .s-insights-monthbtn {
+  position: relative;
   display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; flex: none;
   border: 0; border-radius: var(--r-full);
   background: var(--c-fill); color: var(--c-text-2); cursor: pointer;
+}
+/* R9（2.46.0）：月份切换按钮视觉盒 32×32 不变，命中区用伪元素外扩到 44×44 */
+.s-insights-monthbtn::after {
+  content: ""; position: absolute; inset: -6px; border-radius: var(--r-full);
 }
 .s-insights-monthbtn:disabled { opacity: 0.35; cursor: default; }
 .s-insights-kind { margin-top: var(--sp-2); }

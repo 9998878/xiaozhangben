@@ -130,6 +130,10 @@
 
 ## 有意为之的取舍
 
+- 明细行高 80 → 72（2.46.0）：`--h-row-min` 由 80px 改 72px。动因是首屏信息密度（三行文字压两行，账户·备注合并同行）。媒体列 `--size-media` 64px 不压缩（SPEC E-3），72 = 64 + 上下 padding 4×2。`.c-row--media` 也引用该令牌，但当前 JS 零引用，无实际影响。代价：`--h-row-min` 不再是「三列度量的 80px 基准」，行内编辑四热区（种类/批注/金额/日期时间）的纵向空间同步收窄 8px。R4 的两行化必须动 JS：`__text` 是 column 向 flex，CSS 无法让列向兄弟同行，故 `buildItem()` 加一层 `span.s-ledger-item__subline` 包裹 `__sub1` + `__sub2`；`__sub` 完整语义串仍在 DOM 且视觉高度 0（不用 display:none / visibility）。
+- chips 行拆两段（2.46.0，R1）：`.s-ledger-bar` 是 `display:contents`，新增 `.s-ledger-chipsrow`（flex 行）= `.s-ledger-chips`（只剩类型 chips，`flex:1 1 auto` + `min-width:0` + 右侧 16px 渐隐）+ `.s-ledger-tools`（搜索/待报销/筛选，`flex:0 0 auto`）。动因是发现性：工具位原先在横滑容器里，390px 视口下初始落在视口外（可滚达，非功能不可达）。`listBarOf()` 与 `syncActivebar()` 必须以 `chipsRow` 为锚——activebar 是 `position:sticky; z-index:3`，插进 flex 行内部层级与绘制顺序全错。768px 断点的限宽对象同步由 `.s-ledger-chips` 改为 `.s-ledger-chipsrow`。
+- 记账页金额区（2.46.0，R6）：`.s-add-draft` 由约 56px 提到 88px、金额 28px → 48px（`--fs-money-display` / `--lh-money-display`，既有令牌，不新增）。金额按字符数降档（≥10 字符 34px、≥13 字符 26px），由 `add.js` 的 `syncDraft` 挂 `is-len-2` / `is-len-3`——键盘允许 9 位整数，48px 下长金额会溢出，而 CSS 无法按字符数判断。分类小标视觉盒收小后用 `::after` 补命中区（伪元素扩区是本项目唯一写法，不改视觉盒）。
+
 - 单文件巨型 `index.html`：历史原因，换来零构建和直接 Pages 发布；新逻辑尽量放 `js/modules/`。
 - 无第三方依赖：测试用纯 node 断言，脚本用 node 内置模块。
 - 本地优先：任何要出网的能力都必须先过隐私告知，默认关闭。例外（2.41.0）：内置默认 AI 服务按所有者要求零配置默认开启并默认同意告知，密钥公开内置；用户自定义配置仍守原告知门。
