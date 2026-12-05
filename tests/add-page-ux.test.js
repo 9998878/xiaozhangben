@@ -297,6 +297,33 @@ test('5.3 键盘组件长按连删不受影响（keypad.js HOLD_DELAY 仍在）'
   check(KEYPAD_JS.indexOf('startHold') >= 0, '键盘长按接线应保留');
 });
 
+/* ============================== 用例 6：备注 chip 文案（R14 · 2.47.0） ============================== */
+
+section('用例 6：备注 chip 文案不再硬截断（R14）');
+
+test('6.1 无备注态文案是完整「备注」，不含省略号', function () {
+  const body = region(ADD_JS, 'function syncProps()', '/* ---------- 同步：分类宫格');
+  check(body.indexOf("chipText = '备注';") >= 0, '无备注态应为「备注」');
+  check(body.indexOf("chipText = '备注…';") < 0, '不应再有「备注…」');
+});
+
+test('6.2 有备注时给全文，不硬截断 6 字', function () {
+  const body = region(ADD_JS, 'function syncProps()', '/* ---------- 同步：分类宫格');
+  check(body.indexOf("chipText = '备注 ' + noteText;") >= 0, '应直接拼全文');
+  check(body.indexOf('noteText.slice(0, 6)') < 0, '不应再有 6 字硬截断');
+  check(body.indexOf("(noteText.length > 6 ? '…' : '')") < 0, '不应再由 JS 补省略号');
+});
+
+test('6.3 宽度预算交给 CSS：备注 chip 标签 max-width 16em + 省略号', function () {
+  const rule = /\.s-add-props__chip--note \.s-add-props__label \{([\s\S]*?)\}/.exec(INDEX_HTML);
+  check(rule, 'index.html 找不到备注 chip 标签规则');
+  check(/max-width:\s*16em/.test(rule[1]), 'max-width 应为 16em');
+  const base = /\.s-add-props__label \{([\s\S]*?)\}/.exec(INDEX_HTML);
+  check(base, '找不到 .s-add-props__label 基线规则');
+  check(/overflow:\s*hidden/.test(base[1]) && /text-overflow:\s*ellipsis/.test(base[1]) && /white-space:\s*nowrap/.test(base[1]),
+    '基线仍需单行省略三件套');
+});
+
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');

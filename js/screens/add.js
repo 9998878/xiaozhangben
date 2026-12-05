@@ -1043,11 +1043,13 @@
       var photoCount = livePhotoItems().length;
       var chipText;
       if (noteText) {
-        chipText = '备注 ' + noteText.slice(0, 6) + (noteText.length > 6 ? '…' : '');
+        /* R14（2.47.0）：不再硬截断 6 字 + 「…」，直接给全文，
+           宽度交给 CSS（.s-add-props__chip--note .s-add-props__label max-width:16em + 省略号） */
+        chipText = '备注 ' + noteText;
       } else if (photoCount > 0) {
         chipText = '照片 ' + photoCount + ' 张';
       } else {
-        chipText = '备注…';
+        chipText = '备注';
       }
       if (noteText && photoCount > 0) { chipText += ' ·' + photoCount + '图'; }
       setChipLabel(noteChip, chipText);

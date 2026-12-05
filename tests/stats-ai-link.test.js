@@ -192,7 +192,7 @@ regCase('4.5 报告详情使用正式 SVG 图标 API', function () {
 });
 regCase('4.6 结构卡 2.44.11：折叠前5+其他同环图口径，展开全量降序，摘要扁条置顶', function () {
   check(STATS_JS.indexOf('S.rankOpen ? cats.length : RULES.RANK_FOLDED') >= 0, '折叠/展开清单口径');
-  check(STATS_JS.indexOf('height: 196') >= 0, '环图恢复 196px');
+  check(STATS_JS.indexOf('height: 168') >= 0, '环图 168px（R11 · 2.47.0）');
   check(STATS_JS.indexOf('s-insights-summary--strip') >= 0, '摘要扁条类名');
   const fn = STATS_JS.slice(STATS_JS.indexOf('function paintCards('), STATS_JS.indexOf('function paint('));
   check(fn.indexOf('summaryCard(report)') < fn.indexOf('structureCard(report)'), '摘要在结构卡前');
@@ -222,6 +222,42 @@ regCase('4.8 趋势卡重做（2.44.14）：粒度写窗口、形状含义短文
   check(INDEX_HTML.indexOf('.s-stats-trend__read {') >= 0 && INDEX_HTML.indexOf('.s-stats-trend__cap {') >= 0, '读数行/含义小字样式');
   check(STATS_JS.indexOf("var opts = { from: month + '-01', to: to, granularity: 'month' };") >= 0, '按日窗口显式月窗（修 monthRange 落空旧 bug）');
   check(STATS_JS.indexOf('showMarkers: false') >= 0, '折线不画峰值标记保持图面干净');
+});
+
+regCase('4.9 摘要 2×2 与徽标文案（2.47.0 · R8 / R13）', function () {
+  /* R8：窄屏 2×2，≥400px 回 4 列；标签单行省略 */
+  const strip = /\.s-insights-summary--strip \.s-insights-sum__grid \{([^}]*)\}/.exec(INDEX_HTML);
+  check(strip, '找不到摘要扁条网格规则');
+  check(/grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/.test(strip[1]), '窄屏应为 2×2');
+  check(INDEX_HTML.indexOf('grid-template-columns: repeat(auto-fit, minmax(72px, 1fr))') < 0, '不应再有 auto-fit 4 列');
+  const m400 = /@media \(min-width: 400px\) \{([\s\S]*?)\n\}/.exec(INDEX_HTML);
+  check(m400 && m400[1].indexOf('.s-insights-summary--strip .s-insights-sum__grid') >= 0, '缺 ≥400px 断点');
+  check(/grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/.test(m400[1]), '≥400px 应回 4 列');
+  const label = /\.s-insights-sum__label \{([^}]*)\}/.exec(INDEX_HTML);
+  check(label, '找不到 .s-insights-sum__label 规则');
+  check(/white-space:\s*nowrap/.test(label[1]) && /overflow:\s*hidden/.test(label[1]) && /text-overflow:\s*ellipsis/.test(label[1]),
+    '标签应单行省略');
+  /* R8 文案：支出格副行标签去掉「支出」前缀 */
+  check(STATS_JS.indexOf("report.isPartial ? '较上月同期' : '环比'") >= 0, '环比标签应为「较上月同期」/「环比」');
+  check(STATS_JS.indexOf("'支出较上月同期'") < 0, '不应再有「支出较上月同期」');
+  /* R13 徽标：「前 5 类，占 x%」，满 100% 不写小数 */
+  check(STATS_JS.indexOf("text: '前 5 类，占 ' + topPctText + '%'") >= 0, '徽标文案应为「前 5 类，占 …」');
+  check(STATS_JS.indexOf("Math.round(topPct * 10) / 10 === 100 ? '100' : topPct.toFixed(1)") >= 0, '100% 应不带小数');
+  check(STATS_JS.indexOf("'前五类 '") < 0, '不应再有「前五类 」');
+});
+regCase('4.10 图表安全色槽（2.47.0 · R12）：只取安全槽、图例与环图同色', function () {
+  check(STATS_JS.indexOf('var CHART_SAFE_TONES = [2, 3, 5, 7, 8, 9, 11, 12];') >= 0, '安全色槽表');
+  check(STATS_JS.indexOf('function chartColorVar(index)') >= 0, 'chartColorVar 存在');
+  check(STATS_JS.indexOf("return '--cat-' + slot;") >= 0, '只返回令牌名，不写死 hex');
+  check(STATS_JS.indexOf('var folded = applyChartColors(foldCats(') >= 0, '环图行套安全色');
+  check(STATS_JS.indexOf('var legendRows = applyChartColors(foldCats(') >= 0, '图例行套安全色');
+  check(STATS_JS.indexOf("rows[i].colorVar = '--c-text-3'") >= 0, '「其他」行恒用 --c-text-3');
+  /* 图例色点与环图段都读同一行的 colorVar ⇒ 严格同色 */
+  check(STATS_JS.indexOf("dot.style.background = 'var(' + row.colorVar + ')';") >= 0, '图例色点读 row.colorVar');
+  check(STATS_JS.indexOf('color: row.colorVar') >= 0, '环图段读 row.colorVar');
+  /* 环图高度与 CSS 容器一致 */
+  check(STATS_JS.indexOf('height: 168') >= 0, '环图高度 168');
+  check(INDEX_HTML.indexOf('.s-insights-donut__chart { min-height: 196px; }') < 0, 'CSS 不应再有 196px');
 });
 
 (async function run() {
