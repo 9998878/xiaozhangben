@@ -865,16 +865,20 @@
     };
   }
 
+  /* 每日本组小计：除三类金额外一并记下该日的交易条数（R3）。
+     count 是「该日分组行数」的唯一真源——按 filtered 全量统计而非已渲染行数，
+     这样跨分页（appendPage 在页边界复用已有日组）时判定不会因渲染进度而漂移。 */
   function dayTotalsOf(list) {
     var map = {};
     for (var i = 0; i < list.length; i += 1) {
       var tx = list[i];
       var date = String(tx.date || '');
-      if (!map[date]) { map[date] = { expense: 0, income: 0, transfer: 0 }; }
+      if (!map[date]) { map[date] = { expense: 0, income: 0, transfer: 0, count: 0 }; }
       var cents = Math.abs(Number(tx.amountCents) || 0);
       if (tx.type === 'income') { map[date].income += cents; }
       else if (tx.type === 'transfer') { map[date].transfer += cents; }
       else { map[date].expense += cents; }
+      map[date].count += 1;
     }
     return map;
   }
@@ -2116,18 +2120,37 @@
     return wrap;
   }
 
+  /* R3：分组头小计只在「该日 ≥ 2 笔」时出现。
+     单笔日的分组头小计与紧随其后的唯一一行金额完全同值（「支出 ¥12.00」+「-¥12.00」），
+     零信息量、纯视觉噪音，所以整段不渲染。
+     - 条件渲染（不创建节点）而非 display:none：读屏不会读到一个空节点，DOM 里也没有残留。
+     - 口径不变：parts 的组成（支出 / 收入 / 转账）与「无金额」兜底一字未动，≥2 笔时输出逐字同前；
+       转账等特殊类型的口径因此完全不受影响（只是单笔日不再重复那一个数字）。
+     - count 缺失（旧式 totals 对象 / 未来新调用方）时按「未知」处理，保持既有显示行为，
+       不做静默隐藏，避免把「数据没算好」伪装成「这日只有一笔」。 */
+  function daySumVisible(totals) {
+    if (!totals || typeof totals !== 'object') { return true; }
+    var count = totals.count;
+    if (typeof count !== 'number' || !isFinite(count)) { return true; }
+    return count >= 2;
+  }
+
   function buildDayGroup(st, date, totals) {
     var group = el('div', { className: 's-ledger-day', dataset: { day: date } });
     var head = el('div', { className: 's-ledger-day__head' });
     head.appendChild(el('span', { className: 's-ledger-day__date', text: dayLabel(date) }));
-    var parts = [];
-    if (totals && totals.expense > 0) { parts.push('支出 ' + fmt(totals.expense)); }
-    if (totals && totals.income > 0) { parts.push('收入 ' + fmt(totals.income)); }
-    if (totals && totals.transfer > 0) { parts.push('转账 ' + fmt(totals.transfer)); }
-    head.appendChild(el('span', {
-      className: 's-ledger-day__sum u-tabular',
-      text: parts.length ? parts.join(' \u00b7 ') : '无金额'
-    }));
+    /* 隐藏小计只少一个 flex 子节点：head 是 justify-content:space-between + 固定 28px 高，
+       单子节点时日期仍贴左、盒高与 sticky 定位（z-index:2 + 内联 top）一分不变。 */
+    if (daySumVisible(totals)) {
+      var parts = [];
+      if (totals && totals.expense > 0) { parts.push('支出 ' + fmt(totals.expense)); }
+      if (totals && totals.income > 0) { parts.push('收入 ' + fmt(totals.income)); }
+      if (totals && totals.transfer > 0) { parts.push('转账 ' + fmt(totals.transfer)); }
+      head.appendChild(el('span', {
+        className: 's-ledger-day__sum u-tabular',
+        text: parts.length ? parts.join(' \u00b7 ') : '无金额'
+      }));
+    }
     if (st.stickTop > 0) { head.style.top = String(st.stickTop) + 'px'; }
     group.appendChild(head);
 
