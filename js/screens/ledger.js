@@ -865,16 +865,20 @@
     };
   }
 
+  /* 每日本组小计：除三类金额外一并记下该日的交易条数（R3）。
+     count 是「该日分组行数」的唯一真源——按 filtered 全量统计而非已渲染行数，
+     这样跨分页（appendPage 在页边界复用已有日组）时判定不会因渲染进度而漂移。 */
   function dayTotalsOf(list) {
     var map = {};
     for (var i = 0; i < list.length; i += 1) {
       var tx = list[i];
       var date = String(tx.date || '');
-      if (!map[date]) { map[date] = { expense: 0, income: 0, transfer: 0 }; }
+      if (!map[date]) { map[date] = { expense: 0, income: 0, transfer: 0, count: 0 }; }
       var cents = Math.abs(Number(tx.amountCents) || 0);
       if (tx.type === 'income') { map[date].income += cents; }
       else if (tx.type === 'transfer') { map[date].transfer += cents; }
       else { map[date].expense += cents; }
+      map[date].count += 1;
     }
     return map;
   }
@@ -1214,7 +1218,12 @@
     search.appendChild(cancel);
     bar.appendChild(search);
 
-    /* --- 工具行：搜索入口 + 类型 chips + 待报销 + 筛选 --- */
+    /* --- 工具行：类型 chips（独立横滑） + 右侧常驻工具位（搜索/待报销/筛选）---
+     * R1（2.46.0）：搜索、待报销、筛选三个工具位原先排在 .s-ledger-chips 之内，
+     * 390px 视口下初始落在视口外、只能靠用户主动横滑发现（发现性不足，非功能不可达）。
+     * 现在把工具位移出滚动区固定常驻，chips 只留类型筛选并继续横滑（右侧渐隐保留作滚动提示）。 */
+    var chipsRow = el('div', { className: 's-ledger-chipsrow' });
+    var tools = el('div', { className: 's-ledger-tools', role: 'group', 'aria-label': '筛选工具' });
     var chips = el('div', { className: 's-ledger-chips', 'aria-label': '快速筛选' });
     var searchBtn = iconButton('s-ledger-searchbtn', 'search', '搜索流水');
     var chipNodes = {};
@@ -1243,11 +1252,21 @@
     }, [iconNode('filter', 14), el('span', { className: 's-ledger-filter__label', text: '筛选' })]);
     var badge = el('span', { className: 's-ledger-filter__badge u-tabular', text: '0' });
     filterBtn.appendChild(badge);
-    /* 待报销贴着搜索图标（工具位相邻），类型 chips 排最前 */
-    chips.appendChild(searchBtn);
-    chips.appendChild(reimburseChip);
-    chips.appendChild(filterBtn);
-    bar.appendChild(chips);
+    /* 工具位固定在 chips 行右侧，不参与横向滚动（原先 append 到 chips 里） */
+    tools.appendChild(searchBtn);
+    tools.appendChild(reimburseChip);
+    tools.appendChild(filterBtn);
+    chipsRow.appendChild(chips);
+    chipsRow.appendChild(tools);
+    bar.appendChild(chipsRow);
+
+    /* Tab 聚焦任一 chip 时把它滚进可见区（focus 可见性） */
+    chips.addEventListener('focusin', function (event) {
+      var chip = event.target && event.target.closest ? event.target.closest('.s-ledger-chip') : null;
+      if (chip && typeof chip.scrollIntoView === 'function') {
+        try { chip.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } catch (error) { /* 老 WebView 不支持参数 */ }
+      }
+    });
 
     /* --- P3 筛选状态条：坐在 chips 行下方，有筛选才挂进 DOM（无筛选时不占高、querySelector 为 null）--- */
     var activebar = buildActivebar(st);
@@ -1271,6 +1290,8 @@
     st.nodes.searchBox = searchBox;
     st.nodes.searchBtn = searchBtn;
     st.nodes.chips = chips;
+    st.nodes.chipsRow = chipsRow;
+    st.nodes.tools = tools;
     st.nodes.chipNodes = chipNodes;
     st.nodes.filterBtn = filterBtn;
     st.nodes.badge = badge;
@@ -1337,10 +1358,12 @@
     });
   }
 
-  /* 状态条与 chips 行同属列表页顶栏，取 chips 的父节点即可；chips 尚未挂载时退回 st.nodes.bar，避免重建时抛错。 */
+  /* 状态条与 chips 行同属列表页顶栏，取 chipsRow 的父节点即可（.s-ledger-bar 是 display:contents，
+     activebar 是 position:sticky; z-index:3，必须落在 chipsRow 之后而不是 flex 行内部）；
+     chipsRow 尚未挂载时退回 st.nodes.bar，避免重建时抛错。 */
   function listBarOf(st) {
-    var chips = st.nodes.chips;
-    return (chips && chips.parentNode) || st.nodes.bar;
+    var row = st.nodes.chipsRow || st.nodes.chips;
+    return (row && row.parentNode) || st.nodes.bar;
   }
 
   function buildActivebar(st) {
@@ -1374,7 +1397,14 @@
       st.nodes.activebarText = fresh.querySelector('.s-ledger-activebar__text');
       st.nodes.activebarClear = fresh.querySelector('.s-ledger-activebar__clear');
       bindActivebarClear(st, fresh);
-      listBarOf(st).appendChild(fresh);
+      /* 重建同样落在 chipsRow 之后（不是 bar 末尾）：activebar 是 sticky z=3，
+         必须压在 chips 行正下方，且排在 .s-ledger-activechips 之前。 */
+      var anchorNode = st.nodes.chipsRow || st.nodes.chips;
+      if (anchorNode && anchorNode.parentNode) {
+        anchorNode.parentNode.insertBefore(fresh, anchorNode.nextSibling);
+      } else {
+        listBarOf(st).appendChild(fresh);
+      }
       bar = fresh;
       scheduleMeasure(st);   /* [D2-28] ② 状态条挂入 DOM 后吸顶条变高 */
     }
@@ -1387,8 +1417,9 @@
       if (hadBar) { scheduleMeasure(st); }   /* [D2-28] ② 状态条移出 DOM 后吸顶条变矮 */
       return;
     }
-    if (!bar.parentNode && st.nodes.chips && st.nodes.chips.parentNode) {
-      st.nodes.chips.parentNode.insertBefore(bar, st.nodes.chips.nextSibling);
+    var anchor = st.nodes.chipsRow || st.nodes.chips;
+    if (!bar.parentNode && anchor && anchor.parentNode) {
+      anchor.parentNode.insertBefore(bar, anchor.nextSibling);
       scheduleMeasure(st);   /* [D2-28] ② 状态条重新挂载 */
     }
     if (st.nodes.activebarText) {
@@ -2046,8 +2077,12 @@
     if (!noteText) { sub2Node.hidden = true; }
     /* 原 __sub 节点保留：仍是完整「账户 · 备注」串，但视觉高度为 0（R9 / A9）。里面放纯文本，不加 role 以免与行级 aria-label 重复播报。 */
     subLine.appendChild(document.createTextNode(sub));
-    textHost.appendChild(sub1Node);
-    textHost.appendChild(sub2Node);
+    /* R4+R5（2.46.0）：账户与备注合并为一行 —— __text 是 column 向 flex，CSS 无法让列向兄弟同行，
+       故加一层 span.s-ledger-item__subline 包裹 __sub1 + __sub2；__sub 仍留在 DOM 且视觉高度 0。 */
+    var sublineNode = el('span', { className: 's-ledger-item__subline' });
+    sublineNode.appendChild(sub1Node);
+    sublineNode.appendChild(sub2Node);
+    textHost.appendChild(sublineNode);
     textHost.appendChild(subLine);
     if (textZone) {
       mainText.appendChild(textZone);
@@ -2116,18 +2151,37 @@
     return wrap;
   }
 
+  /* R3：分组头小计只在「该日 ≥ 2 笔」时出现。
+     单笔日的分组头小计与紧随其后的唯一一行金额完全同值（「支出 ¥12.00」+「-¥12.00」），
+     零信息量、纯视觉噪音，所以整段不渲染。
+     - 条件渲染（不创建节点）而非 display:none：读屏不会读到一个空节点，DOM 里也没有残留。
+     - 口径不变：parts 的组成（支出 / 收入 / 转账）与「无金额」兜底一字未动，≥2 笔时输出逐字同前；
+       转账等特殊类型的口径因此完全不受影响（只是单笔日不再重复那一个数字）。
+     - count 缺失（旧式 totals 对象 / 未来新调用方）时按「未知」处理，保持既有显示行为，
+       不做静默隐藏，避免把「数据没算好」伪装成「这日只有一笔」。 */
+  function daySumVisible(totals) {
+    if (!totals || typeof totals !== 'object') { return true; }
+    var count = totals.count;
+    if (typeof count !== 'number' || !isFinite(count)) { return true; }
+    return count >= 2;
+  }
+
   function buildDayGroup(st, date, totals) {
     var group = el('div', { className: 's-ledger-day', dataset: { day: date } });
     var head = el('div', { className: 's-ledger-day__head' });
     head.appendChild(el('span', { className: 's-ledger-day__date', text: dayLabel(date) }));
-    var parts = [];
-    if (totals && totals.expense > 0) { parts.push('支出 ' + fmt(totals.expense)); }
-    if (totals && totals.income > 0) { parts.push('收入 ' + fmt(totals.income)); }
-    if (totals && totals.transfer > 0) { parts.push('转账 ' + fmt(totals.transfer)); }
-    head.appendChild(el('span', {
-      className: 's-ledger-day__sum u-tabular',
-      text: parts.length ? parts.join(' \u00b7 ') : '无金额'
-    }));
+    /* 隐藏小计只少一个 flex 子节点：head 是 justify-content:space-between + 固定 28px 高，
+       单子节点时日期仍贴左、盒高与 sticky 定位（z-index:2 + 内联 top）一分不变。 */
+    if (daySumVisible(totals)) {
+      var parts = [];
+      if (totals && totals.expense > 0) { parts.push('支出 ' + fmt(totals.expense)); }
+      if (totals && totals.income > 0) { parts.push('收入 ' + fmt(totals.income)); }
+      if (totals && totals.transfer > 0) { parts.push('转账 ' + fmt(totals.transfer)); }
+      head.appendChild(el('span', {
+        className: 's-ledger-day__sum u-tabular',
+        text: parts.length ? parts.join(' \u00b7 ') : '无金额'
+      }));
+    }
     if (st.stickTop > 0) { head.style.top = String(st.stickTop) + 'px'; }
     group.appendChild(head);
 

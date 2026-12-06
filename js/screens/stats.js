@@ -1158,6 +1158,28 @@
     };
   }
 
+  /* R12（2.47.0）：图表安全色槽。
+     分类色槽 {1,4,6,10} 与 --c-expense / --c-income 的色相角差 < 25°，放进环图会和收支语义色撞车，
+     故只从这 8 个槽里按金额序取色（环图最多 6 段 = 前 5 类 + 其他，8 个槽足够不重复）。
+     只表达槽位序号，绝不写死 hex；令牌取值若被改动，tests/stats-chart-safe-colors.test.js 会红。 */
+  var CHART_SAFE_TONES = [2, 3, 5, 7, 8, 9, 11, 12];
+
+  function chartColorVar(index) {
+    var n = CHART_SAFE_TONES.length;
+    var slot = CHART_SAFE_TONES[((index % n) + n) % n];
+    return '--cat-' + slot;
+  }
+
+  /* 按金额序给折叠/排行行分配安全色槽；「其他」汇总行恒用 --c-text-3，不占分类槽。
+     图例色点与环形段都读同一行的 colorVar ⇒ 严格同色（D8：允许环图与列表色槽不同，但同一行必须一致）。 */
+  function applyChartColors(rows) {
+    for (var i = 0; i < rows.length; i += 1) {
+      if (rows[i].folded || rows[i].id === '__other') { rows[i].colorVar = '--c-text-3'; continue; }
+      rows[i].colorVar = chartColorVar(i);
+    }
+    return rows;
+  }
+
   function structureCard(report) {
     var isIncome = S.kind === 'income';
     var cats = kindCats(report);
@@ -1168,12 +1190,15 @@
       card.appendChild(el('p', { className: 's-insights-muted', text: '本期没有' + kindName() + '记录，暂时没有可拆分的结构。' }));
       return card;
     }
-    var folded = foldCats(report, cats, RULES.DONUT_TOP, total);
+    var folded = applyChartColors(foldCats(report, cats, RULES.DONUT_TOP, total));
     var topShare = 0;
     for (var i = 0; i < Math.min(folded.length, RULES.DONUT_TOP); i += 1) { topShare += folded[i].amountCents; }
+    /* R13（2.47.0）：徽标文案「前五类 87.3%」→「前 5 类，占 87.3%」；满 100% 时不写小数 */
+    var topPct = pctOf(topShare, total);
+    var topPctText = Math.round(topPct * 10) / 10 === 100 ? '100' : topPct.toFixed(1);
     card.querySelector('.s-insights-mod__head').appendChild(el('span', {
       className: 's-insights-mod__tag u-tabular',
-      text: '前五类 ' + pctOf(topShare, total).toFixed(1) + '%'
+      text: '前 5 类，占 ' + topPctText + '%'
     }));
 
     var body = el('div', { className: 's-insights-structure__body' });
@@ -1184,7 +1209,7 @@
 
     /* 2.44.11：折叠 = 前 5 ＋「其他」（与环图同口径，其他 = 第 6 类起全部）；
        展开 = 全部分类按金额降序逐行列出，不再合并「其他」 */
-    var legendRows = foldCats(report, cats, S.rankOpen ? cats.length : RULES.RANK_FOLDED, total);
+    var legendRows = applyChartColors(foldCats(report, cats, S.rankOpen ? cats.length : RULES.RANK_FOLDED, total));
     var prevCats = isIncome ? report.prev.incomeCats : report.prev.cats;
     var prevById = {};
     for (var p = 0; p < prevCats.length; p += 1) { prevById[prevCats[p].id] = prevCats[p].amountCents; }
@@ -1260,7 +1285,8 @@
       charts.donut(chartHost, folded.map(function (row) {
         return { label: row.name, amountCents: row.amountCents, color: row.colorVar };
       }), {
-        height: 196,
+        /* R11（2.47.0）：196 → 168，与 .s-insights-donut__chart 的 min-height 保持一致 */
+        height: 168,
         thickness: 22,
         centerSub: '总' + kindName(),
         ariaLabel: kindName() + '分类构成，共 ' + folded.length + ' 类'
@@ -1768,14 +1794,15 @@
       incCell.appendChild(el('span', { className: 's-insights-sum__sub', text: '结余 ' + fmt(net) }));
     }
     grid.appendChild(incCell);
-    /* 环比作支出格副行（2.44.10 口径沿用）：月中「支出较上月同期」，整月「支出环比」 */
+    /* 环比作支出格副行（2.44.10 口径沿用）：月中「较上月同期」，整月「环比」；
+       R8（2.47.0）窄屏 2×2 单格约 157px，标签去掉「支出」前缀（该格本身就是支出） */
     var expCell = sumCell('支出', report.win.totals.expenseCents, 'expense');
     var mom = el('div', { className: 's-insights-sum__mom' });
     mom.appendChild(el('span', {
       className: 's-insights-sum__label',
       text: report.range.months === 1
-        ? (report.isPartial ? '支出较上月同期' : '支出环比')
-        : '支出较上期'
+        ? (report.isPartial ? '较上月同期' : '环比')
+        : '较上期'
     }));
     var momValue = el('span', { className: 's-insights-sum__value' });
     if (!delta.hasPrev) {

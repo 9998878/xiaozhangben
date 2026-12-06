@@ -849,6 +849,7 @@
     var lastDraftIcon = '';
     var lastDraftAmtText = '';
     var lastDraftCatName = '';
+    var lastDraftAmtLen = -1;
     function draftTypeLabel() {
       for (var i = 0; i < TYPES.length; i += 1) {
         if (TYPES[i].key === state.type) return TYPES[i].label;
@@ -862,6 +863,13 @@
       if (amtText !== lastDraftAmtText) {
         lastDraftAmtText = amtText;
         draftAmt.textContent = amtText;
+      }
+      /* R6（2.46.0）：金额 48px 起步，位数多了按字符数降档（≥10 → 34px，≥13 → 26px），
+         保证长金额不被裁切；右边界始终锚定，位数增长时不抖。 */
+      if (amtText.length !== lastDraftAmtLen) {
+        lastDraftAmtLen = amtText.length;
+        draftAmt.classList.toggle('is-len-2', lastDraftAmtLen >= 10 && lastDraftAmtLen < 13);
+        draftAmt.classList.toggle('is-len-3', lastDraftAmtLen >= 13);
       }
       draftAmt.classList.toggle('is-empty', !(cents > 0));
       var category = categoryById(state.categoryId);
@@ -1035,11 +1043,13 @@
       var photoCount = livePhotoItems().length;
       var chipText;
       if (noteText) {
-        chipText = '备注 ' + noteText.slice(0, 6) + (noteText.length > 6 ? '…' : '');
+        /* R14（2.47.0）：不再硬截断 6 字 + 「…」，直接给全文，
+           宽度交给 CSS（.s-add-props__chip--note .s-add-props__label max-width:16em + 省略号） */
+        chipText = '备注 ' + noteText;
       } else if (photoCount > 0) {
         chipText = '照片 ' + photoCount + ' 张';
       } else {
-        chipText = '备注…';
+        chipText = '备注';
       }
       if (noteText && photoCount > 0) { chipText += ' ·' + photoCount + '图'; }
       setChipLabel(noteChip, chipText);

@@ -224,7 +224,7 @@ section('用例 4：合并统计页 stats.js 同期措辞源码锁');
 
 test('4.1 排行环比 / 摘要 / 追问 / 核心结论在 isPartial 时写「同期」', function () {
   lock(STATS_JS.indexOf("var baseLabel = '较上月' + (report.isPartial ? '同期' : '');") >= 0, '排行环比基期措辞');
-  lock(STATS_JS.indexOf("report.isPartial ? '支出较上月同期' : '支出环比'") >= 0, '摘要 label 同期措辞');
+  lock(STATS_JS.indexOf("report.isPartial ? '较上月同期' : '环比'") >= 0, '摘要 label 同期措辞');
   lock(STATS_JS.indexOf("var base = report.isPartial ? '上月同期' : '上月';") >= 0, '追问标题基期措辞');
   lock(STATS_JS.indexOf("'支出和上月' + (report.isPartial ? '同期' : '')") >= 0, '核心结论追问基期措辞');
   lock(STATS_JS.indexOf('isPartial: same.isPartial') >= 0, 'report 暴露 isPartial');
@@ -247,7 +247,7 @@ test('5.1 collect 收入项、summarize cutDate、buildReport 同期接线', fun
   lock(INSIGHTS_JS.indexOf('meta, cutDate') >= 0, 'prev summarize 传入 cutDate');
   lock(INSIGHTS_JS.indexOf('var same = samePeriodOf(anchor);') >= 0, 'buildReport 推导同期状态');
   lock(INSIGHTS_JS.indexOf('isPartial: same.isPartial') >= 0, 'report 暴露 isPartial');
-  lock(INSIGHTS_JS.indexOf("report.isPartial ? '支出较上月同期' : '支出环比'") >= 0, '摘要 label 同期措辞');
+  lock(INSIGHTS_JS.indexOf("report.isPartial ? '较上月同期' : '环比'") >= 0, '摘要 label 同期措辞（2.47.0 R8 去掉「支出」前缀）');
   lock(INSIGHTS_JS.indexOf("'上月同期' : '上月'") >= 0, '追问标题基期措辞');
 });
 
