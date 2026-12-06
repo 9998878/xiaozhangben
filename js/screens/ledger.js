@@ -1182,7 +1182,7 @@
       'aria-label': '选择月份'
     }, [
       el('span', { className: 's-ledger-month__text', text: monthLabel(st.month) }),
-      iconNode('chevron-down', 12)
+      iconNode('chevron-down', 14)
     ]);
     /* 收支结余从三列汇总卡收成一行灰字（鲨鱼式两层头部） */
     var statText = el('span', { className: 's-ledger-stats-link__text u-tabular', text: '' });
@@ -1783,7 +1783,7 @@
       });
       var tone = kit && typeof kit.categoryTone === 'function' ? kit.categoryTone(cat) : categorySlot(st, cat.id);
       var tile = el('span', { className: 's-ledger-catpick__ico c-tile c-tile--lg c-tile--cat-' + tone });
-      tile.appendChild(iconNode(cat.icon || 'tag', 26));
+      tile.appendChild(iconNode(cat.icon || 'tag', 24));
       cell.appendChild(tile);
       cell.appendChild(el('span', { className: 's-ledger-catpick__name', text: name }));
       cell.addEventListener('click', function () {
@@ -3086,7 +3086,13 @@
           'aria-label': '移除分类 ' + (cat && cat.name ? cat.name : id)
         }, [
           el('span', { text: cat && cat.name ? String(cat.name) : id }),
-          el('span', { className: 's-ledger-fchip__x', text: '×' })
+          /* 2.47.1：× 字符换成注册表 close 图标（14px，与全站同一套线宽） */
+          (function () {
+            var x = el('span', { className: 's-ledger-fchip__x' });
+            var ico = iconNode('close', 14);
+            if (ico) { x.appendChild(ico); } else { x.textContent = '×'; }
+            return x;
+          }())
         ]);
         chip.addEventListener('click', function () {
           toggleId(draft.categoryIds, id, false);
@@ -3308,7 +3314,13 @@
         'aria-label': '移除筛选 ' + def.label
       }, [
         el('span', { className: 's-ledger-achip__text', text: def.label }),
-        el('span', { className: 's-ledger-achip__x', text: '×' })
+        /* 2.47.1：× 字符换成注册表 close 图标 */
+        (function () {
+          var x = el('span', { className: 's-ledger-achip__x' });
+          var ico = iconNode('close', 14);
+          if (ico) { x.appendChild(ico); } else { x.textContent = '×'; }
+          return x;
+        }())
       ]);
       chip.addEventListener('click', function () {
         if (st.dead) { return; }

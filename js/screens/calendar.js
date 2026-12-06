@@ -274,7 +274,12 @@
     if (base.hasBudget) {
       budgetCell.appendChild(el('strong', { className: 's-cal-strip__value u-tabular', text: fmt(base.baseCents) }));
     } else {
-      budgetCell.appendChild(el('a', { className: 's-cal-strip__link', href: '#/plan', text: '设预算 ›' }));
+      var budgetLink = el('a', { className: 's-cal-strip__link', href: '#/plan' });
+      budgetLink.appendChild(el('span', { text: '设预算' }));
+      /* 2.47.1：› 字符换成注册表 chevron-right 图标 */
+      var budgetArrow = iconNode('chevron-right', 14);
+      if (budgetArrow) { budgetLink.appendChild(budgetArrow); } else { budgetLink.appendChild(el('span', { text: ' ›' })); }
+      budgetCell.appendChild(budgetLink);
     }
     strip.appendChild(budgetCell);
     return strip;

@@ -1060,9 +1060,17 @@
     card.setAttribute('aria-labelledby', 'c-reminder-title');
 
     var ico = mk('div', 'c-reminder-ico');
-    ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
-      + ' stroke-linecap="round" stroke-linejoin="round"><rect x="4.8" y="3" width="14.4" height="18" rx="3"/>'
-      + '<path d="M8.4 3v18"/><path d="M11.8 8.6h4.4M11.8 12.4h4.4"/></svg>';
+    /* 2.47.1：原手写 SVG（线宽 2、无 aria、绕开注册表）换成注册表 book 图标——
+       线宽与全站统一，装饰图标由注册表统一带 aria-hidden。 */
+    var icoSvg = iconNode('book', 24);
+    if (icoSvg) {
+      ico.appendChild(icoSvg);
+    } else {
+      ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+        + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+        + '<rect x="4.8" y="3" width="14.4" height="18" rx="3"/>'
+        + '<path d="M8.4 3v18"/><path d="M11.8 8.6h4.4M11.8 12.4h4.4"/></svg>';
+    }
 
     var title = mk('h2', 'c-reminder-title', REMINDER_TITLE_NAME + '，今天记账了吗？');
     title.id = 'c-reminder-title';

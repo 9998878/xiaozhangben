@@ -6,6 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { ROOT, readDoc, currentVersion, currentCache } = require('./lib');
 
 const problems = [];
@@ -180,6 +181,16 @@ if (readme) {
   const secs = nav ? String(Number(nav[1]) / 1000) : '';
   if (secs && readme.includes(`${secs} 秒超时`)) ok(`README 导航超时口径 = ${secs} 秒`);
   else bad('README.md', `导航超时应写「${secs} 秒超时」（sw.js NAV_TIMEOUT_MS）`);
+}
+
+/* ---- 2.47.1：图标系统守卫（index.html 注释里声明多年的 tools/check-icons.cjs 此前并不存在）---- */
+const iconGuard = path.join(ROOT, 'tools', 'check-icons.cjs');
+if (fs.existsSync(iconGuard)) {
+  const r = spawnSync(process.execPath, [iconGuard], { cwd: ROOT, encoding: 'utf8' });
+  if (r.status === 0) ok('图标系统守卫（tools/check-icons.cjs）');
+  else bad('tools/check-icons.cjs', (r.stderr || r.stdout || '').trim().split('\n').slice(0, 6).join(' / '));
+} else {
+  bad('tools/check-icons.cjs', '图标守卫脚本缺失');
 }
 
 console.log('');

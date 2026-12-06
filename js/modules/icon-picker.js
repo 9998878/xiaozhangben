@@ -88,6 +88,13 @@
     input.setAttribute('autocomplete', 'off');
     input.setAttribute('aria-label', '搜索分类图标');
     searchWrap.appendChild(input);
+    /* 2.47.1：放大镜由 CSS 伪元素（border+rotate 手画，线宽 1.6、尺寸 11px 均不在体系内）
+       换成注册表 search 图标——与全站同一套线宽，装饰图标由注册表统一带 aria-hidden。 */
+    var searchIcon = icons.node('search', { size: 16 });
+    if (searchIcon) {
+      searchIcon.classList.add('c-icon-picker__searchicon');
+      searchWrap.appendChild(searchIcon);
+    }
     root.appendChild(searchWrap);
 
     var tabs = el('div', 'c-icon-picker__tabs');
