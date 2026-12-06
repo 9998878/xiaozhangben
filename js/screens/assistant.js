@@ -688,10 +688,20 @@
   function recordedBubble(turn) {
     var rows = turn.rows || [];
     var body = el('div', { className: 's-assistant__bubble s-assistant__bubble--bot is-ok' });
-    body.appendChild(el('p', {
-      className: 's-assistant__text',
-      text: turn.undone ? '已撤销，这笔没有入账' : (rows.length > 1 ? '已记 ' + rows.length + ' 笔 ✓' : '已记 ✓')
-    }));
+    var okText = turn.undone ? '已撤销，这笔没有入账' : (rows.length > 1 ? '已记 ' + rows.length + ' 笔' : '已记');
+    var p = el('p', { className: 's-assistant__text' });
+    p.appendChild(el('span', { text: okText }));
+    /* 2.47.1：✓ 字符换成注册表 check 图标——原字符会被读屏念成「勾」，图标走 aria-hidden */
+    if (!turn.undone) {
+      var okIcon = icon('check', 14);
+      if (okIcon && okIcon.nodeName && okIcon.nodeName.toLowerCase() === 'svg') {
+        okIcon.classList.add('s-assistant__okicon');
+        p.appendChild(okIcon);
+      } else {
+        p.appendChild(el('span', { text: ' ✓' }));
+      }
+    }
+    body.appendChild(p);
     rows.forEach(function (row) {
       body.appendChild(el('p', { className: 's-assistant__text s-assistant__text--dim', text: recordedRowText(row) }));
     });

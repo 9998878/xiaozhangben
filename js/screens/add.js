@@ -1101,10 +1101,10 @@
       cell.setAttribute('data-haptic', 'select');
       cell.setAttribute('aria-pressed', 'false');
       var ico = make('span', 's-add-cat__ico');
-      ico.appendChild(iconNode(category.icon || CAT_ICON[category.id] || 'tag', 26));
+      ico.appendChild(iconNode(category.icon || CAT_ICON[category.id] || 'tag', 24));
       var badge = make('span', 's-add-cat__badge');
       badge.setAttribute('aria-hidden', 'true');
-      badge.appendChild(iconNode('check', 12));
+      badge.appendChild(iconNode('check', 14));
       ico.appendChild(badge);
       var label = make('span', 's-add-cat__name', category.name || '未命名');
       cell.appendChild(ico);
@@ -1486,7 +1486,7 @@
         ico.appendChild(iconNode(category.icon || CAT_ICON[category.id] || 'tag', 24));
         var badge = make('span', 's-add-cat__badge');
         badge.setAttribute('aria-hidden', 'true');
-        badge.appendChild(iconNode('check', 11));
+        badge.appendChild(iconNode('check', 14));
         ico.appendChild(badge);
         cell.appendChild(ico);
         cell.appendChild(make('span', 's-add-cat__name', category.name || '未命名'));
@@ -2151,7 +2151,10 @@
         var chip = make('span', 's-add-tag');
         chip.setAttribute('data-tag', state.tags[t]);
         chip.appendChild(make('span', 's-add-tag__text', '#' + state.tags[t]));
-        var close = button('s-add-tag__x', '×', '删除标签 ' + state.tags[t]);
+        var close = button('s-add-tag__x', null, '删除标签 ' + state.tags[t]);
+        /* 2.47.1：× 字符换成注册表 close 图标——字形随系统字体漂移，图标与全站同一套线宽 */
+        var closeIcon = iconNode('close', 14);
+        if (closeIcon) { close.appendChild(closeIcon); } else { close.textContent = '×'; }
         close.setAttribute('data-remove', state.tags[t]);
         chip.appendChild(close);
         tagWrap.insertBefore(chip, tagInput);
@@ -2714,7 +2717,7 @@
       var del = button('s-add-photos__del', '', '删除照片 ' + index);
       del.setAttribute('data-act', 'del');
       del.setAttribute('data-key', item.key);
-      del.appendChild(iconNode('close', 12));
+      del.appendChild(iconNode('close', 14));
       cell.appendChild(del);
       return cell;
     }
@@ -3461,6 +3464,9 @@
     var box = make('div', 's-add-fallback');
     box.appendChild(iconNode('warning', 32));
     box.appendChild(make('p', 's-add-fallback__text', text || '页面暂时不可用'));
+    /* 2.47.1：此处图标旁只有一段普通文字、无父级 aria 兜底，读屏拿不到「这是警告」。
+       补 role="alert" 让整块作为警告播报（图标本身仍 aria-hidden，不重复念）。 */
+    box.setAttribute('role', 'alert');
     return box;
   }
 
