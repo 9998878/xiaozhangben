@@ -4931,8 +4931,10 @@ textarea::selection {
   line-height: var(--lh-title-3);
 }
 
+/* 零值态用「金额弱化」令牌 --c-money-dim（index.html:156 / :637 早已定义，此前零引用）。
+   D6 原判「该令牌不存在」有误，2.47.0 按复核结论改回 PRD 原意。 */
 .s-add-draft__amt.is-empty {
-  color: var(--c-text-3);
+  color: var(--c-money-dim);
 }
 
 .s-add-draft__amt.is-flash {

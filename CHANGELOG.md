@@ -12,7 +12,9 @@
 - **排行徽标措辞（R13）**：「前五类 82.3%」→「前 5 类，占 82.3%」，100% 时写「100」不写「100.0」。
 - **备注 chip 不再截断（R14）**：记账页属性栏备注 chip 去掉 6 字截断与 JS 省略号，无备注显示「备注」、有备注显示「备注 + 完整内容」，超长由 CSS `max-width:16em` 省略。
 - **首页顶栏深色态收边（R15）**：新增 `.s-home-head::after` 底部 12px 渐隐（透明 → `--c-bg`），深色主题与 `prefers-color-scheme: dark` 下消除顶栏与内容区的硬色块分界；浅色主题不生效。
-- 回归：新增 `tests/category-tile-neutral.test.js`（15 断言：24 条规则命中 / 线条保留分类色 / 令牌取值零改动 / 不能改的东西没被改）、`tests/stats-chart-safe-colors.test.js`（14 断言：色相角差 ≥25°、黑名单合理性、`chartColorVar` 只出令牌名、图例≡环图同色）；`tests/add-page-ux.test.js` 新增用例 6（备注 chip，21 断言）、`tests/stats-ai-link.test.js` 改 4.6 高度锁并新增 4.9（R8/R13）/4.10（R12）（21 断言）；版本锁同步 2.47.0。
+- **记账页零值态改用 `--c-money-dim`（D6 复核改判）**：架构文档 D6 判「`--c-money-dim` 不存在」有误——该令牌在 `index.html:156`（`#0000005C`）/ `:637`（`#FFFFFF5C`）早已定义、此前零引用。现在 `.s-add-draft__amt.is-empty` 由 `--c-text-3` 改回 PRD 原意的 `--c-money-dim`。实测（390×844，48px/700）：浅色合成 `rgb(157,157,157)` 对比度 **2.5:1**、深色 `rgb(92,92,92)` **3.13:1**；改前 `--c-text-3` 为 4.69 / 7.46。浅色低于 WCAG AA 大字号 3:1 —— 这是「占位金额刻意弱化」的取舍，如需 AA 请把 `--c-money-dim` 浅色值提到 `#00000080`（实算约 4.0:1）或退回 `--c-text-3`。
+- **R4 首屏条数实测回传（架构文档 N1）**：390×844、同一份 90 笔数据下，明细行高 80px → 72px，首屏**整行可见数 6 → 6（未增加）**，第 7 行两种情况都只露出一部分（改后差 3.4px 够第 7 行）。收益体现在长列表累计省 8px/行，不是 390×844 单屏条数。
+- 回归：新增 `tests/category-tile-neutral.test.js`（15 断言：24 条规则命中 / 线条保留分类色 / 令牌取值零改动 / 不能改的东西没被改）、`tests/stats-chart-safe-colors.test.js`（14 断言：色相角差 ≥25°、黑名单合理性、`chartColorVar` 只出令牌名、图例≡环图同色）；`tests/add-page-ux.test.js` 新增用例 6（备注 chip，21 断言）、`tests/stats-ai-link.test.js` 改 4.6 高度锁并新增 4.9（R8/R13）/4.10（R12）（21 断言）、`tests/polish-r6-r9.test.js` 1.5 改判 `--c-money-dim` 并加令牌存在性锁、`tests/same-period-ui.test.js` 同步 R8 文案锁；版本锁同步 2.47.0。
 
 ## [2.46.0] 2026-12-06
 

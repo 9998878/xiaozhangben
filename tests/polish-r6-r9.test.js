@@ -8,7 +8,8 @@
  *        右对齐（margin-left:auto + text-align:right）、垂直居中（align-self:center）；
  *        分类小标退为左下辅助（13px + 20px 图标），视觉盒收小后必须用 ::after 把命中区补回 ≥44 高；
  *        位数降档：≥10 字符挂 is-len-2、≥13 字符挂 is-len-3（add.js syncDraft），长金额不裁切。
- *        不新增令牌（PRD 引用的 --c-money-dim 不存在，零值态沿用既有 --c-text-3）。
+ *        不新增令牌（零值态用既有 --c-money-dim；2.47.0 复核改判：架构文档 D6「该令牌不存在」有误，
+ *        它在 index.html:156 / :637 早已定义、此前零引用，2.46.0 期间暂用 --c-text-3 顶替）。
  *   R9 —— .s-insights-monthbtn 视觉盒 32×32 一字不改，命中区用 ::after inset:-6px 扩到 44×44；
  *        其余三项（dock collapse / props chip）已有 ::after 扩区，本轮只复核不改。
  *
@@ -74,9 +75,9 @@ test('1.2 金额 48px / 行高 52px，右对齐且垂直居中', function () {
 test('1.3 金额令牌取值确为 48 / 52（不新增令牌）', function () {
   check(/--fs-money-display:\s*3rem/.test(INDEX_HTML), '--fs-money-display 应为 3rem（48px）');
   check(/--lh-money-display:\s*3\.25rem/.test(INDEX_HTML), '--lh-money-display 应为 3.25rem（52px）');
-  /* 不新增令牌：本轮 R6 只引用既有令牌（零值态按 D6 用 --c-text-3）。
-     注：复核发现 --c-money-dim 其实存在（index.html:156 / :637），架构文档 D6「该令牌不存在」的前提有误，
-     但本轮仍按 D6 决策保持 --c-text-3，不做计划外视觉改动。 */
+  /* 不新增令牌：本轮 R6 只引用既有令牌。
+     零值态最终用 --c-money-dim（2.47.0 复核改判：架构文档 D6「该令牌不存在」的前提有误，
+     该令牌在 index.html:156 / :637 早已定义，此前零引用）。 */
   const before = (INDEX_HTML.match(/--[a-z0-9-]+:\s*[^;]+;/gi) || []).length;
   check(before > 500, '令牌总量异常（应仍是既有 596 令牌体系）');
 });
@@ -95,9 +96,13 @@ test('1.4 分类小标收小（20px 图标 + 13px 文案）并补命中区', fun
   check(/inset:\s*-8px\s+0/.test(hit), '纵向扩 8px（28+16=44）');
 });
 
-test('1.5 零值态仍用既有 --c-text-3 弱化', function () {
+test('1.5 零值态用既有 --c-money-dim 弱化（2.47.0 复核改判）', function () {
   const css = blockOf('.s-add-draft__amt.is-empty');
-  check(/color:\s*var\(--c-text-3\)/.test(css), '零值态应为 --c-text-3');
+  check(/color:\s*var\(--c-money-dim\)/.test(css), '零值态应为 --c-money-dim');
+  check(css.indexOf('--c-text-3') < 0, '不应再退回 --c-text-3');
+  /* 令牌必须真实存在（浅 / 深两处），否则零值态会掉成继承色 */
+  check(/--c-money-dim:\s*#0000005C/.test(INDEX_HTML), '浅色 --c-money-dim 应为 #0000005C');
+  check(/--c-money-dim:\s*#FFFFFF5C/.test(INDEX_HTML), '深色 --c-money-dim 应为 #FFFFFF5C');
 });
 
 test('1.6 位数降档：CSS 两档 + add.js 按字符数挂类', function () {
