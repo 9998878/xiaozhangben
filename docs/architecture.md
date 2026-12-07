@@ -122,9 +122,16 @@
 - 云构建：`.github/workflows/ios-build.yml`（macos-15，public 仓库免费分钟数）——npm ci → tests → build-www → `cap add ios --packagemanager SPM`（CLI 7.6 大小写 bug：add 收尾 update 误走 pod install，workflow 容错后由 sync 按磁盘 CapApp-SPM 正确走 SPM）→ `cap sync ios` → 图标（优先 icons/icon-1024.png，否则 sips 放大 512）/Info.plist → `xcodebuild CODE_SIGNING_ALLOWED=NO` → Payload/IPA → artifact（30 天）。Windows 侧 Sideloadly + 免费 Apple ID 签名，7 天覆盖续签；完整步骤与丢数据坑见 `docs/ios-sideload.md`。
 - 回归：`tests/native-bridge.test.js`（假插件 vm 沙箱驱动真实实现）、`tests/native-haptics.test.js`（震动垫片：安装守卫/力度映射/节奏取消/抛错静默）、`tests/build-www.test.js`（产物契约 + 源码零改动 + 输出目录守卫）。
 
+## 更新链路（2.47.2）
+
+- 症状：Pages 部署成功、线上 `sw.js`/`index.html` 都已是新版，iPhone 16 上仍是旧界面。三个原因叠加——① `networkFirst` 用默认 cache 模式 `fetch(request)`，而 Pages 给 HTML 是 `max-age=600`，所谓「网络优先」经常直接命中本地 HTTP 缓存；② 8 秒导航超时把国内访问 `github.io` 的 3~10 秒往返判成失败、静默回退旧缓存；③ iOS 主屏幕 PWA 长期不冷启动，页面里跑的仍是上次加载的旧 JS，`controllerchange` 未必触发。内存越大越不容易被系统回收，所以新机型反而更容易卡住。
+- 修法：`register('sw.js', { updateViaCache: 'none' })`（不再让 `sw.js` 的十分钟 HTTP 缓存拖住 `update()`）；`networkFirst` 改用 `cache: 'no-cache'` 的请求——`new Request(request, …)` 对 `mode: 'navigate'` 会抛错，失败按 URL 重建（丢 headers、凭据走 same-origin），再失败退回原请求；`NAV_TIMEOUT_MS` 8000 → 15000。
+- 版本探针：新增 `version.json`（`{"version":"x.y.z"}`），SW 在 fetch 监听里用 `/\/version\.json(\?|$)/` 直接放行，不进 Cache Storage、不被导航回退命中。页面启动时 `fetch('version.json?t=' + Date.now(), { cache: 'no-store' })`，远端更新则挂常驻更新条，点击执行「清 `xzb2-` 前缀缓存 → `reg.update()` → reload」。只认远端比本地新（`versionIsNewer` 逐段数字比较），`version.json` 忘记同步时不会反向提示。
+- 回归：`tests/version-probe.test.js` 9 用例（显示/同版本/远端落后/段位比较/立即更新/稍后/离线/无 fetch）。
+
 ## 发布与不变量
 
-- 版本四处：`index.html` 的 `XZB.version`（2.35.0 起唯一字面量在 `<head>` 的 `js/ui/preload-home.js` 块，app 块不再赋值）、`sw.js` 的 `CACHE_NAME`/`CACHE_LABEL`、`tests/category-expansion.test.js` 7.1/7.2 与 `tests/calendar-report.test.js` 6.3 的转义正则（第 4 处于 2.44.6 发版踩到后纳入 check.js）。
+- 版本五处：`index.html` 的 `XZB.version`（2.35.0 起唯一字面量在 `<head>` 的 `js/ui/preload-home.js` 块，app 块不再赋值）、`sw.js` 的 `CACHE_NAME`/`CACHE_LABEL`、`version.json`（2.47.2 起，`scripts/check.js` 校验与 `XZB.version` 一致）、`tests/category-expansion.test.js` 7.1/7.2 与 `tests/calendar-report.test.js` 6.3 的转义正则（第 4 处于 2.44.6 发版踩到后纳入 check.js）。
 - 缓存名必须随版本变，否则用户永远停在旧 SW。
 - `tests/` 是唯一回归防线：改行为必须同批改测试；`scripts/check.js` 只守机械一致性。
 

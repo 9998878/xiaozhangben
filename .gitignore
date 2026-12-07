@@ -5,3 +5,4 @@ ios/
 *.ipa
 .DS_Store
 npm-debug.log*
+sideloadlydaemon.log

@@ -2,6 +2,14 @@
 
 用户可感知的变化。内部重构、文档调整不写。更早版本见 `README.md` 的「更新了什么」历史。
 
+## [2.47.2] 2026-12-07
+
+- **修「发布了但手机没更新」**：iOS 主屏幕 PWA 长期不冷启动时，页面里跑的是上次加载的旧 JS，SW 的 `controllerchange` 未必触发，更新完全靠用户「彻底杀掉进程」的运气。新增版本探针：每次启动请求 `version.json`（SW 放行、`no-store`、带时间戳），远端版本与 `XZB.version` 不一致就挂一条常驻更新条，点击执行「清 `xzb2-` 缓存 → `reg.update()` → reload」。
+- **更新检查绕过 HTTP 缓存**：`register('sw.js', { updateViaCache: 'none' })`。GitHub Pages 给 `sw.js` 的响应头是 `max-age=600`，不禁用 HTTP 缓存的话每次 `reg.update()` 有十分钟在比对本地旧脚本。
+- **导航强制回源**：`networkFirst` 改用 `cache: 'no-cache'` 的请求。首页响应头同为 `max-age=600`，原实现默认 cache 模式下「网络优先」实际命中本地 HTTP 缓存；带 ETag 回源后内容没变只多一次 304。`navigate` 模式的 Request 不能重新构造，失败按 URL 重建。
+- **导航超时 8 秒 → 15 秒**：国内直连 GitHub Pages 首页往返常在 3~10 秒，8 秒窗口把大量本该成功的导航判成超时、静默退回旧缓存。
+- **新增 `version.json`**：`{"version":"2.47.2"}`，SW 在 fetch 监听里对 `/version.json$` 直接放行，不进 Cache Storage、不被回退命中。
+
 ## [2.47.1] 2026-12-06
 
 - **分类图标风格统一（图标系统升级）**：75 枚系统分类图标原本被 `index.html` 内联块里一段「图标 v2」代码静默覆盖成**单色线性**，与自定义图标库那 96 枚**双色**画法并存——同一个图标选择器里「推荐」页是双色、「当前」页是单色，两套语言同屏。2.47.1 把系统分类统一到双色（描边 1.75 + 局部 accent 填充），与自定义库同一套画法；`--ico-a` / `--ico-a-o` 双色机制此前对这 75 枚完全失效，现在全部生效。12 枚 Morphicons 老线性图标（store / coffee / pizza / truck / droplet / building / headphones / film / graduation / crown / diamond）同批补 accent 面。`settings` 有意保持单色——它是底部导航图标（`tab-settings` 别名解析到同一 key），双色会把它线宽从 1.8 改成 1.75。

@@ -6,7 +6,7 @@
 
 - `node scripts/status.js` — 接手先跑：版本、分支、脏文件、测试、最近提交（没装 git 也能跑，只跳过分支相关）
 - `node scripts/test.js` — 跑 `tests/*.test.js`，必须全绿
-- `node scripts/check.js` — 提交前自检：版本四处、AGENTS 长度、文档指针、旧文档残留
+- `node scripts/check.js` — 提交前自检：版本五处、AGENTS 长度、文档指针、旧文档残留
 - `node scripts/smoke.js` — 浏览器离线冒烟（需本机 Chrome/Edge；CI 同款，Node 测试测不到的入口闭环）
 - `node scripts/build-www.js` — 生成 Capacitor www 产物（仅 iOS 壳用）；云构建与侧载见 `docs/ios-sideload.md`
 - 发布：push `main` 后 Pages 自动更新（约 1 分钟），清单见 `docs/release.md`
@@ -24,7 +24,7 @@
 
 ## 不变量（`scripts/check.js` 会红）
 
-1. 版本四处同步：`index.html` 的 `XZB.version`、`sw.js` 的 `CACHE_LABEL`/`CACHE_NAME`、`tests/category-expansion.test.js` 用例 7.1/7.2 与 `tests/calendar-report.test.js` 用例 6.3 的转义正则。换缓存名才会清旧缓存。
+1. 版本五处同步：`index.html` 的 `XZB.version`、`sw.js` 的 `CACHE_LABEL`/`CACHE_NAME`、`version.json` 的 `version`（客户端版本探针的唯一信源，`check.js` 校验一致性）、`tests/category-expansion.test.js` 用例 7.1/7.2 与 `tests/calendar-report.test.js` 用例 6.3 的转义正则。换缓存名才会清旧缓存。
 2. 改应用行为，同批加/改测试并全绿；只改文档可跳过。
 3. 发布只从 `main` push；feature 分支合并后删除。
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-/* 提交前自检：版本四处、AGENTS 长度、文档指针、旧文档残留、CHANGELOG。
+/* 提交前自检：版本五处、AGENTS 长度、文档指针、旧文档残留、CHANGELOG。
    只做机械校验，不跑测试（测试交给 scripts/test.js）。 */
 
 const fs = require('node:fs');
@@ -40,6 +40,24 @@ if (version) {
 
   if (cache.label && cache.label.includes(version)) ok(`sw.js CACHE_LABEL 含 ${version}`);
   else bad('sw.js CACHE_LABEL', `不含版本 ${version}`);
+}
+
+/* 2.47.2：version.json 是版本探针的唯一信源，必须与 XZB.version 同步。
+   落后 → 客户端把「旧版本」当新版提示（已用 versionIsNewer 兜底，但仍是脏数据）；
+   超前 → 所有人看到一条点多少次都不会消失的提示。 */
+if (version) {
+  const probeFile = path.join(ROOT, 'version.json');
+  if (!fs.existsSync(probeFile)) {
+    bad('version.json', '不存在——版本探针失去信源');
+  } else {
+    try {
+      const probe = JSON.parse(fs.readFileSync(probeFile, 'utf8'));
+      if (probe.version === version) ok(`version.json 版本 = ${version}`);
+      else bad('version.json', `版本 ${probe.version} 与 XZB.version ${version} 不一致`);
+    } catch (error) {
+      bad('version.json', 'JSON 解析失败：' + error.message);
+    }
+  }
 }
 
 const testFile = 'tests/category-expansion.test.js';

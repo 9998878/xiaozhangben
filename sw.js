@@ -1,16 +1,17 @@
 /* ============================================================
-   小账本 2.47.0 · Service Worker（导航键归一，入口全生命周期只存一份）
-   缓存名：小账本2-v2.47.0（英文缓存键 xzb2-v2.47.0）
-   策略：导航请求网络优先（8 秒超时）→ 缓存；其余静态资源缓存优先。
+   小账本 2.47.2 · Service Worker（导航强制回源，版本探针永远走网络）
+   缓存名：小账本2-v2.47.2（英文缓存键 xzb2-v2.47.2）
+   策略：导航请求网络优先（15 秒超时，no-cache 回源）→ 缓存；其余静态资源缓存优先。
+         version.json 一律放行给浏览器，绝不缓存、绝不回退（2.47.2）。
    约束：只处理 GET；只处理 http(s) 同源请求；不缓存 chrome-extension 等协议。
    ============================================================ */
 (function (global) {
   'use strict';
 
   /* 人类可读的缓存版本标签，仅用于日志与排查 */
-  var CACHE_LABEL = '小账本2-v2.47.1';
+  var CACHE_LABEL = '小账本2-v2.47.2';
   /* 真正的 Cache Storage 键：换版本号即触发本应用旧缓存清除（activate 时 cleanupCaches） */
-  var CACHE_NAME = 'xzb2-v2.47.1';
+  var CACHE_NAME = 'xzb2-v2.47.2';
   /* 预缓存版本 query：由 CACHE_NAME 派生，绝不与缓存版本漂移。
      加载器请求恒带 ?v=<XZB.version>，预缓存按同一键写入才能命中（2.44.1 修 P1-1）。 */
   var VERSION = CACHE_NAME.slice('xzb2-v'.length);
@@ -18,8 +19,11 @@
   var META_CACHE = 'xzb2-meta';
   /* 预取失败清单在旁路缓存里的键；内容形如 { v: CACHE_NAME, list: [url, ...] } */
   var MISSING_KEY = '/precache-missing.json';
-  /* 导航请求的网络等待上限：超过即回退缓存，避免弱网白屏 */
-  var NAV_TIMEOUT_MS = 8000;
+  /* 导航请求的网络等待上限：超过即回退缓存，避免弱网白屏。
+     2.47.2：8 秒 → 15 秒。国内直连 GitHub Pages 的首页往返经常 3~10 秒，
+     8 秒窗口里大量本该成功的导航被当成超时、静默喂了旧缓存——「发布了但
+     手机没变」的主因之一。宁可多等 7 秒，也别拿旧版本糊弄用户。 */
+  var NAV_TIMEOUT_MS = 15000;
   /* install 预缓存清单：入口与壳资源；css/js 为外链，由运行时 cacheFirst 兜底。
      2.44.7（P3-4）：'./' 与 './index.html' 同源同内容，只预缓存 './' 一份。
      2.44.8：导航键一律归一到根路径（见 navigationKey），运行时也不会按
@@ -262,10 +266,27 @@
     });
   }
 
-  /* 导航：网络优先，8 秒超时回退缓存；写缓存与回退都用归一键（2.44.8） */
+  /* 导航：网络优先，15 秒超时回退缓存；写缓存与回退都用归一键（2.44.8）。
+     2.47.2：请求强制 no-cache 回源。GitHub Pages 给 HTML 的响应头是 max-age=600，
+     默认 cache 模式下 fetch(request) 会先命中本地 HTTP 缓存，「网络优先」实际拿到
+     十分钟前的旧首页。带 ETag 回源：内容没变只多一次 304，变了立刻拿新文档。
+     navigate 模式的 Request 在部分实现里不能重新构造，失败退回按 URL 重建。 */
+  function freshNavigationRequest(request) {
+    try {
+      return new Request(request, { cache: 'no-cache' });
+    } catch (error) {
+      try {
+        return new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' });
+      } catch (error2) {
+        return request;
+      }
+    }
+  }
+
   function networkFirst(request) {
     var key = navigationKey();
-    return fetchWithTimeout(request, NAV_TIMEOUT_MS).then(function (response) {
+    var fresh = freshNavigationRequest(request);
+    return fetchWithTimeout(fresh, NAV_TIMEOUT_MS).then(function (response) {
       putInCache(key, response);
       return response;
     }).catch(function () {
@@ -318,6 +339,10 @@
     /* 非 GET 一律不接管（记账写操作走 IndexedDB，不发请求） */
     if (request.method !== 'GET') return;
     if (!isSameOriginHttp(request)) return;
+    /* 2.47.2：版本探针是判断「有没有新版」的唯一可信信源，必须永远走网络。
+       放行 = 不 respondWith，交给浏览器默认行为：它既不进 Cache Storage，
+       弱网时也不会被导航回退逻辑糊上一份旧副本。 */
+    if (/\/version\.json(\?|$)/.test(request.url)) return;
     if (request.mode === 'navigate') {
       event.respondWith(networkFirst(request));
       return;

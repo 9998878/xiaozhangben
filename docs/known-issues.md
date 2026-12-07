@@ -4,6 +4,19 @@
 
 > 行号会漂移：按文件 + 符号/关键词 grep 定位，不要照抄旧行号。
 
+## 已排除的误判方向（2026-12-06 前端优化批次，勿重复排查）
+
+> 这两条**不是 bug**，是排查方法不对导致的假阳性。判定「是否可达 / 是否遮挡 / 是否溢出」时，**必须先验证容器滚动能力与滚动终态**，不能只量静态坐标。
+
+| 位置 | 曾被误判为 | 实际情况 | 判定依据 |
+| --- | --- | --- | --- |
+| `js/screens/ledger.js` `filterBtn`（`.s-ledger-filter`） | 筛选入口被裁切、功能不可达 | **可横向滚动到达**。`filterBtn` 是 `.s-ledger-chips` 的子元素；`.s-ledger-chips`（`index.html` `.s-ledger-chips`）为 `overflow-x: auto` + 右侧 16px `mask-image` 渐隐，渐隐即滚动提示 | 搜索/待报销/筛选三个工具位排在类型 chips 之后，横向滚动是既定设计。真实问题只是**发现性不足**（工具位初始在视口外、深色主题下渐隐不明显） |
+| 统计页环形图例 | 末两行被底部 Tab 栏遮挡 | **未被遮挡**。截图摄于 `scrollTop = 0`，图例后两行位于折叠线以下，属正常滚动内容 | 滚到最底实测末行与 Tab 栏上边缘间距：home +72px、stats +44px、calendar +150px、settings +187px。`.app-screen__body` 的 `padding-bottom: calc(var(--h-tabbar) + var(--safe-bottom) + 24px)` 已生效 |
+
+**底部留白不要动**（重要）：`stats` 页 body 同时挂 `app-screen__body` 与 `s-insights` 两个类（`make('div', 'app-screen__body s-' + route.view)`）。`.s-insights`（`padding-bottom: calc(var(--sp-6) + var(--safe-bottom))`，不含 tabbar）声明在 `.app-screen__body`（含 tabbar）**之前**，两者特异性同为 `(0,1,0)`，**后声明者胜** → 49+safe+24 生效。新增任何 `padding-bottom` 覆盖规则都可能与既有规则冲突或被覆盖，改完无效甚至引入回归。
+
+**统计页图例条数**：`RULES.RANK_FOLDED = 5`，`foldCats()` 只渲染前 5 类 + 「其他」。看到「图例只有 5 行」是设计如此，不是渲染缺失。
+
 ## iOS 自签侧载边界（Capacitor 壳，有意为之，不是 bug）
 
 - **免费证书 7 天过期**：到期 App 打不开（「无法验证 App」），须 Sideloadly 同 Apple ID + 同 Bundle ID **覆盖续签**；**卸载 App 会清掉整个沙盒**（IndexedDB + Documents 镜像 + localStorage），覆盖安装保留数据。免费账号限制：每设备 3 个自签 App、每 7 天 10 个 App ID。

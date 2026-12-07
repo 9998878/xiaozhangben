@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.47.1';
+  XZB.version = '2.47.2';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -2405,6 +2405,55 @@ textarea::selection {
   opacity: 0;
   transform: translateY(-8px);
   transition-duration: var(--dur-exit);
+}
+
+/* 2.47.2：版本更新条——常驻到用户处理，不自动消失。
+   白底浮层配品牌黄主按钮，压在 tabbar 之上；只出现一次，点「稍后」本次卸载。 */
+.xzb-update {
+  position: fixed;
+  right: var(--page-x, 16px);
+  left: var(--page-x, 16px);
+  bottom: calc(var(--h-tabbar, 56px) + env(safe-area-inset-bottom, 0px) + 12px);
+  z-index: var(--z-toast, 900);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  padding: 12px 14px;
+  border-radius: var(--r-card, 16px);
+  background: var(--c-bg-elev, #FFFFFF);
+  color: var(--c-text, #1A1A1A);
+  box-shadow: var(--shadow-2, 0 8px 32px #0000001F);
+  font-size: var(--fs-subhead, 15px);
+  line-height: 1.4;
+}
+
+.xzb-update__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xzb-update__btn,
+.xzb-update__close {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill, 999px);
+  font-family: inherit;
+  font-size: var(--fs-footnote, 13px);
+  font-weight: var(--fw-semibold, 600);
+  background: var(--c-fill, #EEEEEE);
+  color: var(--c-text, #1A1A1A);
+  cursor: pointer;
+}
+
+.xzb-update__btn {
+  background: var(--c-tint, #FFCE00);
+  color: var(--c-on-tint, #1A1A1A);
+}
+
+.xzb-update__btn:disabled {
+  opacity: 0.6;
 }
 
 .c-toast__icon {
@@ -35354,10 +35403,13 @@ textarea::selection {
     if (protocol !== 'http:' && protocol !== 'https:') return;
     try {
       /* 产物里 sw.js 平铺在根目录；直接预览 src/ 时才在 pwa/ 下，注册失败静默回退 */
-      var registration = global.navigator.serviceWorker.register('sw.js');
+      /* 2.47.2：updateViaCache: 'none' —— GitHub Pages 给 sw.js 的响应头是
+         max-age=600，不禁用 HTTP 缓存的话，每次 reg.update() 有十分钟都在比对
+         本地那份旧脚本，更新检查等于白做。 */
+      var registration = global.navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
       if (registration && typeof registration.catch === 'function') {
         registration.catch(function () {
-          global.navigator.serviceWorker.register('pwa/sw.js').catch(function () { /* 两种布局都不可用则放弃 */ });
+          global.navigator.serviceWorker.register('pwa/sw.js', { updateViaCache: 'none' }).catch(function () { /* 两种布局都不可用则放弃 */ });
         });
       }
       /* 2.44.15：更新自动接管。sw.js 已 skipWaiting+claim，但旧页面内存里还是旧 JS，
@@ -35419,6 +35471,10 @@ textarea::selection {
       if (registration && typeof registration.then === 'function') {
         registration.then(function (reg) {
           checkUpdate(reg);
+          /* 2.47.2：版本探针。iOS 主屏 PWA 长期不冷启动，页面里跑的可能是几天前
+             那份 JS，SW 接管链路没有确定性；直接问服务器要版本号，不一致就给一条
+             用户看得见、点得动的更新条。探测失败/离线一律静默。 */
+          if (typeof probeRemoteVersion === 'function') { probeRemoteVersion(reg); }
           if (global.document && typeof global.document.addEventListener === 'function') {
             global.document.addEventListener('visibilitychange', function () {
               if (global.document.visibilityState === 'visible') {
@@ -35450,6 +35506,124 @@ textarea::selection {
     global.setTimeout(function () {
       if (boot.parentNode) boot.parentNode.removeChild(boot);
     }, delay);
+  }
+
+  /* ---------------- 版本探针与更新条（2.47.2） ----------------
+     为什么需要它：iOS 主屏幕 PWA 很久不冷启动也不会被回收，页面里跑的仍是上次
+     加载的那份 JS，SW 的 controllerchange 未必触发；只靠缓存策略，更新能不能到手
+     全看用户有没有「彻底杀掉进程」。这里改成主动问服务器：version.json 由 SW 放行、
+     带时间戳 + no-store，远端版本与本地不一致就挂一条不自动消失的更新条，点击完成
+     清缓存 + 重载。探针失败、离线、非 http(s) 一律静默。 */
+  var VERSION_PROBE_FILE = 'version.json';
+  var VERSION_PROBE_TIMEOUT_MS = 6000;
+
+  function removeUpdateBar() {
+    var bar = global.document ? global.document.getElementById('xzb-update-bar') : null;
+    if (bar && bar.parentNode) { bar.parentNode.removeChild(bar); }
+  }
+
+  /* 只清本应用的缓存（xzb2- 前缀）：同一 origin 下可能还装着别的应用 */
+  function clearAppCaches() {
+    if (!global.caches || typeof global.caches.keys !== 'function') return Promise.resolve();
+    return global.caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (key) {
+        return key.indexOf('xzb2-') === 0;
+      }).map(function (key) {
+        return global.caches.delete(key);
+      }));
+    }).catch(function () { return undefined; });
+  }
+
+  function applyRemoteUpdate(reg) {
+    removeUpdateBar();
+    var tasks = [clearAppCaches()];
+    if (reg && typeof reg.update === 'function') {
+      try { tasks.push(reg.update()); } catch (error) { /* 更新失败也照样清缓存重载 */ }
+    }
+    Promise.all(tasks).then(function () {
+      global.location.reload();
+    }, function () {
+      global.location.reload();
+    });
+  }
+
+  function showUpdateBar(remote, local, reg) {
+    var doc = global.document;
+    if (!doc || !doc.body) return;
+    removeUpdateBar();
+
+    var bar = doc.createElement('div');
+    bar.id = 'xzb-update-bar';
+    bar.className = 'xzb-update';
+    bar.setAttribute('role', 'status');
+
+    var text = doc.createElement('span');
+    text.className = 'xzb-update__text';
+    text.textContent = '已发布新版本 ' + remote + '，当前 ' + local;
+    bar.appendChild(text);
+
+    var later = doc.createElement('button');
+    later.type = 'button';
+    later.className = 'xzb-update__close';
+    later.textContent = '稍后';
+    later.addEventListener('click', removeUpdateBar);
+    bar.appendChild(later);
+
+    var button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'xzb-update__btn';
+    button.textContent = '立即更新';
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      button.textContent = '更新中…';
+      applyRemoteUpdate(reg);
+    });
+    bar.appendChild(button);
+
+    doc.body.appendChild(bar);
+  }
+
+  /* 只认「远端比本地新」。version.json 万一忘了跟着发版更新（远端落后），
+     不能反过来提示用户「更新」到旧版本——那会清缓存重载后再次提示，成死循环。 */
+  function versionIsNewer(remote, local) {
+    var a = String(remote).split('.');
+    var b = String(local).split('.');
+    var len = Math.max(a.length, b.length);
+    for (var i = 0; i < len; i += 1) {
+      var x = parseInt(a[i] || '0', 10) || 0;
+      var y = parseInt(b[i] || '0', 10) || 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+
+  function probeRemoteVersion(reg) {
+    var fetchFn = global.fetch;
+    if (typeof fetchFn !== 'function') return;
+    var localVersion = (global.XZB && global.XZB.version) || '';
+    if (!localVersion) return;
+
+    var controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+    var timer = global.setTimeout(function () {
+      if (controller) { try { controller.abort(); } catch (error) { /* 忽略 */ } }
+    }, VERSION_PROBE_TIMEOUT_MS);
+    var options = { cache: 'no-store', credentials: 'same-origin' };
+    if (controller) { options.signal = controller.signal; }
+
+    fetchFn.call(global, VERSION_PROBE_FILE + '?t=' + Date.now(), options).then(function (response) {
+      global.clearTimeout(timer);
+      if (!response || !response.ok) return null;
+      return response.json();
+    }).then(function (data) {
+      if (!data || !data.version) return;
+      var remote = String(data.version);
+      if (!versionIsNewer(remote, localVersion)) return;
+      showUpdateBar(remote, localVersion, reg);
+    }).catch(function () {
+      global.clearTimeout(timer);
+      /* 拿不到版本说明网络不通：此时页面上极可能就是缓存里的旧版，但别在启动时
+         反复吵人——交给既有的离线提示，这里保持安静。 */
+    });
   }
 
   function renderFatal(error) {
