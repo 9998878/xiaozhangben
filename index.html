@@ -155,7 +155,6 @@
   --c-money-dim: #0000005C;
 
   /* ---------- 阴影：扁平化（普通卡近乎无影，浮层才配投影） ---------- */
-  --shadow-card: 0 2px 8px #00000008;
   --shadow-float: 0 12px 34px -10px #00000033, 0 2px 6px #00000014;
 
   /* ---------- 按压：立即下落、短促回弹，避免拖泥带水 ---------- */
@@ -608,7 +607,6 @@
     --c-stroke-strong: #FFFFFF24;
     --c-bg-elev-2: #1C1C1E;
     --c-money-dim: #FFFFFF5C;
-    --shadow-card: 0 2px 8px #00000059;
     --shadow-float: 0 14px 38px -12px #000000E6, 0 2px 6px #00000066;
 
     --shadow-1: 0 1px 2px #00000080, 0 4px 12px #00000066;
@@ -3782,8 +3780,7 @@ textarea::selection {
 /* ---------- M1 扁平化 ---------- */
 
 /* 普通列表/卡片取消阴影，只留 1px 描边（§7.2-M1 + 法则 6）；
-   浮层用 --shadow-1 / --shadow-2 / --shadow-float。
-   --shadow-card 现已无消费者（分段控件选中块改用 --shadow-thumb），定义先留着待清理。 */
+   浮层用 --shadow-1 / --shadow-2 / --shadow-float。 */
 .c-list {
   box-shadow: none;
 }
@@ -12590,8 +12587,8 @@ textarea::selection {
 }
 
 /* 选中 = 中性强调底 + 主色描边，不再整块高饱和黄。
-   阴影用 --shadow-thumb（开关滑块那一档）：--shadow-card 原是卡片投影，卡片阴影已按法则 6 删空，
-   这里再挂「卡片」令牌语义不对，且它现在只剩这一个消费者。 */
+   阴影用 --shadow-thumb（开关滑块那一档）：原挂的 --shadow-card 是卡片投影，卡片阴影已按
+   法则 6 删空，语义不对且只剩这一个消费者，该令牌已一并删除。 */
 .s-settings-segmented__item.is-active,
 .s-settings .c-segmented__item.is-active,
 .s-settings .c-segmented__item[aria-selected="true"] {
