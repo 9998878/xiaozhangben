@@ -814,7 +814,7 @@
     if (!turn || turn.noticeAnswer) { return; }
     /* 2.28.1：只作用于这一句（turn.noticeAnswer 已挡住本句重复询问）。
        下一句若仍「已配置未告知」，告知卡照常再问——按句生效，不再会话级静默。 */
-    turn.noticeAnswer = '这次只用本地解析；想开联网随时去「我的 › 小助手与联网」。';
+    turn.noticeAnswer = '这次只用本地解析；想开联网随时去「我的 → 小助手与联网」。';
     paint();
     sendLocal(String(turn.raw || ''), 'none');
   }

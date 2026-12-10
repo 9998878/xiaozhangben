@@ -1595,12 +1595,12 @@
       var cnt0 = countAt(label0);
       if (isDay) {
         read.appendChild(el('span', { className: 's-stats-trend__readtext u-tabular', text: dateLabel(label0) + ' · ' + fmt(val0) + ' · ' + cnt0 + ' 笔' }));
-        read.appendChild(el('a', { className: 's-stats-trend__readlink', href: '#/ledger?date=' + encodeURIComponent(label0), text: '看当日明细 ›' }));
+        read.appendChild(el('a', { className: 's-stats-trend__readlink', href: '#/ledger?date=' + encodeURIComponent(label0), text: '看当日明细' }));
       } else {
         var cut0 = label0 === currentMonth() ? Number(todayStr().slice(8, 10)) : 0;
         var mom0 = rankMomText(val0, monthTotal(addMonth(label0, -1), cut0), S.trendKind === 'income');
         read.appendChild(el('span', { className: 's-stats-trend__readtext u-tabular', text: monthLabel(label0) + ' · ' + fmt(val0) + ' · ' + cnt0 + ' 笔 · ' + (cut0 ? '较上月同期 ' : '较上月 ') + mom0.text }));
-        read.appendChild(el('a', { className: 's-stats-trend__readlink', href: '#/stats?m=' + encodeURIComponent(label0) + '&r=month', text: '看该月统计 ›' }));
+        read.appendChild(el('a', { className: 's-stats-trend__readlink', href: '#/stats?m=' + encodeURIComponent(label0) + '&r=month', text: '看该月统计' }));
       }
     }
 
@@ -1699,7 +1699,7 @@
       className: 's-stats-reimburse__text u-tabular',
       text: '待报销 ' + count + ' 笔 · ' + fmt(totalCents)
     }));
-    card.appendChild(el('span', { className: 's-stats-reimburse__go', text: '去处理 ›' }));
+    card.appendChild(el('span', { className: 's-stats-reimburse__go', text: '去处理' }));
     return card;
   }
   /* ---------------- 结论 / 提示 / 建议 ---------------- */
@@ -2081,7 +2081,7 @@
       return el('a', {
         className: 's-insights-report__archive',
         href: '#/report',
-        text: '报告存档 ›'
+        text: '报告存档'
       });
     }
 

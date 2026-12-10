@@ -377,7 +377,7 @@
       body.appendChild(h('div', {
         className: 'lock-error',
         role: 'alert',
-        text: '当前浏览器不支持应用锁'
+        text: '这台设备不支持应用锁'
       }));
     }
     lockSheetOpen({
@@ -2167,7 +2167,7 @@
 
     if (!hasV1) {
       body.appendChild(noteBlock('本机没有检测到旧版小账本数据。', 's-settings-sheet__lead'));
-      body.appendChild(noteBlock('如果手里有 1.x 导出的 JSON 文件，请用「导入备份」选择该文件，会自动识别并迁移。'));
+      body.appendChild(noteBlock('如果手里有 1.x 导出的备份文件，请用「导入备份」选择该文件，会自动识别并迁移。'));
       XZB.ui.sheet.open({
         title: '从旧版迁移',
         content: body,
@@ -4062,7 +4062,7 @@
     wrap.appendChild(presetRow);
     wrap.appendChild(h('p', {
       className: 's-settings-group__note',
-      text: '免费档每分钟约 2 次，限流时会立即改用本地解析，不再空等；想要更强更稳：siliconflow.cn 免费注册（送 2000 万 tokens），接口地址改填 https://api.siliconflow.cn/v1，模型名如 Qwen/Qwen3-8B，再粘贴密钥。'
+      text: '免费档每分钟约 2 次，限流时会立即改用本地解析，不再空等。也可以换成自己的模型：到 siliconflow.cn 注册，接口地址填 https://api.siliconflow.cn/v1，模型名如 Qwen/Qwen3-8B，再粘贴密钥。'
     }));
 
     var status = h('p', { className: 's-settings-note', text: '还没测试过', aria: { live: 'polite' } });

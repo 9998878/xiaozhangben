@@ -504,7 +504,7 @@ await test('3.9 存档入口恒在：任何状态都能进 #/report', function (
   ];
   states.forEach((env, i) => {
     const card = env.sandbox.reportCard(REPORT);
-    const archive = findByText(card, '报告存档 ›');
+    const archive = findByText(card, '报告存档');
     check(archive && archive.tag === 'a' && archive.attrs.href === '#/report', '状态 ' + i + ' 存档入口');
   });
 });
