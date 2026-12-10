@@ -276,9 +276,9 @@
     } else {
       var budgetLink = el('a', { className: 's-cal-strip__link', href: '#/plan' });
       budgetLink.appendChild(el('span', { text: '设预算' }));
-      /* 2.47.1：› 字符换成注册表 chevron-right 图标 */
+      /* 2.47.1：› 字符换成注册表 chevron-right 图标；取不到就不加，链接文字本身已说明去向 */
       var budgetArrow = iconNode('chevron-right', 14);
-      if (budgetArrow) { budgetLink.appendChild(budgetArrow); } else { budgetLink.appendChild(el('span', { text: ' ›' })); }
+      if (budgetArrow) { budgetLink.appendChild(budgetArrow); }
       budgetCell.appendChild(budgetLink);
     }
     strip.appendChild(budgetCell);

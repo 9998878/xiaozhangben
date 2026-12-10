@@ -2655,7 +2655,7 @@
       albumRow.appendChild(make('span', 's-add-photos-sheet__row-sub', '可一次多选，张数不限'));
       holder.appendChild(cameraRow);
       holder.appendChild(albumRow);
-      holder.appendChild(make('p', 's-add-photos-sheet__foot', '照片只存在这台手机上，不会上传到任何服务器。'));
+      holder.appendChild(make('p', 's-add-photos-sheet__foot', '照片只存在这台手机上，不会上传。'));
       var handle = sheet.open({
         title: '添加照片',
         className: 's-add-photos-sheet',

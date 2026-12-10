@@ -1246,11 +1246,11 @@
     var mode = h('p', { className: 's-settings-overview__mode' });
     mode.appendChild(t('span', 's-settings-overview__mode-label', '存储'));
     mode.appendChild(t('span', 's-settings-overview__mode-value' + (info.mode === 'memory' ? ' is-warn' : ''),
-      info.mode === 'memory' ? '临时内存 · 关闭页面即丢失' : '本机 IndexedDB'));
+      info.mode === 'memory' ? '临时保存 · 关闭页面即丢失' : '保存在这台设备'));
     body.appendChild(mode);
 
     if (info.mode === 'memory') {
-      body.appendChild(noteBlock('当前是临时内存模式，关闭页面后数据会丢失，请先导出备份。', 's-settings-overview__warn'));
+      body.appendChild(noteBlock('当前是临时保存，关闭页面后数据会丢失，请先导出备份。', 's-settings-overview__warn'));
     }
 
     wrap.appendChild(body);
@@ -1747,7 +1747,7 @@
     }
     body.appendChild(noteBlock(
       '识别为' + billSourceLabel(parsed.source) +
-      '；解析在这台手机上完成，不联网。只新增流水，不改动现有数据；没有识别到分类的账单会归到「其他」。',
+      '；解析在这台手机上完成，账单不会离开这台设备。只新增流水，不改动现有数据；没有识别到分类的账单会归到「其他」。',
       's-settings-sheet__lead'
     ));
 
@@ -3805,9 +3805,8 @@
     mark.appendChild(iconEl('book-ledger', 24, 's-settings-glyph'));
     heroBody.appendChild(mark);
     heroBody.appendChild(t('h2', 's-settings-about__title', '小账本'));
-    heroBody.appendChild(t('p', 's-settings-about__version',
-      version ? '版本 ' + version + ' · 本地优先' : '本地优先'));
-    heroBody.appendChild(t('p', 's-settings-about__p', 'iPhone 上的轻量记账。没有账号，没有服务器，打开就能记。'));
+    if (version) { heroBody.appendChild(t('p', 's-settings-about__version', '版本 ' + version)); }
+    heroBody.appendChild(t('p', 's-settings-about__p', 'iPhone 上的轻量记账。不用注册，打开就能记。'));
     hero.appendChild(heroBody);
     page.appendChild(hero);
 
@@ -3815,7 +3814,7 @@
     var privacyBody = h('div', { className: 'c-card__body' });
     privacyBody.appendChild(t('h2', 'c-card__title', '隐私'));
     privacyBody.appendChild(t('p', 's-settings-about__p s-settings-about__p--strong',
-      '账目默认只存在这台设备上，无账号、无服务器；开启在线模型后只把当轮原话、账户名称与分类名称发给你配置的模型服务。'));
+      '账目默认只存在这台设备上，不用注册；开启在线模型后只把当轮原话、账户名称与分类名称发给你配置的模型服务。'));
     var guarantees = h('ul', { className: 's-settings-about__list' });
     var items = [
       '不主动上传任何账目；仅在开启在线模型时发送当轮原话',
@@ -3836,7 +3835,7 @@
     /* 2.26.0：数据统计上移到「我的」总览卡；存储状态也在总览卡；安全两行在「安全」组。
        关于页只保留介绍、隐私说明与版本信息，不再重复安装入口。 */
     var foot = h('div', { className: 's-settings-foot' });
-    foot.appendChild(t('p', 's-settings-foot__line', '小账本 2.0 · 本地优先 · 无账号 · 无服务器'));
+    foot.appendChild(t('p', 's-settings-foot__line', '小账本 2.0 · 不用注册 · 账目只存在这台设备'));
     foot.appendChild(t('p', 's-settings-foot__line s-settings-foot__line--quiet',
       '数据版本 v' + (info.schemaVersion || (db && db.schemaVersion) || 2) +
       ' · 预算提醒阈值 ' + (settings.budgetAlertPct || 80) + '% · 快照最多 30 份'));
@@ -3858,7 +3857,7 @@
       row({
         icon: 'phone',
         title: '加入主屏幕',
-        sub: '全屏打开，离线可用',
+        sub: '全屏打开，没网也能用',
         value: stand ? '已添加' : '引导',
         onClick: function () { openInstallSheet(ctx); }
       }),

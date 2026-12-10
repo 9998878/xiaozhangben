@@ -36,9 +36,9 @@
 
   var TYPE_TEXT = { expense: '支出', income: '收入', transfer: '转账' };
 
-  /* 顶栏副标题：不写「数据不出手机」这类做不到的承诺，只写事实 */
-  var SUBTITLE_IDLE = '离线可用 · 联网时由你配置的模型解析';
-  var SUBTITLE_LOCAL = '本地模式';
+  /* 顶栏副标题：只说用户能验证的事，不写实现方式 */
+  var SUBTITLE_IDLE = '没网也能记 · 联网时用你配置的模型';
+  var SUBTITLE_LOCAL = '没网也能记';
 
   /* 首次联网告知（R-11）：两句事实，必须原样出现，不做营销化改写。
      2.28.1：与实际出域对齐——出站 payload 含分类清单（id+名称），必须写明分类名称；
@@ -691,14 +691,13 @@
     var okText = turn.undone ? '已撤销，这笔没有入账' : (rows.length > 1 ? '已记 ' + rows.length + ' 笔' : '已记');
     var p = el('p', { className: 's-assistant__text' });
     p.appendChild(el('span', { text: okText }));
-    /* 2.47.1：✓ 字符换成注册表 check 图标——原字符会被读屏念成「勾」，图标走 aria-hidden */
+    /* 2.47.1：✓ 字符换成注册表 check 图标——原字符会被读屏念成「勾」，图标走 aria-hidden。
+       图标取不到就不加：文案「已记」本身已说明状态，不需要字符图标兜底。 */
     if (!turn.undone) {
       var okIcon = icon('check', 14);
       if (okIcon && okIcon.nodeName && okIcon.nodeName.toLowerCase() === 'svg') {
         okIcon.classList.add('s-assistant__okicon');
         p.appendChild(okIcon);
-      } else {
-        p.appendChild(el('span', { text: ' ✓' }));
       }
     }
     body.appendChild(p);

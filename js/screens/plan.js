@@ -2024,7 +2024,7 @@
 
     screen.appendChild(buildGoals(ctx, db, bookId));
     screen.appendChild(buildRecurring(ctx, db, bookId));
-    screen.appendChild(el('p', { className: 's-plan-foot', text: '预算与目标只保存在本机，不联网、不上传。' }));
+    screen.appendChild(el('p', { className: 's-plan-foot', text: '预算与目标只保存在这台设备上，不会上传。' }));
 
     root.appendChild(screen);
 

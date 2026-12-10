@@ -152,7 +152,6 @@
   --c-stroke: #00000010;
   --c-stroke-strong: #0000001C;
   --c-bg-elev-2: #FAFAFA;
-  --c-glass-2: #FFFFFFE0;
   --c-money-dim: #0000005C;
 
   /* ---------- 阴影：扁平化（普通卡近乎无影，浮层才配投影） ---------- */
@@ -179,15 +178,6 @@
   --i: 0;                        /* 错位入场的序号 */
   --stagger-step: 26ms;          /* 错位入场的步进 */
   --p: 0;                        /* 环形进度的百分比（0-100） */
-
-  /* ---------- 毛玻璃 ---------- */
-  --c-glass: #F9F9F9F0;
-  --c-glass-strong: #FFFFFFFA;
-  --c-glass-border: #FFFFFFB3;
-  --glass-bg: var(--c-glass);
-  --glass-border: #00000014;
-  --glass-blur: 20px;
-  --glass-saturate: 180%;
 
   /* ---------- 阴影（仅两档 + 开关滑块） ---------- */
   --shadow-1: 0 1px 2px #0000000A, 0 4px 12px #0000000F;
@@ -226,10 +216,6 @@
    * 带了 c-tile--cat-N / [data-tone=N] / s-settings-tone-N 的容器会覆盖这两个变量。 */
   --ico-a: currentColor;
   --ico-a-o: 0.20;
-  /* 底座柔和渐变 + 内高光（浅色主题：白上加白，只提亮不脏色） */
-  --tile-gloss: #FFFFFFCC;
-  --tile-inner-hi: #FFFFFFE0;
-  --tile-ring: #FFFFFF;
 
   /* ---------- 账户色（浅） ---------- */
   --acc-cash: #A16207;    --acc-cash-soft: #A1620714;
@@ -521,22 +507,9 @@
   --c-shadow: #000000;
   --c-focus: #FFCE00;
 
-  /* ---------- 毛玻璃 ---------- */
-  --c-glass: #1C1C1EE6;
-  --c-glass-strong: #1C1C1EFA;
-  --c-glass-border: #FFFFFF1F;
-  --glass-bg: var(--c-glass);
-  --glass-border: #FFFFFF1A;
-  --glass-blur: 20px;
-  --glass-saturate: 180%;
-
   --shadow-1: 0 1px 2px #00000080, 0 4px 12px #00000066;
   --shadow-2: 0 12px 40px #000000B3, 0 1px 2px #00000080;
   --shadow-thumb: 0 2px 4px #00000080;
-  /* 深色下底座不提白，改用极淡白叠加做内高光 */
-  --tile-gloss: #FFFFFF12;
-  --tile-inner-hi: #FFFFFF1F;
-  --tile-ring: #0B0B0C;
 
   --cat-1: #FB923C;  --cat-1-soft: #FB923C33;  --cat-1-accent: #FDE68A;
   --cat-2: #60A5FA;  --cat-2-soft: #60A5FA33;  --cat-2-accent: #A5F3FC;
@@ -634,27 +607,13 @@
     --c-stroke: #FFFFFF14;
     --c-stroke-strong: #FFFFFF24;
     --c-bg-elev-2: #1C1C1E;
-    --c-glass-2: #1C1C1EEB;
     --c-money-dim: #FFFFFF5C;
     --shadow-card: 0 2px 8px #00000059;
     --shadow-float: 0 14px 38px -12px #000000E6, 0 2px 6px #00000066;
 
-    /* ---------- 毛玻璃 ---------- */
-    --c-glass: #1C1C1EE6;
-    --c-glass-strong: #1C1C1EFA;
-    --c-glass-border: #FFFFFF1F;
-    --glass-bg: var(--c-glass);
-    --glass-border: #FFFFFF1A;
-    --glass-blur: 20px;
-    --glass-saturate: 180%;
-
     --shadow-1: 0 1px 2px #00000080, 0 4px 12px #00000066;
     --shadow-2: 0 12px 40px #000000B3, 0 1px 2px #00000080;
     --shadow-thumb: 0 2px 4px #00000080;
-    /* 深色下底座不提白，改用极淡白叠加做内高光 */
-    --tile-gloss: #FFFFFF12;
-    --tile-inner-hi: #FFFFFF1F;
-    --tile-ring: #0B0B0C;
 
     --cat-1: #FB923C;  --cat-1-soft: #FB923C33;  --cat-1-accent: #FDE68A;
     --cat-2: #60A5FA;  --cat-2-soft: #60A5FA33;  --cat-2-accent: #A5F3FC;
@@ -712,15 +671,6 @@
   --dur-base: 0.01ms;
   --dur-nav-push: 0.01ms;
   --dur-nav-tab: 0.01ms;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass-bg: var(--c-bg-elev);
-    --glass-border: var(--c-separator);
-    --glass-blur: 0px;
-    --glass-saturate: 100%;
   }
 }
 
@@ -1275,7 +1225,6 @@ textarea::selection {
   border: var(--hairline) solid var(--c-stroke);
   border-radius: var(--r-card);
   background: var(--c-bg-elev);
-  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -1492,7 +1441,6 @@ textarea::selection {
   border: var(--hairline) solid var(--c-stroke);
   border-radius: var(--r-card);
   background: var(--c-bg-elev);
-  box-shadow: var(--shadow-card);
   color: var(--c-text);
 }
 
@@ -1895,10 +1843,8 @@ textarea::selection {
   padding-right: max(0px, calc((100% - var(--content-max)) / 2));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: max(0px, calc((100% - var(--content-max)) / 2));
-  border-top: var(--hairline) solid var(--glass-border);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border-top: var(--hairline) solid var(--c-separator);
+  background: var(--c-bg-elev);
 }
 
 .c-tabbar__item {
@@ -2836,21 +2782,9 @@ textarea::selection {
 }
 
 /* ============================================================
-   17. 毛玻璃 / 透明度降级
+   17. 透明度降级
    ============================================================ */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .c-tabbar {
-    background: var(--c-bg-elev);
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
-  .c-tabbar {
-    background: var(--c-bg-elev);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
   .c-sheet-backdrop {
     background: var(--c-overlay);
   }
@@ -3058,8 +2992,6 @@ textarea::selection {
   height: 36px;
   border-radius: var(--r-lg);
   background-color: var(--c-fill);
-  background-image: radial-gradient(120% 110% at 28% 0%, var(--tile-gloss), transparent 72%);
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi);
   color: var(--c-text-2);
   transition: background-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out);
@@ -3206,9 +3138,7 @@ textarea::selection {
   aspect-ratio: 1 / 1;
   border-radius: 13px;
   background-color: var(--c-fill);
-  background-image: radial-gradient(120% 110% at 28% 0%, var(--tile-gloss), transparent 72%);
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi),
-    0 0 0 1.5px transparent;
+  box-shadow: 0 0 0 1.5px transparent;
   color: var(--c-text-2);
   transition: transform var(--dur-press-out) var(--ease-spring),
     box-shadow var(--dur-1) var(--ease-out),
@@ -3227,8 +3157,7 @@ textarea::selection {
 
 .c-icon-picker__item.is-active .c-icon-picker__tile {
   background-color: var(--c-tint-soft);
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi),
-    0 0 0 2px var(--c-tint);
+  box-shadow: 0 0 0 2px var(--c-tint);
 }
 
 .c-icon-picker__item.is-active .c-icon-picker__cap {
@@ -3305,7 +3234,6 @@ textarea::selection {
   border: var(--hairline) solid var(--c-stroke);
   border-radius: var(--r-card);
   background: var(--c-bg-elev);
-  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -5543,11 +5471,8 @@ textarea::selection {
   width: 52px;
   height: 52px;
   border-radius: 16px;
-  /* 同色系柔和渐变 + 极淡内高光：不做阴影、不做 3D */
   background-color: var(--c-fill);
-  background-image: radial-gradient(120% 110% at 30% 0%, var(--tile-gloss), transparent 72%);
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi),
-    0 0 0 2px transparent;
+  box-shadow: 0 0 0 2px transparent;
   color: var(--c-text-2);
   transition: transform var(--dur-press-out) var(--ease-spring),
     background-color var(--dur-1) var(--ease-out),
@@ -5604,8 +5529,7 @@ textarea::selection {
 }
 /* 选中不再把图标刷成黄底黑图：保留分类自己的双色，只在外圈加品牌黄描边 + 短促回弹 */
 .s-add-cat.is-active .s-add-cat__ico {
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi),
-    0 0 0 2px var(--c-tint);
+  box-shadow: 0 0 0 2px var(--c-tint);
   animation: s-add-cat-pop 200ms var(--ease-spring) both;
 }
 .s-add-cat.is-active .s-add-cat__name {
@@ -12452,7 +12376,6 @@ textarea::selection {
   border: var(--hairline) solid var(--c-stroke);
   border-radius: var(--r-card);
   background: var(--c-bg-elev);
-  box-shadow: var(--shadow-card);
   /* T03 的锚点跳转要落在吸顶索引条下面，别被顶栏+索引条盖住 */
   scroll-margin-top: calc(var(--h-nav) + var(--safe-top) + var(--tap) + var(--sp-5));
 }
@@ -12606,11 +12529,10 @@ textarea::selection {
 }
 .s-settings-list--danger .c-row__sub { color: var(--c-text-3); }
 
-/* 危险区：更大上间距 + 危险色细边，与前一组彻底断开 */
+/* 危险区：更大上间距，与前一组彻底断开 */
 .s-settings-group--danger {
   margin-top: var(--sp-9);
   border-color: var(--c-stroke);
-  box-shadow: var(--shadow-card);
 }
 .s-settings-group--danger .s-settings-group__title {
   color: var(--c-danger);
@@ -13162,9 +13084,7 @@ textarea::selection {
   border: 0;
   border-radius: 13px;
   background-color: var(--c-fill);
-  background-image: radial-gradient(120% 110% at 30% 0%, var(--tile-gloss), transparent 72%);
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi),
-    0 0 0 1.5px transparent;
+  box-shadow: 0 0 0 1.5px transparent;
   color: var(--c-text-2);
   --ico-a: var(--c-tint);
   --ico-a-o: 0.9;
@@ -13180,8 +13100,7 @@ textarea::selection {
 }
 .s-settings-icon-btn.is-active {
   background-color: var(--c-tint-soft);
-  box-shadow: inset 0 1px 0 var(--tile-inner-hi),
-    0 0 0 2px var(--c-tint);
+  box-shadow: 0 0 0 2px var(--c-tint);
   color: var(--c-text);
   --ico-a: var(--c-tint);
   --ico-a-o: 1;
