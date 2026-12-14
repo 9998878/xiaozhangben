@@ -82,17 +82,11 @@
     model: 'openai'
   };
 
-  /* 2.41.0：内置默认服务（随公开仓库发布，手机首次打开即用，零配置）。
-     千问 MaaS OpenAI 兼容端点 + qwen4-max。密钥按所有者要求公开内置——任何打开
-     页面的人都能看见并调用，余量可能被刷（见 docs/known-issues.md）。该模型默认
-     会「思考」，故测试探针/记账解析/通用对话一律带 enable_thinking:false（端点不认
-     时由 stripOptionalBody 在 400 后剥掉重试）。首次运行由 seedDefaultService 播种，
-     已有配置（含用户自定义/关闭）绝不覆盖。 */
-  var AI_DEFAULT_SERVICE = {
-    baseURL: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
-    model: 'qwen4-max',
-    key: 'sk-ws-H.XMPRXLR.DVol.MEUCIB-fUnrb6BuCdxyJrKqMdPMuN3pv6zCXwLy4HmK1Unr-AiEAnjnU2DFvEqRq1A5n7FbVWEZqUv1xFYWOD4DfEc7WCzs'
-  };
+  /* 2.47.5（止损）：内置默认服务已撤除。2.41.0 起随公开仓库内置的千问 MaaS 端点 +
+     qwen4-max + 明文密钥，密钥已进 git 历史，视为已泄露并应吊销：不再随代码发布，
+     也不再有「零配置即用」。老设备上已播种的那把密钥由启动链内联的
+     scrubLeakedAiKey()（index.html）按指纹清掉；本模块不再播种、不再内置端点。
+     要用在线模型：在「我的 → 助手 → 在线模型」自填地址/模型/密钥，或一键应用免密钥免费档。 */
 
   /* 2.29.2：快车道分类兜底 id（竞品口径）——nl 对词表有把握时给出具体分类，
      没把握时落 ca_other_expense/ca_other_income 兜底并警告「未识别分类」。
@@ -2909,49 +2903,8 @@
     return { ok: true };
   }
 
-  /* 2.41.0：首次运行播种内置默认服务（零配置，手机打开即用）。幂等——本机已有
-     xzb.ai.v1 且非旧内置预设时原样不动，绝不覆盖。由应用启动链在 core-assistant
-     加载后调用一次；本函数不在模块顶层自动执行，故 Node 单测的「空配置=安全默认」
-     语义不受影响。播种即默认开启并同意隐私告知（所有者要求）。
-     2.41.1：旧内置免费档（OVH 免密钥，含读入时已从 Pollinations 迁移来的）属于应用
-     自带预设而非用户自定义，随启动升级到新默认服务，保留用户开关/告知状态；自定义
-     配置（自填地址/模型/密钥）仍不覆盖。 */
-  function seedDefaultService() {
-    var ls = lsApi();
-    if (!ls) { return { ok: false, seeded: false }; }
-    var existing = null;
-    try {
-      existing = ls.getItem(AI_KEY);
-    } catch (error) {
-      return { ok: false, seeded: false };
-    }
-    if (existing === null) {
-      var wrote = aiWrite({
-        v: AI_VERSION,
-        enabled: true,
-        baseURL: AI_DEFAULT_SERVICE.baseURL,
-        model: AI_DEFAULT_SERVICE.model,
-        key: AI_DEFAULT_SERVICE.key,
-        redact: 'names',
-        noticeAt: Date.now()
-      });
-      return { ok: wrote, seeded: wrote };
-    }
-    var cfg = aiRead();
-    if (aiIsPreset(cfg)) {
-      var up = aiWrite({
-        v: AI_VERSION,
-        enabled: cfg.enabled,
-        baseURL: AI_DEFAULT_SERVICE.baseURL,
-        model: AI_DEFAULT_SERVICE.model,
-        key: AI_DEFAULT_SERVICE.key,
-        redact: cfg.redact,
-        noticeAt: cfg.noticeAt
-      });
-      return { ok: up, seeded: up };
-    }
-    return { ok: true, seeded: false };
-  }
+  /* 2.47.5：seedDefaultService 已随内置默认服务一并删除（见文件头常量区的说明）。
+     启动链不再播种任何默认 AI 配置；空配置即「未配置 · 纯本地」。 */
 
   /* ---------- 传输层：单次 POST + 硬超时（AbortController） ---------- */
 
@@ -4539,9 +4492,7 @@
       preset: function () {
         return { id: AI_PRESET.id, baseURL: AI_PRESET.baseURL, model: AI_PRESET.model, keyless: true };
       },
-      isPreset: function () { return aiIsPreset(aiRead()); },
-      /* 2.41.0：首次运行播种内置默认服务（应用启动链调用，幂等） */
-      seedDefaultService: seedDefaultService
+      isPreset: function () { return aiIsPreset(aiRead()); }
     },
     respondRemote: respondRemote
   };

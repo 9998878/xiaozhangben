@@ -35,11 +35,13 @@
 - 云端词表预算（2.38.0）：`categoryPairs(list, usage)` system 保底 + 用户分类按使用频度降序（`categoryUsage` 单遍统计）；`fitBody` 超 4KB 按行字节精确裁剪尾部（分类保底 6、账户保底 2），不再对半砍。
 - 错误归因（2.38.0）：非 2xx 读响应体（≤2KB），`mapStatus` 细分 endpoint（404/405）/model（400 点名模型不存在）/auth（401/403）；`detail` 为服务端原话（密钥掩码、限长 120），经 `localReply` 透传到回落气泡。
 
-## 内置默认 AI 服务（2.41.0）
+## 在线模型：内置服务已撤销（2.41.0 引入，2.47.5 止损下线）
 
-- 零配置即用：`core-assistant.js` 内置 `AI_DEFAULT_SERVICE`（千问 MaaS 端点 + `qwen4-max` + 密钥，按所有者要求公开）。启动链 `continueBoot` 调 `seedDefaultAiService()`：`XZB.chunks.ensure('core-assistant')` 后执行幂等 `llm.seedDefaultService()`——本机无 `xzb.ai.v1` 才播种（默认 `enabled:true` + `noticeAt>0`）；2.41.1 起若已存配置是旧内置免费档（`aiIsPreset` 命中 OVH 免密钥，含读入时已从 Pollinations 迁移来的）则升级到新默认服务并保留开关/告知，自定义配置绝不覆盖。播种函数不在模块顶层自动执行，保住「空配置=安全默认」的单测语义。2.41.2 起播种/升级另有一份**内联在 `index.html` 启动链**的同口径实现（`seedDefaultAiService` 直写 localStorage，不依赖分块）：旧 SW 对静态资源缓存优先会喂旧分块，分块内的升级逻辑加载不到（2.41.1 手机仍停旧档根因）；index.html 导航网络优先每次拉新，内联版保证启动即升级，旧分块读到的已是新配置。
-- 思考型模型适配：该端点仅 `qwen4-max`/`deepseek-v4.1-flash` 有余量且默认会思考。`buildBody`（记账解析）、`llmTest`（16 token 探针）、`llmChat`（通用对话）统一带 `enable_thinking:false`；`ai-insights` 经 `extraBody` 同样关思考。端点不认时 `stripOptionalBody` 在 400 后剥 `response_format`/`enable_thinking` 重发一次。
-- 取舍：密钥公开可被任何人调用（余量可能被刷），默认开启+默认同意隐私告知是所有者明确选择的「手机打开即用」口径，是「本地优先、出站先过告知、默认关闭」铁律的一处显式例外（仅限内置服务；用户自定义配置仍走原告知门）。详见 `docs/known-issues.md`。回归 `tests/ai-default-service.test.js`。
+- 现状（2.47.5）：`core-assistant.js` 不再有 `AI_DEFAULT_SERVICE`，也不再导出 `seedDefaultService()`；`index.html` 启动链的 `seedDefaultAiService()` 换成 `scrubLeakedAiKey()`——只做清理、不做播种。空配置即「未配置 · 纯本地」，`xzb.ai.v1` 不再被自动写入。
+- 为什么要撤：2.41.0 把千问 MaaS 端点 + `qwen4-max` + 明文密钥随公开仓库发布（`AI_DEFAULT_SERVICE` 与启动链内联两份），且默认 `enabled:true` + `noticeAt>0`。密钥已进 git 历史，等于向全网公开；「默认开启 + 替首启者同意告知」也是「本地优先、出站先过告知、默认关闭」铁律的显式例外。两者都不可长期保留。
+- 清理机制（`index.html` `scrubLeakedAiKey`）：按「长度 116 + FNV-1a 两轮指纹（不同种子）」认出老设备上当初播种的那把密钥 → 清 `key`、`enabled:false`、`noticeAt:0`，保留 baseURL/model 供用户直接贴自己的密钥。内联在启动链、不依赖分块（旧 SW 会喂旧分块，与 2.41.2 同口径）。指纹只用来认人、算不出密钥；误判代价仅是重贴一次。用户自填密钥一律不动（等长不同密钥有回归）。
+- 思考型模型适配不变：`buildBody`（记账解析）、`llmTest`（16 token 探针）、`llmChat`（通用对话）统一带 `enable_thinking:false`；`ai-insights` 经 `extraBody` 同样关思考。端点不认时 `stripOptionalBody` 在 400 后剥 `response_format`/`enable_thinking` 重发一次。
+- 回归：`tests/ai-key-scrub.test.js`（15 用例：源码无密钥/端点、空配置安全默认、三出站口关思考、指纹命中清理、等长不误伤、坏数据不写盘）。
 
 ## 云备份（2.34.0）
 
@@ -69,7 +71,7 @@
 - SW 缓存键（修 2.41.3 回归）：`normalizeKey` 保留 `?v=` 后预缓存仍写无 query 键，离线 `?v=` 请求恒 miss。现 `VERSION` 由 `CACHE_NAME` 派生，预缓存 22 个 js 分块按 `?v=VERSION` 写入（入口/图标/启动图保持原键），MISSING 清单存带版本键并校验 `record.v`；`cacheFirst` 精确 miss 后 `ignoreSearch` 兜底（仅限同版本 query 变体）；跨版本 `?v=` 直走网络（2.44.17：更新窗口期旧 SW 若走 ignoreSearch 会把旧分块喂给新 index，造成版本号新内容旧）。回归 `tests/sw-cache.test.js`（vm + 内存 CacheStorage 真跑 install→断网→fetch，锁写入键=查找键）。
 - CSV 两端：`escapeCsv` 首字符 `= + - @ \t \r` 前置 `'` 防公式注入（CWE-1236）；bill-import 仅在没有「收/支」「收支」时兜底认「类型」列（支付宝「类型」列装交易类型，不能误映射），自身导出 CSV 可回导；转账行进 skipped，「已删除=是」行回导会复活（已知边界见 known-issues）。回归 `tests/csv-export.test.js`。
 - 行内批注上限统一 80（与 schema txNote 一致），修长批注静默截断；账单去重无单号时收紧为「同日+同额+同方向+(同非空备注或同分类)」，双时间非空且不同不判重，删 ±3 天宽窗口。回归 `tests/inline-edit.test.js` 2.4/2.5、`tests/bill-dupe.test.js`。
-- 隐私口径：README 改真实口径（内置 AI 默认开启、首启视为同意、密钥公开、第三方端点、可关闭）；行为不变，仍是所有者有意选择（见 known-issues）。
+- 隐私口径（2.47.5 改口）：README 已回到「在线模型默认关闭、不内置任何密钥、用户自配后才出网」。2.41.0 ~ 2.47.4 那段「默认开启 + 首启视为同意 + 密钥公开」的口径已随内置服务撤销，不再作为有意取舍保留。
 
 ## 验收修复（2.44.2）
 
@@ -118,8 +120,8 @@
 
 - 形态：Web 源码零改动。`scripts/build-www.js` 把运行时文件（index.html、js/、icons/、splash/、favicon、manifest）复制进 `www/`，并在唯一 `</body>` 前注入 `native/bridge.js`（作为 `js/native-bridge.js?v=版本`）；sw.js 不进 www——`capacitor://` 协议下 `registerServiceWorker` 的协议守卫（只认 http/https）直接跳过，壳内资源本就在包内。复制用 readdirSync/copyFileSync 保守递归（部分 Windows node 构建上 fs.cpSync 原生崩溃）。
 - 壳配置：`capacitor.config.json`（appId `io.github.u9998878.xiaozhangben`、webDir `www`、CapacitorHttp enabled——AI 解读/Gist 云备份的 fetch 走原生层，绕开 capacitor:// 源 CORS）；`package.json` 依赖只服务壳与云构建（Capacitor 7，SPM 无 CocoaPods），不进 Web 零依赖约束。
-- 桥接（`native/bridge.js`，挂 `XZB.NativeBridge`，非 Capacitor 环境 no-op）：① 接管 `Core.backup.download` → 写 `Documents/导出/` + 系统分享面板（WKWebView 不支持 a[download] Blob 通道，序列化仍走 `backup.exportText`）；② `Core.store.subscribe` → 5s 防抖单飞镜像 `backup.exportJson()` 到 `Documents/小账本-自动备份.json`（照片守卫失败自动降级纯账目），退后台/pagehide 尽力 flush，`savedAt` 去重；③ 冷启动本机 0 笔且镜像有账 → confirm 还原（`backup.import` replace，自带 pre-import 快照/回滚/照片回填），拒绝按镜像 exportedAt 记忆（localStorage `xzb.native.v1`，仅原生容器存在，Web 三键不变）；④ 镜像收缩（删除/清空）先轮转旧镜像为 `小账本-自动备份-上一份.json`；⑤ 原生震动垫片：WKWebView 没有 `navigator.vibrate`，原生容器且 Haptics 插件在位时补一个垫片（`@capacitor/haptics`，Taptic Engine），按时长映射力度（≤8ms LIGHT / ≤15ms MEDIUM / >15ms HEAVY），数组 pattern 按累计偏移排多击、新调用取消旧节奏（与原生 vibrate 语义一致）。Web 侧 `ui/haptics`、keypad、toast 的既有调用零改动即真震；`ui/haptics.supported()` 随之为 true → 设置页出震动开关、`ui/sound` 点按音效自动闭嘴（与 Android「只震不响」同口径）。已有真 vibrate 的设备绝不覆盖；插件失败静默，震动绝不影响记账。
-- 主存储仍是 IndexedDB `xzb2`；Documents 镜像是手机外可见的额外保险，不是第二数据源。Info.plist 开 `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`（workflow PlistBuddy 注入），镜像与导出文件在「文件」App → 我的 iPhone → 小账本 可见可取。
+- 桥接（`native/bridge.js`，挂 `XZB.NativeBridge`，非 Capacitor 环境 no-op）：① 接管 `Core.backup.download` → 写 `Documents/导出/` + 系统分享面板（WKWebView 不支持 a[download] Blob 通道，序列化仍走 `backup.exportText`）；② `Core.store.subscribe` → 5s 防抖单飞镜像 `backup.exportJson()` 到 `Library/NoCloud/小账本-自动备份.json`（照片守卫失败自动降级纯账目），退后台/pagehide 尽力 flush，`savedAt` 去重；③ 冷启动本机 0 笔且镜像有账 → confirm 还原（`backup.import` replace，自带 pre-import 快照/回滚/照片回填），拒绝按镜像 exportedAt 记忆（localStorage `xzb.native.v1`，仅原生容器存在，Web 三键不变）；④ 镜像收缩（删除/清空）先轮转旧镜像为 `小账本-自动备份-上一份.json`；⑤ 原生震动垫片：WKWebView 没有 `navigator.vibrate`，原生容器且 Haptics 插件在位时补一个垫片（`@capacitor/haptics`，Taptic Engine），按时长映射力度（≤8ms LIGHT / ≤15ms MEDIUM / >15ms HEAVY），数组 pattern 按累计偏移排多击、新调用取消旧节奏（与原生 vibrate 语义一致）。Web 侧 `ui/haptics`、keypad、toast 的既有调用零改动即真震；`ui/haptics.supported()` 随之为 true → 设置页出震动开关、`ui/sound` 点按音效自动闭嘴（与 Android「只震不响」同口径）。已有真 vibrate 的设备绝不覆盖；插件失败静默，震动绝不影响记账。
+- 主存储仍是 IndexedDB `xzb2`；自动镜像只是 App 内的派生副本，不是第二数据源，也**不是**手机外备份。2.47.5 起 `UIFileSharingEnabled` / `LSSupportsOpeningDocumentsInPlace` 一律置 `false`（workflow PlistBuddy 注入），镜像从 Documents 迁到 `Library/NoCloud`（`Directory.LIBRARY_NO_CLOUD`：不外露给「文件」App / iTunes，也不进 iCloud 备份）；老版本留在 Documents 的镜像由 `migrateLegacyMirror()` 在启动时搬到新目录后删除，删除失败置 `status().legacyMirrorPending`、下次启动重试。用户主动「导出备份」仍落 `Documents/导出/` 并经系统分享面板给出——一次性、用户在场、可选择存到手机外。回归 `tests/native-bridge.test.js` 用例 8。
 - 云构建：`.github/workflows/ios-build.yml`（macos-15，public 仓库免费分钟数）——npm ci → tests → build-www → `cap add ios --packagemanager SPM`（CLI 7.6 大小写 bug：add 收尾 update 误走 pod install，workflow 容错后由 sync 按磁盘 CapApp-SPM 正确走 SPM）→ `cap sync ios` → 图标（优先 icons/icon-1024.png，否则 sips 放大 512）/Info.plist → `xcodebuild CODE_SIGNING_ALLOWED=NO` → Payload/IPA → artifact（30 天）。Windows 侧 Sideloadly + 免费 Apple ID 签名，7 天覆盖续签；完整步骤与丢数据坑见 `docs/ios-sideload.md`。
 - 回归：`tests/native-bridge.test.js`（假插件 vm 沙箱驱动真实实现）、`tests/native-haptics.test.js`（震动垫片：安装守卫/力度映射/节奏取消/抛错静默）、`tests/build-www.test.js`（产物契约 + 源码零改动 + 输出目录守卫）。
 

@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.47.4';
+  XZB.version = '2.47.5';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -18249,6 +18249,7 @@ textarea::selection {
             });
           };
           var preWarnings = [];
+          var preFailed = false;
           var preText = '';
           try { preText = JSON.stringify(value); } catch (preError) { preText = ''; }
           var preRecord = {
@@ -18264,15 +18265,22 @@ textarea::selection {
           return putSnapshotRecord(preRecord).then(function () {
             return pruneSnapshots().catch(function () { return 0; });
           }, function () {
+            preFailed = true;
             preWarnings.push('迁移前快照失败，已跳过');
             return 0;
           }).then(function () {
-            var result = runUpgrade();
-            if (result && result.ok && preWarnings.length) {
-              result.meta = clone(result.meta) || {};
-              result.meta.warnings = (result.meta.warnings || []).concat(preWarnings);
-            }
-            return result;
+            /* 2.47.5：runUpgrade 成功路径返回的是 Promise（只有失败路径才是普通对象），
+               直接读 result.ok 恒为 undefined——preWarnings 从来没被并进 meta，用户丢了
+               迁移前回退点也无从得知。统一按 Promise 解开再合并，并立一个显式标记
+               （meta.warnings 里混着「已从 v2 升级」这类纯告知，界面只认标记）。 */
+            return Promise.resolve(runUpgrade()).then(function (result) {
+              if (result && result.ok && preFailed) {
+                result.meta = clone(result.meta) || {};
+                result.meta.warnings = (result.meta.warnings || []).concat(preWarnings);
+                result.meta.preMigrateSnapshotFailed = true;
+              }
+              return result;
+            });
           });
         }
 
@@ -34861,6 +34869,9 @@ textarea::selection {
   var bootContinued = false;
   var bootNotice = null;
   var migrationError = null;
+  /* 2.47.5：store.load 的 meta.preMigrateSnapshotFailed（迁移前保护快照没写成）此前
+     无人消费——用户永远不知道自己丢了回退点。启动完成时用一条 toast 交代。 */
+  var preMigrateSnapshotFailed = false;
   var themeMedia = null;
   var lastErrorToastAt = 0;
   var opQueue = Promise.resolve();
@@ -35897,39 +35908,34 @@ textarea::selection {
 
   /* L-j2：闸门只在这里判定；continueBoot 之外没有任何 store.open/load/migrate/router.start 调用，
      所以被拦下时天然「先锁后读」——库连打开都不会发生。 */
-  /* 2.41.0：首次运行播种内置默认 AI 服务（零配置，手机打开即用）。确保 core-assistant
-     chunk 加载后调用其幂等 seedDefaultService()；本机已有配置绝不覆盖。失败只静默降级，
-     不阻断启动（与 autoPostDueRecurring 等启动副作用同口径）。 */
-  /* 2.41.2：播种/升级内联在启动链、直接写 localStorage，不依赖 core-assistant 分块。
-     index.html 导航网络优先、每次打开拉新；旧 Service Worker 可能仍喂旧分块，若升级逻辑
-     放在分块里就永远加载不到（2.41.1 手机仍停旧免费档的根因）。内联版保证只要 index.html
-     是新的，启动即把「无配置」播种、「旧内置免费档」升级到新默认服务；旧分块读到的已是
-     新配置。自定义配置（自填地址/模型/密钥）不覆盖。与 core-assistant.seedDefaultService
-     同口径（后者保留供单测与 API）。 */
-  function seedDefaultAiService() {
+  /* 2.47.5（止损）：内置在线模型的密钥已从仓库移除，视为已泄露并应吊销，不再播种任何
+     默认服务。启动时按指纹认出老设备上当初自动播种的那把密钥，清掉它并关闭联网、撤回
+     隐私告知；用户自己填的密钥（哪怕指向同一端点）一律不动。内联在启动链、不依赖分块：
+     旧 SW 可能仍喂旧分块，index.html 导航网络优先每次拉新（与 2.41.2 同口径）。
+     指纹 = 长度 + FNV-1a 32 位两轮（不同种子），只用来认人、算不出密钥；
+     万一误判，代价仅是用户重贴一次自己的密钥。 */
+  function scrubLeakedAiKey() {
     try {
       var ls = global.localStorage;
       if (!ls) { return; }
-      var KEY = 'xzb.ai.v1';
-      var DEF_BASE = 'https://maas.qianwenaiapi.com/compatible-mode/v1';
-      var DEF_MODEL = 'qwen4-max';
-      var DEF_KEY = 'sk-ws-H.XMPRXLR.DVol.MEUCIB-fUnrb6BuCdxyJrKqMdPMuN3pv6zCXwLy4HmK1Unr-AiEAnjnU2DFvEqRq1A5n7FbVWEZqUv1xFYWOD4DfEc7WCzs';
-      var raw = ls.getItem(KEY);
-      if (raw === null) {
-        ls.setItem(KEY, JSON.stringify({ v: 1, enabled: true, baseURL: DEF_BASE, model: DEF_MODEL, key: DEF_KEY, redact: 'names', noticeAt: Date.now() }));
-        return;
+      var raw = ls.getItem('xzb.ai.v1');
+      if (!raw) { return; }
+      var c = JSON.parse(raw);
+      if (!c || typeof c !== 'object' || typeof c.key !== 'string' || c.key.length !== 116) { return; }
+      var h1 = 0x811c9dc5;
+      var h2 = 0x9747b28c;
+      for (var i = 0; i < c.key.length; i += 1) {
+        var ch = c.key.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 16777619) >>> 0;
+        h2 = Math.imul(h2 ^ ch, 16777619) >>> 0;
       }
-      var c = null;
-      try { c = JSON.parse(raw); } catch (error) { return; }
-      if (!c || typeof c !== 'object') { return; }
-      var keyless = !c.key;
-      var oldOvh = keyless && c.baseURL === 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1' && c.model === 'Meta-Llama-3_3-70B-Instruct';
-      var oldPoll = keyless && c.baseURL === 'https://text.pollinations.ai/openai' && c.model === 'openai';
-      if (oldOvh || oldPoll) {
-        c.baseURL = DEF_BASE; c.model = DEF_MODEL; c.key = DEF_KEY;
-        ls.setItem(KEY, JSON.stringify(c));
-      }
-    } catch (error) { /* 播种失败不影响启动 */ }
+      var fp = ('0000000' + h1.toString(16)).slice(-8) + ('0000000' + h2.toString(16)).slice(-8);
+      if (fp !== 'd393a989341d1394') { return; }
+      c.key = '';
+      c.enabled = false;
+      c.noticeAt = 0;
+      ls.setItem('xzb.ai.v1', JSON.stringify(c));
+    } catch (error) { /* 清理失败不影响启动 */ }
   }
 
   function boot() {
@@ -35999,6 +36005,7 @@ textarea::selection {
       }
       state.db = store.get();
       syncStorage();
+      preMigrateSnapshotFailed = !!(loaded.meta && loaded.meta.preMigrateSnapshotFailed);
       if (loaded.meta && loaded.meta.degraded) state.storage.degraded = true;
       if (loaded.meta && loaded.meta.source === 'memory' && state.storage.mode !== 'memory') {
         state.storage.degraded = true;
@@ -36059,11 +36066,15 @@ textarea::selection {
       setupInstallGuide();
       registerServiceWorker();
       initCloudSync();
-      seedDefaultAiService();
+      scrubLeakedAiKey();
 
       if (migrationError) {
         if (UI.toast && typeof UI.toast.show === 'function') {
           UI.toast.show('旧数据迁移失败，已进入空账本', { type: 'danger' });
+        }
+      } else if (preMigrateSnapshotFailed) {
+        if (UI.toast && typeof UI.toast.show === 'function') {
+          UI.toast.show('旧数据升级前的保护快照没存上，这次升级没有回退点', { type: 'warning' });
         }
       } else if (bootNotice && UI.toast && typeof UI.toast.show === 'function') {
         UI.toast.show(bootNotice.message, { type: bootNotice.type || 'success' });

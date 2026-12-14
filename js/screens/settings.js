@@ -4062,7 +4062,7 @@
     wrap.appendChild(presetRow);
     wrap.appendChild(h('p', {
       className: 's-settings-group__note',
-      text: '免费档每分钟约 2 次，限流时会立即改用本地解析，不再空等。也可以换成自己的模型：到 siliconflow.cn 注册，接口地址填 https://api.siliconflow.cn/v1，模型名如 Qwen/Qwen3-8B，再粘贴密钥。'
+      text: '以前内置的在线模型密钥已下线：要用联网模型，请粘贴你自己的密钥，或点上面的按钮用免费档。免费档每分钟约 2 次，限流时会立即改用本地解析，不再空等。也可以换成自己的模型：到 siliconflow.cn 注册，接口地址填 https://api.siliconflow.cn/v1，模型名如 Qwen/Qwen3-8B，再粘贴密钥。'
     }));
 
     var status = h('p', { className: 's-settings-note', text: '还没测试过', aria: { live: 'polite' } });

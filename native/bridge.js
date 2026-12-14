@@ -5,13 +5,16 @@
  *     原生环境下替换为「写入 App 沙盒 Documents/导出/ + 系统分享面板」，
  *     序列化仍走 backup.exportText（JSON/CSV 与 Web 完全同格式）。
  *  ② 自动镜像：账目每次落库（Core.store.subscribe）后防抖 5s，把一份标准 JSON 备份
- *     （backup.exportJson 产物）写到 Documents/小账本-自动备份.json；退后台/关页尽力补写。
- *     Info.plist 开了 UIFileSharingEnabled，该文件在「文件」App 可见可取——App 打不开也能救数据。
+ *     （backup.exportJson 产物）写到应用私有目录 Library/NoCloud（小账本-自动备份.json）；
+ *     退后台/关页尽力补写。2.47.5（止损）：镜像不再写 Documents——此前 Info.plist 开着
+ *     UIFileSharingEnabled，全量账本可经「文件」App / iTunes 取走、绕过应用锁；现在文件共享
+ *     已关，镜像也改放不外露、不进 iCloud 备份的私有目录，只供 App 内还原用。
+ *     老版本留在 Documents 的镜像在启动时迁过来再删掉（migrateLegacyMirror），不丢数据。
  *  ③ 空库还原：冷启动若本机库 0 笔流水而镜像有账，询问是否一键还原；
  *     还原走 backup.import(text,{mode:'replace'})（自带 pre-import 快照 + 校验 + 回滚 + 照片回填）。
  *     用户拒绝后按镜像 exportedAt 记住，不再反复骚扰（localStorage xzb.native.v1，仅原生容器存在）。
  *  ④ 收缩保护：新镜像笔数少于上一份时（删除/清空），先把旧镜像轮转为
- *     Documents/小账本-自动备份-上一份.json，误清空后还有一次反悔机会。
+ *     小账本-自动备份-上一份.json（同目录），误清空后还有一次反悔机会。
  *  ⑤ 原生震动：WKWebView 没有 navigator.vibrate，网页震动/键盘手感在 iPhone 上全哑。
  *     原生环境下用 Capacitor Haptics 插件补一个 navigator.vibrate 垫片（按时长映射
  *     Taptic 力度），Web 侧 ui/haptics、keypad、toast 的既有调用一行不改即可真震；
@@ -29,6 +32,11 @@
 
   var MIRROR_FILE = '小账本-自动备份.json';
   var MIRROR_PREV = '小账本-自动备份-上一份.json';
+  /* 2.47.5：自动镜像放应用私有目录——不外露给「文件」App / iTunes，也不进 iCloud 备份。
+     （Capacitor Filesystem 的 LIBRARY_NO_CLOUD，iOS 映射到 Library/NoCloud。） */
+  var MIRROR_DIR = 'LIBRARY_NO_CLOUD';
+  /* 2.47.5 之前镜像所在的位置：启动时把老文件迁到 MIRROR_DIR 后删除。 */
+  var LEGACY_DIR = 'DOCUMENTS';
   var EXPORT_DIR = '导出';
   var PREF_KEY = 'xzb.native.v1';
   var DEBOUNCE_MS = 5000;
@@ -42,6 +50,9 @@
     lastExportAt: null,
     exports: 0,
     vibrateShim: false,
+    /* 2.47.5：Documents 里还有没收走的旧镜像（删除失败）。lastError 会被后续成功的
+       镜像写入清掉，所以单独立一个不会被覆盖的标记，供 status() 验收与下次启动重试。 */
+    legacyPending: false,
     lastError: null
   };
 
@@ -167,10 +178,10 @@
 
   function rotateMirror(fs) {
     /* copy 在目标已存在时会失败，先删旧「上一份」；删除失败（不存在）忽略 */
-    return Promise.resolve(fs.delete({ path: MIRROR_PREV, directory: 'DOCUMENTS' }))
+    return Promise.resolve(fs.delete({ path: MIRROR_PREV, directory: MIRROR_DIR }))
       .catch(function () { /* 不存在 */ })
       .then(function () {
-        return fs.copy({ from: MIRROR_FILE, to: MIRROR_PREV, directory: 'DOCUMENTS', toDirectory: 'DOCUMENTS' });
+        return fs.copy({ from: MIRROR_FILE, to: MIRROR_PREV, directory: MIRROR_DIR, toDirectory: MIRROR_DIR });
       })
       .catch(function (error) {
         state.lastError = '轮转旧镜像失败：' + String(error && error.message || error);
@@ -201,7 +212,7 @@
         return fs.writeFile({
           path: MIRROR_FILE,
           data: res.content,
-          directory: 'DOCUMENTS',
+          directory: MIRROR_DIR,
           encoding: 'utf8',
           recursive: true
         });
@@ -222,7 +233,7 @@
   function readMirror() {
     var fs = fsPlugin();
     if (!fs) { return Promise.resolve(null); }
-    return Promise.resolve(fs.readFile({ path: MIRROR_FILE, directory: 'DOCUMENTS', encoding: 'utf8' }))
+    return Promise.resolve(fs.readFile({ path: MIRROR_FILE, directory: MIRROR_DIR, encoding: 'utf8' }))
       .then(function (r) {
         var text = r && typeof r.data === 'string' ? r.data : '';
         var payload = JSON.parse(text);
@@ -235,6 +246,57 @@
         };
       })
       .catch(function () { return null; });
+  }
+
+  /* 2.47.5：老版本把镜像写在 Documents。文件共享已关，但那份全量账本 JSON 还躺在盘上，
+     启动时必须收走：新目录还没有镜像就把 Documents 那份原样搬过去；无论搬没搬，
+     Documents 里的旧镜像与旧「上一份」都删掉。任何一步失败只记状态、不阻断启动——
+     IndexedDB 才是主存储，镜像只是派生副本。返回是否真的搬过一份。 */
+  function migrateLegacyMirror() {
+    var fs = fsPlugin();
+    if (!fs) { return Promise.resolve(false); }
+    state.legacyPending = false;
+    /* 删除前先确认存在（主镜像刚读过，known=true；「上一份」多数设备压根没有，
+       删不存在的文件在真机上会 reject——那不算迁移失败，不该污染状态）。
+       真删失败必须留痕：旧文件继续躺在 Documents 里就是这次止损没到位，下次启动会重试。 */
+    function dropLegacy(path, known) {
+      var probe = known
+        ? Promise.resolve(true)
+        : Promise.resolve(fs.readFile({ path: path, directory: LEGACY_DIR, encoding: 'utf8' }))
+          .then(function () { return true; }, function () { return false; });
+      return probe.then(function (exists) {
+        if (!exists) { return; }
+        return Promise.resolve(fs.delete({ path: path, directory: LEGACY_DIR })).catch(function (error) {
+          state.legacyPending = true;
+          state.lastError = '迁移旧镜像失败：' + String(error && error.message || error);
+        });
+      });
+    }
+    return Promise.resolve(fs.readFile({ path: MIRROR_FILE, directory: LEGACY_DIR, encoding: 'utf8' }))
+      .then(function (r) {
+        var text = r && typeof r.data === 'string' ? r.data : '';
+        if (!text) { return false; }
+        return Promise.resolve(fs.readFile({ path: MIRROR_FILE, directory: MIRROR_DIR, encoding: 'utf8' }))
+          .then(function () { return false; }, function () {
+            return Promise.resolve(fs.writeFile({
+              path: MIRROR_FILE,
+              data: text,
+              directory: MIRROR_DIR,
+              encoding: 'utf8',
+              recursive: true
+            })).then(function () { return true; });
+          })
+          .then(function (moved) {
+            return dropLegacy(MIRROR_FILE, true)
+              .then(function () { return dropLegacy(MIRROR_PREV, false); })
+              .then(function () { return moved; });
+          });
+      }, function () { return false; })
+      .catch(function (error) {
+        state.legacyPending = true;
+        state.lastError = '迁移旧镜像失败：' + String(error && error.message || error);
+        return false;
+      });
   }
 
   /* ---------------- 空库还原 ---------------- */
@@ -442,7 +504,8 @@
       if (bootState && bootState.bootError) { return; }
       patchDownload();
       wireFlush();
-      readMirror().then(function (mirror) {
+      /* 2.47.5：先把老版本留在 Documents 的镜像收走，再读新位置的镜像 */
+      migrateLegacyMirror().then(function () { return readMirror(); }).then(function (mirror) {
         if (mirror) { state.lastMirrorCount = mirror.count; }
         var decision = decideRestore({
           liveTransactions: liveCount(),
@@ -473,6 +536,8 @@
       lastError: state.lastError,
       mirrorFile: MIRROR_FILE,
       mirrorPrevFile: MIRROR_PREV,
+      mirrorDir: MIRROR_DIR,
+      legacyMirrorPending: state.legacyPending === true,
       exportDir: EXPORT_DIR
     };
   }
@@ -487,12 +552,15 @@
     createMirrorScheduler: createMirrorScheduler,
     MIRROR_FILE: MIRROR_FILE,
     MIRROR_PREV: MIRROR_PREV,
+    MIRROR_DIR: MIRROR_DIR,
+    LEGACY_DIR: LEGACY_DIR,
     EXPORT_DIR: EXPORT_DIR,
     PREF_KEY: PREF_KEY,
     __test: {
       state: function () { return state; },
       writeMirror: writeMirror,
       readMirror: readMirror,
+      migrateLegacyMirror: migrateLegacyMirror,
       patchDownload: patchDownload,
       promptRestore: promptRestore,
       installVibrateShim: installVibrateShim

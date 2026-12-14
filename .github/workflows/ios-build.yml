@@ -93,15 +93,19 @@ jobs:
             console.log("splash installed:", names.join(", "));
           ' "$SPLASHSET"
 
-      - name: Info.plist (Documents visible in Files app, photo/camera usage strings)
+      - name: Info.plist (no file sharing, photo/camera usage strings)
         run: |
           PLIST="ios/App/App/Info.plist"
           add_or_set() {
             /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$PLIST" 2>/dev/null \
               || /usr/libexec/PlistBuddy -c "Set :$1 $3" "$PLIST"
           }
-          add_or_set UIFileSharingEnabled bool true
-          add_or_set LSSupportsOpeningDocumentsInPlace bool true
+          # 2.47.5（止损）：文件共享一律关闭。此前开着 UIFileSharingEnabled +
+          # LSSupportsOpeningDocumentsInPlace，沙盒 Documents 里的全量账本 JSON
+          # 可经「文件」App / iTunes 直接取走，绕过应用锁。自动镜像已改写应用私有
+          # 目录（见 native/bridge.js），导出仍走系统分享面板，不依赖文件共享。
+          add_or_set UIFileSharingEnabled bool false
+          add_or_set LSSupportsOpeningDocumentsInPlace bool false
           add_or_set ITSAppUsesNonExemptEncryption bool false
           add_or_set NSPhotoLibraryUsageDescription string "导入账单照片与备份文件时需要访问相册"
           add_or_set NSCameraUsageDescription string "拍摄票据照片时需要使用相机"

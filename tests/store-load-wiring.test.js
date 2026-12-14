@@ -80,7 +80,10 @@ const SCHEMA_VERSION = schema.createDb().schemaVersion;
 
 function clone(v) { return JSON.parse(JSON.stringify(v)); }
 
-function makeFakeIdb(seedStateRecord) {
+/* opts.failSnapshotPut：snapshots.put 同步抛 QuotaExceededError（模拟配额满/磁盘写不进去）——
+   2.47.5 用例 2.3 用它验证「迁移前保护快照写失败」必须被 load 带回 meta，而不是静默吞掉。 */
+function makeFakeIdb(seedStateRecord, opts) {
+  opts = opts || {};
   const data = { state: new Map(), snapshots: new Map(), photos: new Map() };
   const stats = { stateReads: 0, statePuts: 0, snapshotPuts: 0 };
   if (seedStateRecord !== undefined) { data.state.set('db', clone(seedStateRecord)); }
@@ -118,6 +121,11 @@ function makeFakeIdb(seedStateRecord) {
                   return makeReq(function () { return m.has(key) ? clone(m.get(key)) : undefined; });
                 },
                 put: function (rec) {
+                  if (n === 'snapshots' && opts.failSnapshotPut) {
+                    const err = new Error('QuotaExceededError（模拟）');
+                    err.name = 'QuotaExceededError';
+                    throw err;
+                  }
                   if (n === 'state') { stats.statePuts += 1; }
                   if (n === 'snapshots') { stats.snapshotPuts += 1; }
                   return makeReq(function () {
@@ -247,6 +255,31 @@ await test('2.2 升级幂等：同一 v2 库第二次 load 走 idb 分支，不�
   checkEq(out2.meta.source, 'idb', '第二次不再迁移');
   checkEq(fake.stats.snapshotPuts, 1, '快照不重复写');
   checkEq(fake.stats.statePuts, 1, 'state 不重复写');
+});
+
+await test('2.3 迁移前快照写失败：迁移照常完成，但 meta 必须带回失败标记与警告（2.47.5）', async function () {
+  const fake = makeFakeIdb(stateRecord(v2Db()), { failSnapshotPut: true });
+  reset(fake);
+  const out = await store.load();
+  checkEq(out.ok, true, '快照写失败不阻断迁移：' + JSON.stringify(out));
+  checkEq(out.meta.source, 'migrated', '仍走 migrated 分支');
+  checkEq(out.meta.preMigrateSnapshotFailed, true, '必须带回 preMigrateSnapshotFailed');
+  check(Array.isArray(out.meta.warnings) && out.meta.warnings.indexOf('迁移前快照失败，已跳过') >= 0,
+    'warnings 必须含迁移前快照失败：' + JSON.stringify(out.meta.warnings));
+  checkEq(fake.stats.snapshotPuts, 0, '快照确实没写成');
+  checkEq(fake.stats.statePuts, 1, '升级结果仍写回一次');
+  const written = fake.data.state.get('db').value;
+  checkEq(written.schemaVersion, SCHEMA_VERSION, '写回版本为当前');
+  check(schema.validateDb(out.data).ok, '升级后过整库校验');
+});
+
+await test('2.4 快照正常写成时不带失败标记（不误报）', async function () {
+  const fake = makeFakeIdb(stateRecord(v2Db()));
+  reset(fake);
+  const out = await store.load();
+  checkEq(out.ok, true, 'load ok');
+  checkEq(out.meta.preMigrateSnapshotFailed, undefined, '成功路径不得带失败标记');
+  checkEq(fake.stats.snapshotPuts, 1, '快照已写');
 });
 
 section('3 拒绝与损坏路径');

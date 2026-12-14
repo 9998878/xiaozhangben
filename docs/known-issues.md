@@ -19,18 +19,20 @@
 
 ## iOS 自签侧载边界（Capacitor 壳，有意为之，不是 bug）
 
-- **免费证书 7 天过期**：到期 App 打不开（「无法验证 App」），须 Sideloadly 同 Apple ID + 同 Bundle ID **覆盖续签**；**卸载 App 会清掉整个沙盒**（IndexedDB + Documents 镜像 + localStorage），覆盖安装保留数据。免费账号限制：每设备 3 个自签 App、每 7 天 10 个 App ID。
-- **镜像不是手机外备份**：`Documents/小账本-自动备份.json` 仍在手机沙盒里，卸载/丢手机/抹掉一起没；手机外副本（导出 JSON 到电脑/iCloud Drive、Gist 云备份）才是真备份。镜像有 5s 防抖，记完立刻强杀可能最后一笔没镜像（IndexedDB 已落库，重开自动补）。
+- **免费证书 7 天过期**：到期 App 打不开（「无法验证 App」），须 Sideloadly 同 Apple ID + 同 Bundle ID **覆盖续签**；**卸载 App 会清掉整个沙盒**（IndexedDB + 私有目录镜像 + localStorage），覆盖安装保留数据。免费账号限制：每设备 3 个自签 App、每 7 天 10 个 App ID。
+- **文件共享已关（2.47.5 止损）**：2.47.4 及以前 `ios-build.yml` 开着 `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`，全量账本 JSON 在 Documents 里，不解锁 App 也能被「文件」App / iTunes 取走。现在两项都置 `false`，自动镜像改放 `Library/NoCloud`（不外露、不进 iCloud 备份），启动时把老版本留在 Documents 的镜像搬过去并删除（`native/bridge.js` `migrateLegacyMirror`，删除失败会在 `status().legacyMirrorPending` 留标记、下次启动重试）。**代价**：App 打不开时不能再从「文件」App 里捞数据，必须靠手机外副本。已装的 App 要重新构建安装才生效。
+- **镜像不是手机外备份**：2.47.5 起自动镜像写应用私有目录 `Library/NoCloud/小账本-自动备份.json`（不再放 Documents、「文件」App 看不到），且仍在手机沙盒里——卸载/丢手机/抹掉一起没；手机外副本（导出 JSON 到电脑/iCloud Drive、Gist 云备份）才是真备份。镜像有 5s 防抖，记完立刻强杀可能最后一笔没镜像（IndexedDB 已落库，重开自动补）。
 - **照片降级**：照片总量触发导出守卫时镜像自动降级纯账目（不含照片）；全量照片靠手动「导出 JSON」手机外备份。
 - **CapacitorHttp**：原生 fetch 走原生层（绕 capacitor:// CORS），流式/abort 语义与浏览器 fetch 有差异；当前 AI/Gist 都是一次性 JSON 请求，不受影响。
 - **PWA 与 App 是两份独立数据**：迁移后互不同步；两边都开同一 Gist 云备份会触发覆盖保护暂停自动同步，需手动裁决。建议迁移后只用一边为主力。
 
-## 内置默认 AI 服务（2.41.0，有意为之，不是 bug）
+## 内置在线模型已下线（2.47.5 止损，原 2.41.0 的内置服务）
 
-- **密钥公开**：按所有者要求，千问 MaaS 端点 + `qwen4-max` + 密钥直接内置在公开仓库（`js/modules/core-assistant.js` `AI_DEFAULT_SERVICE`），任何打开页面的人都能在源码里看到并调用这把密钥，免费余量可能被陌生人刷掉。这是「手机零配置即用」的固有代价；介意者在「我的→助手→在线模型」换自己的密钥即可（自定义配置不会被播种覆盖）。
-- **默认开启 + 默认同意隐私告知**：首次运行由启动链 `seedDefaultAiService()` 调 `llm.seedDefaultService()` 播种，默认 `enabled:true` 且 `noticeAt>0`，等于替首次打开的人默认同意把当轮原话/账户名/分类名发给该服务。所有者明确选择此口径。2.41.1 起旧内置免费档（OVH 免密钥）随启动升级到新默认服务并保留开关/告知；自定义配置幂等不覆盖。
-- **余量受限**：该密钥当前仅 `qwen4-max` / `deepseek-v4.1-flash` 有免费余量，其余模型 403（额度用完/未开通）。两者默认会思考，故三条出站口均带 `enable_thinking:false`；端点不认时 400 剥字段重试。余量耗尽后在线请求归 `E_AS_NET_CONFIG`，小助手/解读回落本地。
-- **README 已同步（2.44.1）**：隐私段已改为「默认开启 + 首启视为同意 + 密钥公开 + 第三方端点 + 可关闭」的真实口径，不再声称默认关闭。**端点归属已核实（2.44.2 后）**：`maas.qianwenaiapi.com` CNAME 到阿里云北京 NLB（`nlb-*.cn-beijing.nlb.aliyuncsslb.com`），域名 NS 为 `alibabadns.com/.cn`，且千问 AI 平台官方文档（platform.qianwenai.com）以该域名为 OpenAI 兼容 base_url、沿用 `DASHSCOPE_API_KEY`——系阿里官方千问平台新域名，非可疑第三方中转。公开密钥被刷的余量风险仍在（有意取舍）。
+- **密钥必须由所有者在服务商后台吊销**：2.41.0 ~ 2.47.4 期间 `js/modules/core-assistant.js` 的 `AI_DEFAULT_SERVICE` 与 `index.html` 启动链内联播种都把同一把千问密钥写死在公开仓库，已进 git 历史（提交 `80ee9ca`、`07c07ba`）。2.47.5 已从**当前代码**移除，但**代码里删掉不等于作废**——历史提交里仍可读出明文。彻底关闭暴露面需要两步：① 千问平台停用/轮换该密钥（所有者操作，本仓库做不到）；② 必要时 `git filter-repo` 清洗历史（会重写全部提交哈希，需单独审批后执行）。
+- **老设备上的残留会自动清掉**：2.47.5 起启动链内联 `scrubLeakedAiKey()` 按「长度 116 + FNV-1a 两轮指纹」认出当初自动播种的那把密钥，清密钥、关联网、撤回隐私告知；用户自填的密钥（哪怕同端点）一律不动。指纹算不出密钥，误判代价仅是重贴一次。
+- **不再零配置即用**：2.47.5 后首次打开是纯本地模式，`xzb.ai.v1` 不再被自动写入。要联网须自填地址/模型/密钥，或点设置页「一键应用免费模型（免密钥）」（OVH 匿名档，每模型约 2 次/分钟）。这恢复了「本地优先、出站先过告知、默认关闭」铁律，2.41.0 ~ 2.47.4 的内置服务是它唯一一次显式例外，现已撤销。
+- **端点归属**：`maas.qianwenaiapi.com` 曾核实为阿里云北京 NLB + 阿里 DNS，千问平台官方文档以其为 OpenAI 兼容 base_url（非可疑第三方中转）。该结论保留备查——用户若自己填这个地址，属用户自定义配置，走正常告知门。
+- **思考型模型**：这类端点（qwen4-max / deepseek-v4.1-flash）默认会思考，故三条出站口一律带 `enable_thinking:false`，端点不认时 400 剥字段重试；口径不变，回归见 `tests/ai-key-scrub.test.js` 用例 2。
 
 ## 已修（2.38.1 批次）
 

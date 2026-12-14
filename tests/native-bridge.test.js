@@ -77,14 +77,42 @@ function makeNativeSandbox(opts) {
     write: [], del: [], copy: [], read: [], share: [], exportJson: [], exportText: [],
     import: [], subscribe: 0, reload: 0, originalDownload: 0,
   };
+  /* 2.47.5：假文件系统带状态——写入/复制落进 files，删除记进 removed（删过就不再
+     回落到 opts 里的初始文本），这样「先搬运再读回」「不覆盖已有镜像」才测得准。
+     读不到时按目录回落：DOCUMENTS → legacyText（老版本留下的），其余 → mirrorText。 */
+  const files = new Map();
+  const removed = new Set();
+  function keyOf(dir, path) { return String(dir || '') + '/' + String(path || ''); }
   const filesystem = {
-    writeFile: function (a) { calls.write.push(a); return Promise.resolve({ uri: 'file:///doc/' + a.path }); },
+    writeFile: function (a) {
+      calls.write.push(a);
+      files.set(keyOf(a.directory, a.path), a.data);
+      removed.delete(keyOf(a.directory, a.path));
+      return Promise.resolve({ uri: 'file:///doc/' + a.path });
+    },
     readFile: function (a) {
       calls.read.push(a);
-      return opts.mirrorText ? Promise.resolve({ data: opts.mirrorText }) : Promise.reject(new Error('not found'));
+      const key = keyOf(a.directory, a.path);
+      if (files.has(key)) { return Promise.resolve({ data: files.get(key) }); }
+      if (removed.has(key)) { return Promise.reject(new Error('not found')); }
+      const text = a && a.directory === 'DOCUMENTS' ? opts.legacyText : opts.mirrorText;
+      return text ? Promise.resolve({ data: text }) : Promise.reject(new Error('not found'));
     },
-    delete: function (a) { calls.del.push(a); return Promise.resolve(); },
-    copy: function (a) { calls.copy.push(a); return Promise.resolve(); },
+    delete: function (a) {
+      calls.del.push(a);
+      if (a && a.directory === 'DOCUMENTS' && opts.legacyDeleteReject) {
+        return Promise.reject(new Error('denied'));
+      }
+      const key = keyOf(a.directory, a.path);
+      files.delete(key);
+      removed.add(key);
+      return Promise.resolve();
+    },
+    copy: function (a) {
+      calls.copy.push(a);
+      files.set(keyOf(a.toDirectory || a.directory, a.to), files.get(keyOf(a.directory, a.from)));
+      return Promise.resolve();
+    },
   };
   const backup = {
     exportJson: function (o) {
@@ -138,7 +166,7 @@ function makeNativeSandbox(opts) {
     document: { addEventListener: function () {}, visibilityState: 'visible' },
     addEventListener: function () {},
   });
-  return { sandbox: sandbox, calls: calls, opts: opts, backup: backup };
+  return { sandbox: sandbox, calls: calls, opts: opts, backup: backup, files: files, removed: removed };
 }
 
 function mirrorPayload(count, exportedAt) {
@@ -242,13 +270,13 @@ async function main() {
   });
 
   section('用例 5：镜像写入（假 Filesystem / backup）');
-  await test('5.1 首启基线镜像落 Documents，标准 JSON 原样写入', async function () {
+  await test('5.1 首启基线镜像落应用私有目录，标准 JSON 原样写入', async function () {
     const h = makeNativeSandbox({ savedAt: 'T1', counts: 3 });
     await drain();
     checkEq(h.calls.write.length, 1, '基线恰一写');
     const w = h.calls.write[0];
     checkEq(w.path, '小账本-自动备份.json', '镜像文件名');
-    checkEq(w.directory, 'DOCUMENTS', 'Documents 目录');
+    checkEq(w.directory, 'LIBRARY_NO_CLOUD', '镜像目录：应用私有（不进 Documents）');
     checkEq(w.encoding, 'utf8', 'UTF-8');
     checkEq(w.data, '{"data":{"transactions":[]}}', 'exportJson 产物原样');
     checkEq(h.calls.subscribe, 1, '已订阅 store');
@@ -278,9 +306,12 @@ async function main() {
     await h.sandbox.XZB.NativeBridge.__test.writeMirror('auto');
     checkEq(h.calls.del.length, 1, '删旧「上一份」');
     checkEq(h.calls.del[0].path, '小账本-自动备份-上一份.json', '轮转目标名');
+    checkEq(h.calls.del[0].directory, 'LIBRARY_NO_CLOUD', '轮转删除也在私有目录');
     checkEq(h.calls.copy.length, 1, '复制旧镜像');
     checkEq(h.calls.copy[0].from, '小账本-自动备份.json', '轮转来源');
     checkEq(h.calls.copy[0].to, '小账本-自动备份-上一份.json', '轮转去向');
+    checkEq(h.calls.copy[0].directory, 'LIBRARY_NO_CLOUD', '轮转来源目录');
+    checkEq(h.calls.copy[0].toDirectory, 'LIBRARY_NO_CLOUD', '轮转去向目录');
   });
   await test('5.5 照片超守卫自动降级纯账目镜像', async function () {
     const h = makeNativeSandbox({
@@ -312,6 +343,7 @@ async function main() {
     checkEq(res.nativeSaved, true, '原生落盘标记');
     const w = h.calls.write[h.calls.write.length - 1];
     checkEq(w.path, '导出/b.json', '导出子目录');
+    checkEq(w.directory, 'DOCUMENTS', '导出仍落 Documents（用户主动导出，走分享面板）');
     checkEq(h.calls.share.length, 1, '分享面板');
     checkEq(h.calls.share[0].url, 'file:///doc/导出/b.json', '分享文件 URI');
     checkEq(h.calls.originalDownload, 0, '不再走 Blob 下载');
@@ -341,6 +373,9 @@ async function main() {
   await test('7.1 readMirror 解析笔数与导出时间', async function () {
     const h = makeNativeSandbox({ mirrorText: mirrorPayload(2, '2026-11-27T10:00:00.000Z') });
     await drain();
+    /* 假文件系统现在带状态：启动时的基线镜像已经把这份内容覆盖掉了，
+       这里把要解析的镜像重新放进私有目录再读，测的仍是 readMirror 本身。 */
+    h.files.set('LIBRARY_NO_CLOUD/小账本-自动备份.json', mirrorPayload(2, '2026-11-27T10:00:00.000Z'));
     const m = await h.sandbox.XZB.NativeBridge.__test.readMirror();
     checkEq(m.count, 2, '笔数');
     checkEq(m.exportedAt, '2026-11-27T10:00:00.000Z', '时间');
@@ -371,8 +406,92 @@ async function main() {
   await test('7.5 镜像文件不存在 → readMirror 返回 null', async function () {
     const h = makeNativeSandbox({});
     await drain();
+    /* 基线镜像已落进假文件系统；删掉它（并标记为已删，免得回落到初始文本）再读 */
+    h.files.delete('LIBRARY_NO_CLOUD/小账本-自动备份.json');
+    h.removed.add('LIBRARY_NO_CLOUD/小账本-自动备份.json');
     const m = await h.sandbox.XZB.NativeBridge.__test.readMirror();
     checkEq(m, null, '容错');
+  });
+
+  section('用例 8：老版本留在 Documents 的镜像必须收走（2.47.5 止损）');
+
+  /* 只看「搬运」这一类写入：基线镜像（exportJson 产物）每次启动都会另写一次 */
+  function movedWrites(calls, legacy) {
+    return calls.write.filter(function (w) {
+      return w.path === '小账本-自动备份.json' && w.directory === 'LIBRARY_NO_CLOUD' && w.data === legacy;
+    });
+  }
+  function legacyDeletes(calls) {
+    return calls.del.filter(function (d) { return d.directory === 'DOCUMENTS'; })
+      .map(function (d) { return d.path; }).sort();
+  }
+
+  await test('8.1 新目录无镜像：Documents 那份原样搬到私有目录，Documents 两份都删', async function () {
+    const legacy = mirrorPayload(4, '2026-12-01T08:00:00.000Z');
+    const h = makeNativeSandbox({ legacyText: legacy, liveDb: { transactions: [{ id: 'tx_live' }] } });
+    await drain();
+    checkEq(movedWrites(h.calls, legacy).length, 1, '恰一次搬运写入，内容原样');
+    checkEq(legacyDeletes(h.calls).join('|'), '小账本-自动备份-上一份.json|小账本-自动备份.json',
+      'Documents 里的旧镜像与旧「上一份」都删掉');
+    /* 搬完读得到（此时还没有基线镜像覆盖它）——本机有账不触发还原，随后基线镜像
+       落盘时笔数变少（4 → 0），收缩保护把搬来的那份轮转成「上一份」 */
+    const copies = h.calls.copy.filter(function (c) {
+      return c.directory === 'LIBRARY_NO_CLOUD' && c.toDirectory === 'LIBRARY_NO_CLOUD';
+    });
+    checkEq(copies.length, 1, '收缩保护轮转一次');
+    checkEq(copies[0].to, '小账本-自动备份-上一份.json', '搬来的那份留作「上一份」');
+    checkEq(h.calls.import.length, 0, '本机有账，不触发还原');
+  });
+
+  await test('8.2 私有目录已有镜像：不覆盖，Documents 里的旧文件照样删', async function () {
+    const legacy = mirrorPayload(9, '2026-12-01T08:00:00.000Z');
+    const current = mirrorPayload(2, '2026-12-10T08:00:00.000Z');
+    const h = makeNativeSandbox({ legacyText: legacy, mirrorText: current, liveDb: { transactions: [{ id: 'tx_live' }] } });
+    await drain();
+    checkEq(movedWrites(h.calls, legacy).length, 0, '不得覆盖已有镜像');
+    checkEq(legacyDeletes(h.calls).join('|'), '小账本-自动备份-上一份.json|小账本-自动备份.json',
+      'Documents 两份都删');
+  });
+
+  await test('8.3 没有旧镜像：零删除，不影响既有流程', async function () {
+    const h = makeNativeSandbox({ liveDb: { transactions: [{ id: 'tx_live' }] } });
+    await drain();
+    checkEq(h.calls.del.length, 0, '不删任何文件');
+    const baseline = h.calls.write.filter(function (w) { return w.path === '小账本-自动备份.json'; });
+    checkEq(baseline.length, 1, '只有基线镜像一次写');
+    checkEq(baseline[0].directory, 'LIBRARY_NO_CLOUD', '基线镜像落私有目录');
+  });
+
+  await test('8.4 旧镜像可救回空库：Documents 有账、本机 0 笔 → 搬运后仍会提示还原', async function () {
+    const legacy = mirrorPayload(3, '2026-12-01T08:00:00.000Z');
+    const h = makeNativeSandbox({ legacyText: legacy, confirm: true });
+    await drain();
+    checkEq(h.calls.import.length, 1, '空库 + 旧镜像有账 → 走还原');
+    checkEq(h.calls.import[0].text, legacy, '还原用的是搬过来的那份');
+  });
+
+  await test('8.5 Documents 删除失败：只记状态、不抛错，搬运照常完成', async function () {
+    const legacy = mirrorPayload(1, '2026-12-01T08:00:00.000Z');
+    const h = makeNativeSandbox({
+      legacyText: legacy, legacyDeleteReject: true, liveDb: { transactions: [{ id: 'tx_live' }] }
+    });
+    await drain();
+    const st = h.sandbox.XZB.NativeBridge.status();
+    /* lastError 会被随后成功的基线镜像写入清掉，所以验收看独立的 legacyMirrorPending */
+    checkEq(st.legacyMirrorPending, true, 'Documents 里还有没收走的旧镜像');
+    checkEq(movedWrites(h.calls, legacy).length, 1, '搬运已完成');
+    /* 再跑一次迁移：旧文件还在，删除仍失败 → 这次能直接看到 lastError */
+    await h.sandbox.XZB.NativeBridge.__test.migrateLegacyMirror();
+    const st2 = h.sandbox.XZB.NativeBridge.status();
+    check(st2.lastError && st2.lastError.indexOf('迁移旧镜像失败') >= 0, 'lastError 记录迁移失败');
+    checkEq(st2.legacyMirrorPending, true, '仍标记为待清理');
+  });
+
+  await test('8.6 迁移干净完成后不标记待清理', async function () {
+    const legacy = mirrorPayload(1, '2026-12-01T08:00:00.000Z');
+    const h = makeNativeSandbox({ legacyText: legacy, liveDb: { transactions: [{ id: 'tx_live' }] } });
+    await drain();
+    checkEq(h.sandbox.XZB.NativeBridge.status().legacyMirrorPending, false, '无遗留');
   });
 
   /* ============================== 汇总 ============================== */
