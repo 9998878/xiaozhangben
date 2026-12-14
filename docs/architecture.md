@@ -18,6 +18,7 @@
 
 - IndexedDB 库名 `xzb2`（`index.html` 搜 `DB_NAME`），三个 store：`STORE_STATE`（键值状态：账目、账户、分类、预算等）、`STORE_SNAPSHOTS`（自动快照）、`STORE_PHOTOS`（票据照片）。
 - schema 校验 `validateDb`、分类目录补齐 `mergeSeedCategories` 都在 `index.html`；改 schema 时两处一起看。
+- 分类顺序单一事实源（2.47.4）：`SEED_EXPENSE_ORDER`（`index.html`）是 46 个系统支出分类的唯一顺序表，按 2025-11 ~ 2026-12 账本的消费笔数排定。数组顺序决定记账页宫格与「全部」面板的显示（`add.js` 的 `categoriesFor` 按库内顺序铺开，不看 sort），`sort = 名次 × 10` 同时是「一句话记账」等长别名平手时的决胜条件（`nl.categoryCompare` / `assistant.resolveCategory`）。改顺序只改这一张表：新库由 `seedData` 末尾生成，老库走 `catalogNeedsSync → syncCategoryCatalog` 与 `ensureShape` 两条链补齐，只动 system 支出分类。取舍：显示顺序与决胜条件共用 sort、不拆两个字段，代价是重排会让个别歧义词归属跟着变（健身→运动、日用品/超市→日用、买烟/买酒→烟酒、水果→水果）。回归 `tests/category-expansion.test.js` 用例 19。
 - localStorage：`xzb.ui.v2` 存 UI 状态；`xzb.ai.v1` 存 AI 配置（地址、模型、密钥、隐私告知状态）；`xzb.cloud.v1` 存云备份配置（GitHub 密钥、gistId、同步基准）。清空本机数据必须三者都清。
 
 ## AI 链路

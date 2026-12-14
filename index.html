@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.47.3';
+  XZB.version = '2.47.4';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -16771,6 +16771,84 @@ textarea::selection {
     return result(errors);
   }
 
+  /* 2.47.4 支出分类顺序按实际消费频次重排（依据：2025-11-04 ~ 2026-12-14 账本导出，
+   * 1091 笔支出）。口径：笔数降序，笔数相同按金额降序；完全没有消费记录的分类排在
+   * 后面，按「居家 → 维修 → 电器 → 人情 → 亲友 → 长辈 → 孩子 → 汽车 → 宠物 → 游戏
+   * → 彩票 → 设置 → 其他」的顺手顺序收尾。
+   * 只动 system 支出分类的 sort 与数组顺序：用户自建分类、收入分类、hidden 一律不碰。
+   * 数组顺序就是记账页宫格与「全部」面板的显示顺序（add.js 的 categoriesFor 按库内
+   * 顺序铺开，不看 sort）；sort 同时是「一句话记账」等长别名平手时的决胜条件
+   * （nl.categoryCompare / assistant.resolveCategory：最长命中优先，平手取 sort 小者），
+   * 两者必须同源，所以排序表只留这一份。
+   * 新库由 seedData 末尾调用本函数生成；老库走启动期目录同步链
+   * （catalogNeedsSync → syncCategoryCatalog）与导入链（ensureShape）补齐。 */
+  var SEED_EXPENSE_ORDER = [
+    'ca_food', 'ca_smoke', 'ca_transport', 'ca_laundry', 'ca_home', 'ca_sports',
+    'ca_study', 'ca_daily', 'ca_fruit', 'ca_topup', 'ca_shopping', 'ca_fun',
+    'ca_snack', 'ca_digital', 'ca_aifee', 'ca_documents', 'ca_gift', 'ca_books',
+    'ca_electricity', 'ca_clothes', 'ca_health', 'ca_bathing', 'ca_haircut',
+    'ca_donate', 'ca_gift_money', 'ca_tools', 'ca_comm', 'ca_beauty', 'ca_travel',
+    'ca_express', 'ca_socialize', 'ca_veggie', 'ca_office',
+    'ca_household', 'ca_repair', 'ca_appliance', 'ca_social', 'ca_family',
+    'ca_elder', 'ca_kids', 'ca_auto', 'ca_pet', 'ca_game', 'ca_lottery',
+    'ca_settings', 'ca_other_expense'
+  ];
+
+  function seedExpenseRank() {
+    var rank = Object.create(null);
+    for (var i = 0; i < SEED_EXPENSE_ORDER.length; i++) { rank[SEED_EXPENSE_ORDER[i]] = i; }
+    return rank;
+  }
+
+  function seedExpenseRankOf(category, rank) {
+    if (!isObj(category) || category.system !== true || category.kind !== 'expense') { return -1; }
+    var r = rank[category.id];
+    return typeof r === 'number' ? r : -1;
+  }
+
+  /* 把系统支出分类的 sort 改写成新顺序（名次 × 10），并把它们按新顺序排到数组前部；
+   * 其余分类（收入、用户自建）保持原有相对顺序跟在后面。数组已是新顺序时零改动。 */
+  function upgradeSeedCategoryOrder(list) {
+    if (!Array.isArray(list)) { return list; }
+    var rank = seedExpenseRank();
+    var ordered = [];
+    var rest = [];
+    for (var i = 0; i < list.length; i++) {
+      var category = list[i];
+      var r = seedExpenseRankOf(category, rank);
+      if (r < 0) { rest.push(category); continue; }
+      category.sort = (r + 1) * 10;
+      ordered.push(category);
+    }
+    ordered.sort(function (a, b) { return rank[a.id] - rank[b.id]; });
+    var changed = false;
+    for (var k = 0; k < list.length; k++) {
+      if (list[k] !== (k < ordered.length ? ordered[k] : rest[k - ordered.length])) { changed = true; break; }
+    }
+    if (!changed) { return list; }
+    list.length = 0;
+    for (var m = 0; m < ordered.length; m++) { list.push(ordered[m]); }
+    for (var n = 0; n < rest.length; n++) { list.push(rest[n]); }
+    return list;
+  }
+
+  /* 判定：库里的系统支出分类是否还没排成新顺序（sort 或数组顺序任一不一致）。
+   * 供 store 的 catalogNeedsSync 用；已规范时恒 false，不会在每次启动空转同步。 */
+  function categoryOrderNeedsSync(list) {
+    if (!Array.isArray(list)) { return false; }
+    var rank = seedExpenseRank();
+    var lastRank = -1;
+    var seenRest = false;
+    for (var i = 0; i < list.length; i++) {
+      var category = list[i];
+      var r = seedExpenseRankOf(category, rank);
+      if (r < 0) { seenRest = true; continue; }
+      if (seenRest || r <= lastRank || category.sort !== (r + 1) * 10) { return true; }
+      lastRank = r;
+    }
+    return false;
+  }
+
   function seedData(at) {
     at = at || dates.nowIso();
     var books = [
@@ -16795,6 +16873,9 @@ textarea::selection {
       createAccount({ id: 'ac_savings', name: '储蓄', type: 'savings', icon: 'piggy', color: '#FF9500', openingBalanceCents: 0, limitCents: 0, billDay: null, dueDay: null, archived: false, sort: 60, note: '' }, at)
     ];
 
+    /* 下面每行的 sort 是历史遗留字面量（2.26.9 起按扩充分批续排），最终值一律由
+     * 末尾的 upgradeSeedCategoryOrder 按 SEED_EXPENSE_ORDER 覆盖，数组顺序同理。
+     * 改分类顺序请改 SEED_EXPENSE_ORDER，不要改这里的 sort。 */
     var categories = [
       createCategory({ id: 'ca_food', kind: 'expense', name: '餐饮', icon: 'food', color: '#FF9500', sort: 10, hidden: false, system: true, aliases: ['吃饭', '午饭', '晚饭', '早饭', '外卖', '咖啡', '零食'] }, at),
       createCategory({ id: 'ca_transport', kind: 'expense', name: '交通', icon: 'bus', color: '#007AFF', sort: 20, hidden: false, system: true, aliases: ['打车', '地铁', '公交', '加油', '停车', '高铁'] }, at),
@@ -16854,6 +16935,8 @@ textarea::selection {
       createCategory({ id: 'ca_other_income', kind: 'income', name: '其他', icon: 'coins', color: '#8E8E93', sort: 60, hidden: false, system: true, aliases: ['其他', '退款', '报销'] }, at)
     ];
 
+    /* 2.47.4：数组顺序与 sort 统一由 SEED_EXPENSE_ORDER 生成（新装机生来就是新顺序） */
+    upgradeSeedCategoryOrder(categories);
     return { books: books, accounts: accounts, categories: categories };
   }
 
@@ -16989,17 +17072,21 @@ textarea::selection {
     mergeSeedCategories(db.categories, seeds.categories);
     upgradeSeedCategoryAliases(db.categories);
     upgradeSeedCategoryIcons(db.categories);
+    /* 2.47.4：导入/回灌的老库同样按新顺序落位 */
+    upgradeSeedCategoryOrder(db.categories);
     return db;
   }
 
   /* 2.26.9 同 Schema 分类目录同步（窄合并）：只补缺失的系统分类种子、清理旧默认
-   * 别名，不重建其他表、不归一化既有实体、不迁移流水——供 store.load 在
-   * schemaVersion 不变的库上补目录用（ensureShape 的全量 normalize 会连流水
-   * 字段一起重建，超出「只动分类元数据」的承诺，这里刻意不用它）。 */
+   * 别名、按 SEED_EXPENSE_ORDER 重排系统支出分类（2.47.4），不重建其他表、不归一化
+   * 既有实体、不迁移流水——供 store.load 在 schemaVersion 不变的库上补目录用
+   * （ensureShape 的全量 normalize 会连流水字段一起重建，超出「只动分类元数据」的
+   * 承诺，这里刻意不用它）。 */
   function syncCategoryCatalog(db) {
     if (!isObj(db) || !Array.isArray(db.categories)) { return db; }
     mergeSeedCategories(db.categories, seedData().categories);
     upgradeSeedCategoryAliases(db.categories);
+    upgradeSeedCategoryOrder(db.categories);
     return db;
   }
 
@@ -17375,6 +17462,8 @@ textarea::selection {
 
     ensureShape: ensureShape,
     syncCategoryCatalog: syncCategoryCatalog,
+    categoryOrderNeedsSync: categoryOrderNeedsSync,
+    seedExpenseOrder: SEED_EXPENSE_ORDER,
     applyCategoryDelete: applyCategoryDelete,
     isRemovedSeedAlias: isRemovedSeedAlias,
     aliasesLimit: LIMITS.aliases,
@@ -18021,9 +18110,12 @@ textarea::selection {
    * 2.28.1 追加：系统分类缺种子别名也算需要同步——否则种子加词后老库 id 齐全、
    * 本判定恒 false，mergeSeedCategories 的别名回填（schema 块）永远没有执行机会。
    * 只对 system 分类生效；已摘除的旧默认别名不算缺失；别名已满（=上限）不再触发，
-   * 避免「想补但补不进」的库每次启动都空转同步。 */
+   * 避免「想补但补不进」的库每次启动都空转同步。
+   * 2.47.4 追加：系统支出分类的 sort / 数组顺序还没排成新顺序（SEED_EXPENSE_ORDER）
+   * 也算需要同步——老库 id 齐全、别名齐全，但顺序还是旧的。 */
   function catalogNeedsSync(db) {
     if (!isObject(db) || !Array.isArray(db.categories)) { return false; }
+    if (schema.categoryOrderNeedsSync(db.categories)) { return true; }
     var seeds = schema.seedData().categories;
     for (var i = 0; i < seeds.length; i++) {
       var seed = seeds[i];

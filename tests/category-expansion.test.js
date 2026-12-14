@@ -185,11 +185,11 @@ const catalogNeedsSync = sandbox.__catalogNeedsSync;
 
 /* ============================== 固定数据 ============================== */
 
-/* 12 个新分类：id -> 期望 sort（350..460） */
+/* 12 个新分类：id -> 期望 sort（2.47.4 起等于 SEED_EXPENSE_ORDER 名次 × 10） */
 const NEW_CATS = {
-  ca_books: 350, ca_gift_money: 360, ca_gift: 370, ca_express: 380,
-  ca_topup: 390, ca_laundry: 400, ca_bathing: 410, ca_haircut: 420,
-  ca_electricity: 430, ca_aifee: 440, ca_documents: 450, ca_settings: 460
+  ca_books: 180, ca_gift_money: 250, ca_gift: 170, ca_express: 300,
+  ca_topup: 100, ca_laundry: 40, ca_bathing: 220, ca_haircut: 230,
+  ca_electricity: 190, ca_aifee: 150, ca_documents: 160, ca_settings: 450
 };
 const NEW_IDS = Object.keys(NEW_CATS);
 
@@ -215,14 +215,32 @@ function byId(list, id) {
   return null;
 }
 
-/* v4 老库模拟：40 个旧分类（34 支出 sort<=340 + 6 收入），旧别名是上一发布版
+/* 2.26.9 之前的 34 个支出分类：[id, 旧 sort]，数组顺序即此表顺序。
+   2.47.4 起种子已是新顺序，不能再靠「sort <= 340」筛老库，必须显式列旧态。 */
+const LEGACY_EXPENSE = [
+  ['ca_food', 10], ['ca_transport', 20], ['ca_shopping', 30], ['ca_home', 40],
+  ['ca_fun', 50], ['ca_health', 60], ['ca_study', 70], ['ca_comm', 80],
+  ['ca_social', 90], ['ca_other_expense', 100], ['ca_daily', 110], ['ca_veggie', 120],
+  ['ca_fruit', 130], ['ca_snack', 140], ['ca_sports', 150], ['ca_clothes', 160],
+  ['ca_beauty', 170], ['ca_household', 180], ['ca_kids', 190], ['ca_elder', 200],
+  ['ca_socialize', 210], ['ca_travel', 220], ['ca_smoke', 230], ['ca_digital', 240],
+  ['ca_auto', 250], ['ca_pet', 260], ['ca_office', 270], ['ca_repair', 280],
+  ['ca_donate', 290], ['ca_lottery', 300], ['ca_game', 310], ['ca_tools', 320],
+  ['ca_appliance', 330], ['ca_family', 340]
+];
+
+/* v4 老库模拟：40 个旧分类（34 支出旧 sort/旧顺序 + 6 收入），旧别名是上一发布版
  * 种子落库后的存量状态（书/理发/礼物/随礼 挂在旧分类上），外加 1 条历史流水。 */
 function buildLegacyDb() {
   const fresh = schema.createDb(FIXED_AT);
   const legacyCats = [];
+  for (const pair of LEGACY_EXPENSE) {
+    const cat = cloneJson(byId(fresh.categories, pair[0]));
+    cat.sort = pair[1];
+    legacyCats.push(cat);
+  }
   for (const cat of fresh.categories) {
-    if (cat.kind === 'income') { legacyCats.push(cloneJson(cat)); continue; }
-    if (cat.kind === 'expense' && cat.sort <= 340) { legacyCats.push(cloneJson(cat)); continue; }
+    if (cat.kind === 'income') { legacyCats.push(cloneJson(cat)); }
   }
   /* 旧库存量别名（逐字取自上一发布版种子的存量状态） */
   byId(legacyCats, 'ca_study').aliases = ['书', '课程', '培训', '学费'];
@@ -296,15 +314,17 @@ test('1.1 seedData() 共 52 个分类：46 支出 + 6 收入', function () {
   checkEq(income, 6, '收入分类数');
 });
 
-test('1.2 12 个新 id 全部存在，且 kind=expense、system=true、sort 恰为 350..460', function () {
+test('1.2 12 个新 id 全部存在，且 kind=expense、system=true、sort = SEED_EXPENSE_ORDER 名次×10', function () {
   const cats = schema.seedData().categories;
+  const order = schema.seedExpenseOrder;
+  check(Array.isArray(order) && order.length === 46, 'seedExpenseOrder 应为 46 个 id 的数组');
   for (const id of NEW_IDS) {
     const cat = byId(cats, id);
     check(cat, '缺少新分类 ' + id);
     checkEq(cat.kind, 'expense', id + '.kind');
     checkEq(cat.system, true, id + '.system');
     checkEq(cat.sort, NEW_CATS[id], id + '.sort');
-    check(cat.sort >= 350 && cat.sort <= 460, id + '.sort 不在 350..460');
+    checkEq(cat.sort, (order.indexOf(id) + 1) * 10, id + '.sort 应等于名次×10');
   }
 });
 
@@ -625,21 +645,21 @@ test('6.5 index.html SYSTEM_CATEGORY_KEYS 字面量含 9 个新增 icon key', fu
 
 /* ============================== 用例 7：版本一致性 ============================== */
 
-section('用例 7：版本号 2.47.3 三处一致，无旧版本残留');
+section('用例 7：版本号 2.47.4 三处一致，无旧版本残留');
 
-test('7.1 index.html 含 XZB.version = \'2.47.3\'', function () {
-  check(/XZB\.version\s*=\s*'2\.47\.3'/.test(INDEX_HTML), 'index.html 未找到 XZB.version = \'2.47.3\'');
+test('7.1 index.html 含 XZB.version = \'2.47.4\'', function () {
+  check(/XZB\.version\s*=\s*'2\.47\.4'/.test(INDEX_HTML), 'index.html 未找到 XZB.version = \'2.47.4\'');
 });
 
-test('7.2 sw.js CACHE_NAME=\'xzb2-v2.47.3\' 且 CACHE_LABEL 含 2.47.3', function () {
-  check(/CACHE_NAME\s*=\s*'xzb2-v2\.47\.3'/.test(SW_JS), 'sw.js CACHE_NAME 不是 xzb2-v2.47.3');
+test('7.2 sw.js CACHE_NAME=\'xzb2-v2.47.4\' 且 CACHE_LABEL 含 2.47.4', function () {
+  check(/CACHE_NAME\s*=\s*'xzb2-v2\.47\.4'/.test(SW_JS), 'sw.js CACHE_NAME 不是 xzb2-v2.47.4');
   const m = /CACHE_LABEL\s*=\s*'([^']*)'/.exec(SW_JS);
   check(m, 'sw.js 找不到 CACHE_LABEL');
-  check(m[1].indexOf('2.47.3') >= 0, 'CACHE_LABEL 不含 2.47.3：' + m[1]);
+  check(m[1].indexOf('2.47.4') >= 0, 'CACHE_LABEL 不含 2.47.4：' + m[1]);
 });
 
-test('7.3 版本载体里无上一版 2.47.2 残留', function () {
-  const old = '2.47.2'; // 上一发布版（字面量）
+test('7.3 版本载体里无上一版 2.47.3 残留', function () {
+  const old = '2.47.3'; // 上一发布版（字面量）
   check(INDEX_HTML.indexOf("XZB.version = '" + old + "'") < 0, 'index.html 仍有旧 XZB.version');
   check(SW_JS.indexOf('xzb2-v' + old) < 0, 'sw.js CACHE_NAME 仍含旧版本');
   check(SW_JS.indexOf('小账本2-v' + old) < 0, 'sw.js CACHE_LABEL 仍含旧版本');
@@ -1018,6 +1038,110 @@ test('18.4 5 秒删除撤销（内存栈）保留不受影响', function () {
   check(indexHtml18.indexOf('UNDO_LIMIT = 30') !== -1, 'A 机制 undoStack 限长应保留');
   check(ledgerSrc18.indexOf("label: '撤销'") !== -1, '流水页删除后的 5 秒撤销 toast 应保留');
   check(ledgerSrc18.indexOf('app.undo()') !== -1, '流水页撤销应走内存快照栈 app.undo()');
+});
+
+/* ============================== 用例 19（2.47.4）：支出分类按消费频次重排 ============================== */
+
+section('用例 19（2.47.4）：支出分类顺序重排——种子 / 老库迁移 / 解析决胜');
+
+test('19.1 种子：46 个支出分类的数组顺序与 sort 都等于 SEED_EXPENSE_ORDER（名次×10）', function () {
+  const cats = schema.seedData().categories;
+  const order = schema.seedExpenseOrder;
+  const expense = cats.filter(function (c) { return c.kind === 'expense'; });
+  checkEq(expense.length, 46, '支出分类数');
+  check(deepEq(expense.map(function (c) { return c.id; }), order),
+    '数组顺序应与 SEED_EXPENSE_ORDER 逐项一致');
+  for (let i = 0; i < expense.length; i += 1) {
+    checkEq(expense[i].sort, (i + 1) * 10, expense[i].id + '.sort');
+  }
+  /* add.js 的 categoriesFor 按库内顺序铺开：系统支出分类必须整体排在收入之前 */
+  const kinds = cats.map(function (c) { return c.kind; });
+  check(kinds.lastIndexOf('expense') < kinds.indexOf('income'), '系统支出分类应全部排在收入分类之前');
+  checkEq(schema.categoryOrderNeedsSync(cats), false, '新库不应判定需要重排');
+});
+
+test('19.2 消费频次口径固化：前 12 名与账本统计一致，「其他」收尾', function () {
+  const expected = ['ca_food', 'ca_smoke', 'ca_transport', 'ca_laundry', 'ca_home', 'ca_sports',
+    'ca_study', 'ca_daily', 'ca_fruit', 'ca_topup', 'ca_shopping', 'ca_fun'];
+  check(deepEq(schema.seedExpenseOrder.slice(0, 12), expected),
+    '前 12 名应按笔数降序（并列按金额）：' + schema.seedExpenseOrder.slice(0, 12).join(','));
+  checkEq(schema.seedExpenseOrder[schema.seedExpenseOrder.length - 1], 'ca_other_expense', '「其他」收尾');
+});
+
+test('19.3 老库（34 旧支出 + 旧 sort + 旧数组顺序）：判定需同步，同步后顺序与 sort 全部对齐', function () {
+  const db = buildLegacyDb();
+  checkEq(schema.categoryOrderNeedsSync(db.categories), true, '老库应判定需要重排');
+  checkEq(catalogNeedsSync(db), true, 'catalogNeedsSync 应为 true');
+  schema.syncCategoryCatalog(db);
+  const expense = db.categories.filter(function (c) { return c.kind === 'expense' && c.system === true; });
+  checkEq(expense.length, 46, '同步后系统支出分类数');
+  check(deepEq(expense.map(function (c) { return c.id; }), schema.seedExpenseOrder), '同步后数组顺序');
+  for (let i = 0; i < expense.length; i += 1) {
+    checkEq(expense[i].sort, (i + 1) * 10, expense[i].id + '.sort');
+  }
+  checkEq(schema.categoryOrderNeedsSync(db.categories), false, '同步后不再判定需要重排');
+  checkEq(catalogNeedsSync(db), false, '同步后 catalogNeedsSync 应为 false');
+  checkEq(schema.validateDb(db).ok, true, '同步后整库校验通过');
+});
+
+test('19.4 幂等：二次同步零变化', function () {
+  const db = buildLegacyDb();
+  schema.syncCategoryCatalog(db);
+  const snap = JSON.stringify(db);
+  schema.syncCategoryCatalog(db);
+  checkEq(JSON.stringify(db), snap, '二次同步不得有任何变化');
+});
+
+test('19.5 迁移不碰收入分类与用户自建分类（字段与相对顺序）', function () {
+  const fx = buildLegacyDbWithUserCats();
+  const incomeBefore = fx.db.categories.filter(function (c) { return c.kind === 'income'; })
+    .map(function (c) { return c.id + '|' + c.sort; });
+  schema.syncCategoryCatalog(fx.db);
+  const incomeAfter = fx.db.categories.filter(function (c) { return c.kind === 'income'; })
+    .map(function (c) { return c.id + '|' + c.sort; });
+  check(deepEq(incomeAfter, incomeBefore), '收入分类的顺序与 sort 不应变动');
+  fx.userCats.forEach(function (cat) {
+    const after = byId(fx.db.categories, cat.id);
+    checkEq(JSON.stringify(after), JSON.stringify(cat), '用户自建分类「' + cat.name + '」应逐字段原样');
+  });
+  checkEq(fx.db.categories[fx.db.categories.length - 1].id, 'ca_user_side', '用户自建分类仍排在最后');
+});
+
+test('19.6 ensureShape（导入/回灌链）同样重排', function () {
+  const db = schema.ensureShape(buildLegacyDb());
+  const expense = db.categories.filter(function (c) { return c.kind === 'expense' && c.system === true; });
+  check(deepEq(expense.map(function (c) { return c.id; }), schema.seedExpenseOrder), '导入后数组顺序');
+  checkEq(schema.categoryOrderNeedsSync(db.categories), false, '导入后不再判定需要重排');
+  checkEq(schema.validateDb(db).ok, true, '导入后整库校验通过');
+});
+
+test('19.7 解析决胜随新顺序变化：健身→运动、日用品/超市→日用、买烟/买酒→烟酒（助手）、水果→水果（助手）', function () {
+  checkEq(parseCategory('健身 30').categoryId, 'ca_sports', 'nl 健身');
+  checkEq(parseCategory('日用品 20').categoryId, 'ca_daily', 'nl 日用品');
+  checkEq(parseCategory('超市 50').categoryId, 'ca_daily', 'nl 超市');
+  const cx = buildAssistantCx();
+  const resolve = sandbox.XZB.Core.assistant.resolveCategory;
+  checkEq(resolve('健身', 'expense', cx).id, 'ca_sports', '助手 健身');
+  checkEq(resolve('日用品', 'expense', cx).id, 'ca_daily', '助手 日用品');
+  checkEq(resolve('超市', 'expense', cx).id, 'ca_daily', '助手 超市');
+  checkEq(resolve('买烟 20', 'expense', cx).id, 'ca_smoke', '助手 买烟');
+  checkEq(resolve('买酒 30', 'expense', cx).id, 'ca_smoke', '助手 买酒');
+  checkEq(resolve('水果 15', 'expense', cx).id, 'ca_fruit', '助手 水果');
+});
+
+test('19.8 常见歧义词归属不变：奶茶/零食/聚餐→餐饮、衣服/买鞋→购物、游戏→娱乐、机票/加油/油费→交通、家具/维修→居住', function () {
+  checkEq(parseCategory('奶茶 15').categoryId, 'ca_food', '奶茶');
+  checkEq(parseCategory('零食 10').categoryId, 'ca_food', '零食');
+  checkEq(parseCategory('聚餐 100').categoryId, 'ca_food', '聚餐');
+  checkEq(parseCategory('衣服 100').categoryId, 'ca_shopping', '衣服');
+  checkEq(parseCategory('买鞋 200').categoryId, 'ca_shopping', '买鞋');
+  checkEq(parseCategory('游戏 30').categoryId, 'ca_fun', '游戏');
+  checkEq(parseCategory('游戏充值 68').categoryId, 'ca_game', '游戏充值');
+  checkEq(parseCategory('机票 500').categoryId, 'ca_transport', '机票');
+  checkEq(parseCategory('加油 200').categoryId, 'ca_transport', '加油');
+  checkEq(parseCategory('油费 300').categoryId, 'ca_transport', '油费');
+  checkEq(parseCategory('家具 500').categoryId, 'ca_home', '家具');
+  checkEq(parseCategory('维修 100').categoryId, 'ca_home', '维修');
 });
 
 /* ============================== 汇总 ============================== */
