@@ -76,10 +76,11 @@ test('2.3 nl.js 转账缺转入账户时不再提示「请选择」', function (
   check(NL_JS.indexOf('未识别转入账户，已用默认账户') >= 0, '缺转入账户应回落默认账户');
 });
 
-test('2.4 ledger.js 筛选 sheet 没有账户 group / 账户 chip', function () {
+test('2.4 ledger.js 筛选 sheet 没有账户 group / 账户 chip，accountIds 死维度已删', function () {
   check(LEDGER_JS.indexOf('accountGroup') < 0, '流水筛选不应再有 accountGroup');
   check(LEDGER_JS.indexOf("text: '账户'") < 0, '流水筛选不应再有账户标题');
-  check(LEDGER_JS.indexOf('draft.accountIds.slice(0)') >= 0, '内部筛选状态可保留，但不再有账户入口');
+  check(LEDGER_JS.indexOf('accountIds') < 0, 'accountIds 死维度应已删除（v3.0 A6b）');
+  check(LEDGER_JS.indexOf('draft.accountIds.slice(0)') < 0, 'accountIds 不应再保留内部筛选状态');
 });
 
 console.log('用例 3：账户管理页保留');

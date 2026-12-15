@@ -812,11 +812,6 @@
       var tx = list[i];
       if (st.month && String(tx.date || '').slice(0, 7) !== st.month) { continue; }
       if (st.type !== 'all' && tx.type !== st.type) { continue; }
-      if (st.accountIds.length) {
-        var accountHit = st.accountIds.indexOf(tx.accountId) >= 0 ||
-          (tx.toAccountId && st.accountIds.indexOf(tx.toAccountId) >= 0);
-        if (!accountHit) { continue; }
-      }
       if (st.categoryIds.length && st.categoryIds.indexOf(tx.categoryId) < 0) { continue; }
       if (st.reimburseOnly && tx.reimburse !== 'pending') { continue; }
       if (st.day && tx.date !== st.day) { continue; }
@@ -869,7 +864,6 @@
 
   function hasFilters(st) {
     return st.reimburseOnly === true || !!st.day || st.type !== 'all' ||
-      st.accountIds.length > 0 ||
       st.categoryIds.length > 0 ||
       st.minCents !== null ||
       st.maxCents !== null ||
@@ -881,7 +875,6 @@
     if (st.reimburseOnly) { count += 1; }
     if (st.day) { count += 1; }
     if (st.type !== 'all') { count += 1; }
-    if (st.accountIds.length) { count += 1; }
     if (st.categoryIds.length) { count += 1; }
     if (st.minCents !== null || st.maxCents !== null) { count += 1; }
     return count;
@@ -976,7 +969,6 @@
       month: isValidMonth(src.month) ? src.month : defaults.month,
       query: String(src.query || ''),
       type: TYPE_KEYS.indexOf(src.type) >= 0 ? src.type : 'all',
-      accountIds: Array.isArray(src.accountIds) ? src.accountIds.slice(0) : [],
       categoryIds: Array.isArray(src.categoryIds) ? src.categoryIds.slice(0) : [],
       minCents: typeof src.minCents === 'number' ? src.minCents : null,
       maxCents: typeof src.maxCents === 'number' ? src.maxCents : null,
@@ -1006,7 +998,6 @@
       month: month,
       query: st.query,
       type: st.type,
-      accountIds: st.accountIds.slice(0),
       categoryIds: categoryIds,
       minCents: st.minCents,
       maxCents: st.maxCents,
@@ -1021,7 +1012,6 @@
       month: st.month,
       query: st.query,
       type: st.type,
-      accountIds: st.accountIds.slice(0),
       categoryIds: st.categoryIds.slice(0),
       minCents: st.minCents,
       maxCents: st.maxCents,
@@ -1050,7 +1040,6 @@
       month: monthOf(nowToday),
       query: '',
       type: 'all',
-      accountIds: [],
       categoryIds: [],
       minCents: null,
       maxCents: null,
@@ -1105,7 +1094,6 @@
       month: isValidMonth(month) ? month : defaults.month,
       query: seed.query,
       type: seed.type,
-      accountIds: seed.accountIds,
       categoryIds: categoryIds,
       minCents: seed.minCents,
       maxCents: seed.maxCents,
@@ -2922,7 +2910,6 @@
     st.type = 'all';
     st.reimburseOnly = false;
     st.day = '';
-    st.accountIds = [];
     st.categoryIds = [];
     st.minCents = null;
     st.maxCents = null;
@@ -2940,7 +2927,6 @@
     if (!sheet || typeof sheet.open !== 'function') { return; }
     var draft = {
       type: st.type,
-      accountIds: st.accountIds.slice(0),
       categoryIds: st.categoryIds.slice(0),
       minCents: st.minCents,
       maxCents: st.maxCents
@@ -3186,7 +3172,6 @@
             draft.minCents = min;
             draft.maxCents = max;
             st.type = draft.type;
-            st.accountIds = draft.accountIds.slice(0);
             st.categoryIds = draft.categoryIds.slice(0);
             st.minCents = draft.minCents;
             st.maxCents = draft.maxCents;

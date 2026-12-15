@@ -7633,6 +7633,31 @@ textarea::selection {
   font-size: var(--fs-footnote);
 }
 
+/* ---------------- 长按操作表 ---------------- */
+
+.s-ledger-action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  box-sizing: border-box;
+  padding: var(--sp-1) 0;
+}
+
+.s-ledger-action__line {
+  margin: 0;
+  color: var(--c-text);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.s-ledger-action__hint {
+  margin: 0;
+  color: var(--c-text-3);
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+}
+
 /* ---------------- 动效降级 ---------------- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -12394,7 +12419,6 @@ textarea::selection {
 /* ---------------- 本机数据总览卡（2.26.0） ---------------- */
 .s-settings-overview { margin-bottom: var(--sp-2); }
 .s-settings-overview .c-card__title { margin: 0; color: var(--c-text-2); font-size: var(--fs-footnote); line-height: var(--lh-footnote); font-weight: var(--fw-regular); }
-.s-settings-overview__lead { margin: var(--sp-1) 0 0; color: var(--c-text-3); font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); }
 .s-settings-overview__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); margin-top: var(--sp-4); }
 .s-settings-overview__grid .s-settings-stat { padding: var(--sp-3) 0; }
 .s-settings-overview__grid .s-settings-stat__value { font-size: 20px; line-height: 1.25; }
@@ -12402,7 +12426,6 @@ textarea::selection {
 .s-settings-overview__mode-label { color: var(--c-text-3); }
 .s-settings-overview__mode-value.is-warn { color: var(--c-danger); font-weight: var(--fw-medium); }
 .s-settings-overview__warn { margin: var(--sp-3) 0 0; color: var(--c-danger); font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); }
-.s-settings-overview__export { width: 100%; margin-top: var(--sp-4); }
 
 /* ---------------- 页脚 / 加入主屏幕步骤 ---------------- */
 
@@ -20633,7 +20656,8 @@ textarea::selection {
 /* 小账本 2.0 · js/core/stats.js · owner: 后端（T07）
  * 契约锚点：
  *  - CONTRACT §6.2 余额公式唯一实现：accountBalanceCents / accountBalanceAt / netWorthCents / bookMonthTotals；
- *  - CONTRACT §6.4 统计冻结签名与返回结构：monthSummary … bookOverview（字段逐字，不增不减）；
+ *  - CONTRACT §6.4 统计签名：monthSummary / trend / mom / categoryRank / accountComposition / calendarHeatmap / budgetProgress / goalProgress
+ *    （v3.0 删零消费者导出 yearSummary / timeDistribution / bookOverview / budgetUsage / heatmapData / topNotes）；
  *  - CONTRACT §9 B8：信用卡可用额度 creditAvailable（未设额度返回 hasLimit:false + label "未设额度"）。
  * 设计约束：
  *  - 纯函数：不写库、不改入参、不发请求；输入 db（或实体数组），输出普通对象，可直接喂 XZB.ui.charts。
@@ -20660,12 +20684,9 @@ textarea::selection {
   var RANK_LIMIT_MAX = 20;       /* CONTRACT §6.4：分类排行最大 20 */
   var TREND_POINTS_MAX = 366;    /* CONTRACT §10 R2：图表点数上限 366 */
   var WARN_PCT = 80;             /* CONTRACT §6.4：预算预警阈值 80% */
-  var NOTE_LIMIT_DEFAULT = 5;
-  var NOTE_LIMIT_MAX = 20;
 
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var MONTH_RE = /^\d{4}-\d{2}$/;
-  var YEAR_RE = /^\d{4}$/;
 
   /* 账户类型默认色（CONTRACT §2.2），只在数据缺 color 时兜底 */
   var ACCOUNT_COLOR = {
@@ -20675,22 +20696,6 @@ textarea::selection {
     alipay: '#1677FF',
     credit: '#FF3B30',
     savings: '#FF9500'
-  };
-
-  /* 时段桶（CONTRACT §6.4，左闭右开；无 time 归 noon） */
-  var TIME_BUCKETS = [
-    { key: 'morning', label: '早上' },
-    { key: 'noon', label: '中午' },
-    { key: 'afternoon', label: '下午' },
-    { key: 'evening', label: '晚上' },
-    { key: 'night', label: '夜间' }
-  ];
-  var TIME_BUCKET_INDEX = {
-    morning: 0,
-    noon: 1,
-    afternoon: 2,
-    evening: 3,
-    night: 4
   };
 
   /* ============================== 依赖 ============================== */
@@ -20805,12 +20810,6 @@ textarea::selection {
 
   function normalizeDay(value) {
     return isDateStr(value) ? value : '';
-  }
-
-  function normalizeYear(value) {
-    if (isNum(value) && value >= 1000 && value <= 9999) { return String(Math.round(value)); }
-    if (typeof value === 'string' && YEAR_RE.test(value)) { return value; }
-    return '';
   }
 
   /* 「YYYY-MM」-> {start,end} 闭区间字符串；非法返回空区间 */
@@ -21164,52 +21163,6 @@ textarea::selection {
       count: totals.count,
       transferCents: totals.transferCents,
       transferCount: totals.transferCount
-    };
-  }
-
-  /* 年度汇总：YearSummary（12 个月固定补 0） */
-  function yearSummary(source, year, opts) {
-    var model = resolve(source);
-    var o = isObj(opts) ? opts : {};
-    if (isObj(year) && opts === undefined) {
-      o = year;
-      year = o.year;
-    }
-    var y = normalizeYear(year);
-    if (!y) {
-      var D0 = datesApi();
-      y = normalizeYear(D0.todayStr().slice(0, 4)) || '';
-    }
-    var months = [];
-    var index = Object.create(null);
-    for (var n = 1; n <= 12; n++) {
-      var key = y + '-' + pad2(n);
-      index[key] = months.length;
-      months.push({ month: key, incomeCents: 0, expenseCents: 0, netCents: 0 });
-    }
-    var scope = bookScope(model, o);
-    walk(model, scope, function (tx, type, amount, date) {
-      if (!y || date.slice(0, 4) !== y) { return; }
-      var slot = index[monthOfDate(date)];
-      if (slot === undefined) { return; }
-      if (type === TYPE_INCOME) {
-        months[slot].incomeCents += amount;
-      } else if (type === TYPE_EXPENSE) {
-        months[slot].expenseCents += amount;
-      }
-    });
-    var totals = { incomeCents: 0, expenseCents: 0, netCents: 0 };
-    for (var i = 0; i < months.length; i++) {
-      months[i].netCents = months[i].incomeCents - months[i].expenseCents;
-      totals.incomeCents += months[i].incomeCents;
-      totals.expenseCents += months[i].expenseCents;
-      totals.netCents += months[i].netCents;
-    }
-    return {
-      year: y,
-      bookId: scope.bookId || null,
-      months: months,
-      totals: totals
     };
   }
 
@@ -21633,52 +21586,6 @@ textarea::selection {
     };
   }
 
-  /* 时段分布：TimeDistribution；只统计支出，无 time 归 noon */
-  function timeDistribution(source, opts) {
-    var model = resolve(source);
-    var o = isObj(opts) ? opts : {};
-    var D = datesApi();
-    var to = normalizeDay(o.to) || D.todayStr();
-    var from = normalizeDay(o.from) || D.addDays(to, -29) || to;
-    if (from > to) {
-      var swap = from;
-      from = to;
-      to = swap;
-    }
-    var scope = bookScope(model, o);
-    var buckets = [];
-    for (var i = 0; i < TIME_BUCKETS.length; i++) {
-      buckets.push({ key: TIME_BUCKETS[i].key, label: TIME_BUCKETS[i].label, amountCents: 0, count: 0 });
-    }
-    var total = 0;
-    walk(model, scope, function (tx, type, amount, date) {
-      if (type !== TYPE_EXPENSE) { return; }
-      if (date < from || date > to) { return; }
-      var slot = TIME_BUCKET_INDEX[timeBucketKey(tx.time)];
-      buckets[slot].amountCents += amount;
-      buckets[slot].count += 1;
-      total += amount;
-    });
-    return {
-      from: from,
-      to: to,
-      bookId: scope.bookId || null,
-      totalCents: total,
-      buckets: buckets
-    };
-  }
-
-  function timeBucketKey(timeStr) {
-    var D = datesApi();
-    if (!D.isValidTimeStr(timeStr)) { return 'noon'; }
-    var hour = Number(timeStr.slice(0, 2));
-    if (hour >= 5 && hour <= 10) { return 'morning'; }
-    if (hour >= 11 && hour <= 13) { return 'noon'; }
-    if (hour >= 14 && hour <= 17) { return 'afternoon'; }
-    if (hour >= 18 && hour <= 22) { return 'evening'; }
-    return 'night';
-  }
-
   /* 预算进度：BudgetProgress；spentCents 是该账本当月全部支出（含未设分类预算的部分） */
   function budgetProgress(source, month, opts) {
     var model = resolve(source);
@@ -21841,31 +21748,6 @@ textarea::selection {
     };
   }
 
-  /* 账本概览：BookOverview；balanceCents 是该账本本月净流入，不是账户余额 */
-  function bookOverview(source, bookId, month) {
-    var model = resolve(source);
-    var o = isObj(bookId) ? bookId : null;
-    if (o) {
-      month = o.month;
-      bookId = o.bookId;
-    }
-    var bId = typeof bookId === 'string' ? bookId : '';
-    var m = normalizeMonth(month) || currentMonth();
-    var r = monthRangeOf(m);
-    var totals = totalRange(model, { mode: 'one', bookId: bId }, r.start, r.end);
-    var budgets = budgetProgress(model, { month: m, bookId: bId });
-    return {
-      bookId: bId,
-      month: m,
-      balanceCents: totals.netCents,
-      incomeCents: totals.incomeCents,
-      expenseCents: totals.expenseCents,
-      netCents: totals.netCents,
-      budgetPct: budgets.totalCents === 0 ? null : budgets.pct,
-      budgetState: budgets.state
-    };
-  }
-
   /* ============================== 任务书 T07 数组形态 ============================== */
 
   /* 区间解析：opts.month 优先；否则 opts.from/opts.to；都没有 → 本月 */
@@ -21992,206 +21874,18 @@ textarea::selection {
     };
   }
 
-  /* 从 budget 数组里拆出 Budget 与 CategoryBudget（任务书三参调用约定） */
-  function splitBudgets(list) {
-    var budgets = [];
-    var categoryBudgets = [];
-    for (var i = 0; i < list.length; i++) {
-      var item = list[i];
-      if (!isObj(item)) { continue; }
-      if (typeof item.categoryId === 'string' && isNum(item.amountCents)) {
-        categoryBudgets.push(item);
-      } else if (isNum(item.totalCents)) {
-        budgets.push(item);
-      }
-    }
-    return { budgets: budgets, categoryBudgets: categoryBudgets };
-  }
-
-  /* 预算使用率与超支预警：budgetUsage(budgets, txs, monthKey)
-   * 输出每项 {id, limit, spent, rate, status}，status 三态 ok|warn|over（warn 阈值 80%）。 */
-  function budgetUsage(budgetSource, txSource, monthArg) {
-    var model;
-    var month = '';
-    var txList;
-    if (Array.isArray(budgetSource)) {
-      var split = splitBudgets(budgetSource);
-      txList = Array.isArray(txSource) ? txSource : [];
-      month = normalizeMonth(monthArg) || (typeof txSource === 'string' ? normalizeMonth(txSource) : '');
-      model = emptyModel();
-      model.transactions = txList;
-      model.budgets = split.budgets;
-      model.categoryBudgets = split.categoryBudgets;
-    } else {
-      model = resolve(budgetSource);
-      if (typeof txSource === 'string') {
-        txList = model.transactions;
-        month = normalizeMonth(txSource);
-      } else if (Array.isArray(txSource)) {
-        txList = txSource;
-        model.transactions = txSource;
-      } else {
-        txList = model.transactions;
-      }
-      if (!month) { month = normalizeMonth(monthArg); }
-    }
-    month = month || currentMonth();
-
-    var bookId = '';
-    if (model.budgets.length > 0 && typeof model.budgets[0].bookId === 'string') {
-      bookId = model.budgets[0].bookId;
-    } else if (model.categoryBudgets.length > 0 && typeof model.categoryBudgets[0].bookId === 'string') {
-      bookId = model.categoryBudgets[0].bookId;
-    } else {
-      bookId = currentBookId(model) || '';
-    }
-
-    var r = monthRangeOf(month);
-    var spentByCategory = Object.create(null);
-    var spentTotal = 0;
-    for (var i = 0; i < txList.length; i++) {
-      var tx = txList[i];
-      if (!tx || tx.deleted === true || typeOf(tx) !== TYPE_EXPENSE) { continue; }
-      var date = dateOf(tx);
-      if (!date || !isDateStr(date) || date < r.start || date > r.end) { continue; }
-      if (bookId && typeof tx.bookId === 'string' && tx.bookId !== bookId) { continue; }
-      var amount = intOf(tx.amountCents);
-      if (amount <= 0) { continue; }
-      var categoryId = typeof tx.categoryId === 'string' ? tx.categoryId : '';
-      spentByCategory[categoryId] = (spentByCategory[categoryId] || 0) + amount;
-      spentTotal += amount;
-    }
-
-    var totalLimit = 0;
-    var totalId = '';
-    for (var b = 0; b < model.budgets.length; b++) {
-      var budget = model.budgets[b];
-      if (!budget || budget.month !== month) { continue; }
-      totalLimit += intOf(budget.totalCents);
-      if (!totalId) { totalId = typeof budget.id === 'string' ? budget.id : ''; }
-    }
-
-    var categoryIndex = indexById(model.categories);
-    var items = [];
-    for (var c = 0; c < model.categoryBudgets.length; c++) {
-      var cb = model.categoryBudgets[c];
-      if (!cb || cb.month !== month) { continue; }
-      var limit = intOf(cb.amountCents);
-      var categoryIdValue = typeof cb.categoryId === 'string' ? cb.categoryId : '';
-      var spent = spentByCategory[categoryIdValue] || 0;
-      var threshold = intOf(cb.thresholdPct);
-      if (threshold < 50 || threshold > 100) { threshold = WARN_PCT; }
-      var rate = limit > 0 ? round1(spent / limit * 100) : 0;
-      var category = categoryIndex[categoryIdValue];
-      items.push({
-        id: typeof cb.id === 'string' ? cb.id : '',
-        categoryId: categoryIdValue,
-        name: category && category.name ? String(category.name) : categoryIdValue,
-        limit: limit,
-        spent: spent,
-        rate: rate,
-        status: usageStatus(limit, rate, threshold),
-        overCents: spent > limit ? spent - limit : 0
-      });
-    }
-    items.sort(function (a, b) {
-      if (b.rate !== a.rate) { return b.rate - a.rate; }
-      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
-    });
-
-    var total = {
-      id: totalId,
-      limit: totalLimit,
-      spent: spentTotal,
-      rate: totalLimit > 0 ? round1(spentTotal / totalLimit * 100) : 0,
-      status: usageStatus(totalLimit, totalLimit > 0 ? round1(spentTotal / totalLimit * 100) : 0, WARN_PCT),
-      overCents: totalLimit > 0 && spentTotal > totalLimit ? spentTotal - totalLimit : 0
-    };
-
-    var alerts = [];
-    if (total.limit > 0 && total.status !== 'ok') {
-      alerts.push({ scope: 'total', id: total.id, name: '总预算', rate: total.rate, status: total.status, overCents: total.overCents });
-    }
-    for (var k = 0; k < items.length; k++) {
-      if (items[k].status !== 'ok') {
-        alerts.push({ scope: 'category', id: items[k].id, name: items[k].name, rate: items[k].rate, status: items[k].status, overCents: items[k].overCents });
-      }
-    }
-
-    return {
-      month: month,
-      bookId: bookId || null,
-      total: total,
-      items: items,
-      alerts: alerts
-    };
-  }
-
-  /* 预算三态（任务书口径）：<80% ok、80%–100% warn、>100% over */
-  function usageStatus(limit, rate, threshold) {
-    if (!(limit > 0)) { return 'ok'; }
-    if (rate > 100) { return 'over'; }
-    if (rate >= (threshold || WARN_PCT)) { return 'warn'; }
-    return 'ok';
-  }
-
-  /* 热力图别名：heatmapData(txs, monthKey) */
-  function heatmapData(source, month, opts) {
-    return calendarHeatmap(source, month, opts);
-  }
-
-  /* 备注排行（可选）：topNotes(txs, {limit, type, month}) */
-  function topNotes(source, opts) {
-    var model = resolve(source);
-    var o = isObj(opts) ? opts : {};
-    var scope = bookScope(model, o);
-    var range = rangeFromOptions(o);
-    var kind = o.type === TYPE_INCOME ? TYPE_INCOME : (o.type === TYPE_EXPENSE ? TYPE_EXPENSE : '');
-    var map = Object.create(null);
-    var rows = [];
-    walk(model, scope, function (tx, type, amount, date) {
-      if (type === TYPE_TRANSFER) { return; }
-      if (kind && type !== kind) { return; }
-      if (date < range.from || date > range.to) { return; }
-      var note = typeof tx.note === 'string' ? tx.note.trim() : '';
-      if (!note) { return; }
-      if (!map[note]) {
-        map[note] = { note: note, count: 0, amountCents: 0 };
-        rows.push(map[note]);
-      }
-      map[note].count += 1;
-      map[note].amountCents += amount;
-    });
-    rows.sort(function (a, b) {
-      if (b.amountCents !== a.amountCents) { return b.amountCents - a.amountCents; }
-      if (b.count !== a.count) { return b.count - a.count; }
-      return a.note.localeCompare(b.note, 'zh-Hans-CN');
-    });
-    var limit = clampInt(o.limit, NOTE_LIMIT_DEFAULT, 1, NOTE_LIMIT_MAX);
-    return {
-      month: range.month,
-      from: range.from,
-      to: range.to,
-      bookId: scope.bookId || null,
-      items: rows.slice(0, limit)
-    };
-  }
-
   /* ============================== 导出 ============================== */
 
   var api = Object.freeze({
     /* CONTRACT §6.4 冻结签名 */
     monthSummary: monthSummary,
-    yearSummary: yearSummary,
     trend: trend,
     mom: mom,
     categoryRank: categoryRank,
     accountComposition: accountComposition,
     calendarHeatmap: calendarHeatmap,
-    timeDistribution: timeDistribution,
     budgetProgress: budgetProgress,
     goalProgress: goalProgress,
-    bookOverview: bookOverview,
 
     /* CONTRACT §6.2 余额唯一实现 */
     accountBalanceCents: accountBalanceCents,
@@ -22207,9 +21901,6 @@ textarea::selection {
     summary: summary,
     compare: compare,
     rankByCategory: rankByCategory,
-    budgetUsage: budgetUsage,
-    heatmapData: heatmapData,
-    topNotes: topNotes,
 
     /* 只读常量，便于界面统一阈值文案 */
     RANK_LIMIT_DEFAULT: RANK_LIMIT_DEFAULT,
