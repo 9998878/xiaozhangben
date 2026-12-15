@@ -750,6 +750,44 @@
     return false;
   }
 
+  /* ---------------- v3.0 备份健康度（R1） ----------------
+     只记两个本机 prefs 键（不进备份 payload）：上次 JSON 导出时刻与当时的流水笔数。
+     iOS 主屏删图标即清空本机存储，唯一的活路是手机外副本——所以只提醒、不弹窗。 */
+  var BACKUP_AT_KEY = 'backup.lastExportAt';
+  var BACKUP_COUNT_KEY = 'backup.lastExportCount';
+  var BACKUP_REMIND_DAYS = 14;
+  var BACKUP_REMIND_TX = 20;
+
+  /* 纯函数：时刻非法或落在未来时一律按「今天」；不做负数天数/NaN。 */
+  function backupAgeDays(lastAt, nowMs) {
+    var t = Date.parse(String(lastAt || ''));
+    var now = Number(nowMs);
+    if (!isFinite(t) || !isFinite(now) || now < t) { return 0; }
+    return Math.floor((now - t) / 86400000);
+  }
+
+  function backupSubText(lastAt, nowMs) {
+    var t = Date.parse(String(lastAt || ''));
+    if (!isFinite(t)) { return '还没导出过'; }
+    var days = backupAgeDays(lastAt, nowMs);
+    return days <= 0 ? '上次导出：今天' : '上次导出：' + days + ' 天前';
+  }
+
+  /* 提示条件：超过 14 天且之后新增 ≥20 笔；缺任一数据不催。 */
+  function backupNeedsReminder(lastAt, lastCount, countNow, nowMs) {
+    var t = Date.parse(String(lastAt || ''));
+    var base = Number(lastCount);
+    var now = Number(countNow);
+    if (!isFinite(t) || !isFinite(base) || !isFinite(now)) { return false; }
+    if (now <= base) { return false; }
+    return backupAgeDays(lastAt, nowMs) > BACKUP_REMIND_DAYS && (now - base) >= BACKUP_REMIND_TX;
+  }
+
+  function recordExport(ctx, countNow) {
+    prefsSet(ctx, BACKUP_AT_KEY, nowIso());
+    prefsSet(ctx, BACKUP_COUNT_KEY, Math.max(0, Math.floor(Number(countNow) || 0)));
+  }
+
   /* 开关拨动的手感：统一走 ui/haptics，别在屏幕层各写一份 vibrate */
   function buzz(ctx) {
     var api = XZB.ui && XZB.ui.haptics;
@@ -1246,6 +1284,21 @@
       body.appendChild(noteBlock('当前是临时保存，关闭页面后数据会丢失，请先导出备份。', 's-settings-overview__warn'));
     }
 
+    /* v3.0 R1：两个条件同时成立才多一行轻提示（不弹窗、不抢主操作）。 */
+    var lastAt = prefsGet(ctx, BACKUP_AT_KEY, '');
+    var lastCount = prefsGet(ctx, BACKUP_COUNT_KEY, null);
+    if (backupNeedsReminder(lastAt, lastCount, counts.transactions, Date.now())) {
+      var diff = Math.max(0, counts.transactions - Number(lastCount || 0));
+      var hint = h('button', {
+        className: 's-settings-overview__hint c-pressable',
+        type: 'button'
+      });
+      hint.appendChild(t('span', 's-settings-overview__hint-text', diff + ' 笔新账还没备份'));
+      hint.appendChild(t('span', 's-settings-overview__hint-act', '去导出'));
+      hint.addEventListener('click', function () { openExportSheet(ctx); });
+      body.appendChild(hint);
+    }
+
     wrap.appendChild(body);
     return wrap;
   }
@@ -1427,6 +1480,8 @@
         openExportTooLargeSheet(ctx, result, format, opts);
         return;
       }
+      /* 只有 JSON 是完整备份（含设置与照片）；CSV 不记「上次备份」。 */
+      if (format === 'json') { recordExport(ctx, countsOf(ctx && ctx.db).transactions); }
       deliverExport(ctx, result, format, opts);
     }, function () {
       toast(ctx, MESSAGES.E_EXPORT_FAILED, { type: 'danger' });
@@ -2591,6 +2646,7 @@
       row({
         icon: 'download',
         title: '导出备份',
+        sub: backupSubText(prefsGet(ctx, BACKUP_AT_KEY, ''), Date.now()),
         value: 'JSON / CSV',
         onClick: function () { openExportSheet(ctx); }
       }),

@@ -71,6 +71,23 @@
   function appApi() {
     return XZB.app || XZB.App || null;
   }
+
+  /* v3.0 R3：连续补记的类型与地址。转账需要两个账户，不连续记，回落支出。 */
+  function repeatType(value) {
+    return String(value || '') === 'income' ? 'income' : 'expense';
+  }
+
+  function repeatHash(entity) {
+    var date = entity && String(entity.date || '');
+    var d = date && /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!d) { return '#/add'; }
+    var day = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]));
+    var valid = day && day.getFullYear() === Number(d[1]) &&
+      day.getMonth() === Number(d[2]) - 1 && day.getDate() === Number(d[3]);
+    if (!valid) { return '#/add'; }
+    return '#/add?again=1&date=' + date + '&type=' + repeatType(entity.type);
+  }
+
   function showToast(message, options) {
     var toast = ui('toast');
     if (toast && typeof toast.show === 'function') {
@@ -404,9 +421,13 @@
         categories: allCategories,
         noteMax: noteMax
       }) : null;
-    /* 日历补记（2.40.0）：#/add?date=YYYY-MM-DD 只预填日期，严格校验，编辑模式不生效 */
+    /* 日历补记（2.40.0）：#/add?date=YYYY-MM-DD 只预填日期，严格校验，编辑模式不生效。
+       v3.0 R3：仅 toast「再记一笔」会带 again=1 + date + type 沿用本条日期与收支类型，
+       其余入口（首页加号、tab、日历补记）一律不读 type、仍取今天与支出默认。 */
     var dateParam = !editing && context.params && context.params.date ? String(context.params.date) : '';
     var prefillDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dates.isValidDateStr(dateParam) ? dateParam : '';
+    var again = !editing && !!context.params && String(context.params.again || '') === '1' && !!prefillDate;
+    var againType = repeatType(context.params && context.params.type);
 
     /* ---------- 会话状态（每次渲染重建） ---------- */
     var state = {
@@ -461,7 +482,7 @@
       state.note = prefill.note;
       state.date = prefillDate || today;
     } else {
-      state.type = 'expense';
+      state.type = again ? againType : 'expense';
       state.accountId = defaultAccountId(accounts, app, settings);
       /* 历史智能默认（2.28.9，源自 MMEX「收款方记住上次分类」/一木「同商家沿用上次分类」）：
          当前账户+类型最近 3 笔分类一致则直接带出，否则回落设置里的默认分类。 */
@@ -3117,7 +3138,8 @@
           if (XZB.router && typeof XZB.router.go === 'function') {
             successOpts.action = {
               label: '再记一笔',
-              onClick: function () { XZB.router.go('#/add'); }
+              /* v3.0 R3：沿用本条日期与收支类型；金额/备注/标签/照片/报销清空由新建页初值保证 */
+              onClick: function () { XZB.router.go(repeatHash(entity)); }
             };
           }
           showToast(quip ? '已记一笔 · ' + quip : '已记一笔', successOpts);

@@ -268,7 +268,8 @@ test('4.1 openNoteSheet：挂载后同步聚焦输入框，光标置文末', fun
 test('4.2 成功提示带「再记一笔」动作，点击进新的记一笔；默认仍 goBack', function () {
   const body = region(ADD_JS, 'function attemptSave()', '/* ---------- 删除（编辑模式）');
   check(body.indexOf("label: '再记一笔'") >= 0, '应有再记一笔动作');
-  check(body.indexOf("XZB.router.go('#/add')") >= 0, '动作应路由到记一笔');
+  /* v3.0 R3：改为带 again/date/type 的「连续补记」地址，仍是进新的记一笔 */
+  check(body.indexOf('XZB.router.go(repeatHash(entity))') >= 0, '动作应路由到连续补记地址');
   check(body.indexOf('goBack();') >= 0, '默认返回流程保留');
   check(body.indexOf('successOpts.action') >= 0, '动作挂在成功提示上');
 });
