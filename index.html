@@ -4628,12 +4628,14 @@ textarea::selection {
 }
 
 /* ---------- 摘要条：当前分类 + 金额大数字（R6·2.46.0：金额区 56→88px，金额 28→48px 成主角） ---------- */
+/* v3.0：分类升为顶部独立一行，金额左对齐 48px——所有左沿都落在 16px。 */
 .s-add-draft {
   display: flex;
-  align-items: flex-end;
-  gap: var(--sp-2);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
   box-sizing: border-box;
-  min-height: 88px;
+  min-height: 96px;
   margin: var(--sp-1) 0 0;
 }
 
@@ -4642,6 +4644,7 @@ textarea::selection {
   position: relative;
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 6px;
   flex: 0 1 auto;
   min-width: 0;
@@ -4661,6 +4664,10 @@ textarea::selection {
   position: absolute;
   inset: -8px 0;
 }
+
+/* v3.0：分类名由 13px 辅助信息升为 20/600 的一行，图标 28px。 */
+.s-add-draft__cat .s-add-draft__ico { width: 28px; height: 28px; }
+.s-add-draft__cat .s-add-draft__name { font-size: var(--fs-title-3); font-weight: 600; color: var(--c-text); }
 
 .s-add-draft__ico {
   display: inline-flex;
@@ -4687,24 +4694,24 @@ textarea::selection {
   color: var(--c-text);
 }
 
-/* 金额：右对齐（位数增长时右边界锚定不抖）、垂直居中于 88px 金额区 */
+/* v3.0 金额：左对齐（与分类名共用 16px 左沿），48/600 是这一页唯一主角 */
 .s-add-draft__amt {
   flex: 0 1 auto;
   align-self: center;
   min-width: 0;
   max-width: 100%;
   min-height: var(--tap);
-  margin-left: auto;
+  margin-left: 0;
   padding: 0 var(--sp-1);
   border: 0;
   background: transparent;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: right;
+  text-align: left;
   font-size: var(--fs-money-display);
   line-height: var(--lh-money-display);
-  font-weight: var(--fw-bold);
+  font-weight: 600;
   letter-spacing: var(--ls-tight);
   color: var(--c-text);
   font-variant-numeric: tabular-nums;
@@ -5264,7 +5271,7 @@ textarea::selection {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 92px;
+  min-height: 84px;
   padding: var(--sp-1) 2px;
   border: 0;
   border-radius: var(--r-lg);
@@ -8209,12 +8216,15 @@ textarea::selection {
 
 .s-insights-reset:active { background: var(--c-fill-press); }
 
-.s-insights-range {
-  min-height: 36px;
+/* v3.0：账期范围与收支类型两控件等高 44（命中区也到 44），消除 36/32 的错位。 */
+.s-insights-range,
+.s-insights-kind {
+  min-height: 44px;
 }
 
-.s-insights-range .c-segmented__item {
-  min-height: 32px;
+.s-insights-range .c-segmented__item,
+.s-insights-kind .c-segmented__item {
+  min-height: 40px;
 }
 
 .s-insights-content {
@@ -9247,7 +9257,8 @@ textarea::selection {
 /* 卡距收紧、标题退后：让数字和结论说话，卡片标题只做分区 */
 .s-insights-content { gap: var(--sp-3); }
 .s-insights-mod { gap: var(--sp-2); }
-.s-insights-mod__title { font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); color: var(--c-text-2); }
+/* v3.0：模块标题 12 → 14，不再小于它下面的图例正文（13）。 */
+.s-insights-mod__title { font-size: var(--fs-footnote); line-height: var(--lh-footnote); color: var(--c-text-2); font-weight: 600; }
 /* 摘要 2×2 指标格；环比作支出格副行，储蓄率收进第四格 */
 .s-insights-sum__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
 .s-insights-sum__mom { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: 2px; }

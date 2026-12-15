@@ -55,20 +55,20 @@ function blockOf(selector) {
 
 section('R6：记账页金额区');
 
-test('1.1 金额区容器高 88px，分类小标落左下（align-items:flex-end）', function () {
+test('1.1 金额区容器高 96px，分类独立成行（v3.0：flex-direction:column）', function () {
   const css = blockOf('.s-add-draft');
-  check(/min-height:\s*88px/.test(css), 'min-height 应为 88px');
-  check(/align-items:\s*flex-end/.test(css), 'align-items 应为 flex-end');
+  check(/min-height:\s*96px/.test(css), 'min-height 应为 96px');
+  check(/flex-direction:\s*column/.test(css), '分类应独立于金额上方');
   check(/display:\s*flex/.test(css), 'display: flex');
 });
 
-test('1.2 金额 48px / 行高 52px，右对齐且垂直居中', function () {
+test('1.2 金额 48px / 行高 52px，左对齐且垂直居中', function () {
   const css = blockOf('.s-add-draft__amt');
   check(/font-size:\s*var\(--fs-money-display\)/.test(css), '字号应为 --fs-money-display（48px）');
   check(/line-height:\s*var\(--lh-money-display\)/.test(css), '行高应为 --lh-money-display（52px）');
   check(/align-self:\s*center/.test(css), 'align-self: center');
-  check(/margin-left:\s*auto/.test(css), 'margin-left: auto（右边界锚定）');
-  check(/text-align:\s*right/.test(css), 'text-align: right');
+  check(/margin-left:\s*0/.test(css), 'margin-left: 0（左沿与分类对齐）');
+  check(/text-align:\s*left/.test(css), 'text-align: left');
   check(/white-space:\s*nowrap/.test(css), '单行不折行');
 });
 
@@ -82,11 +82,9 @@ test('1.3 金额令牌取值确为 48 / 52（不新增令牌）', function () {
   check(before > 500, '令牌总量异常（应仍是既有 596 令牌体系）');
 });
 
-test('1.4 分类小标收小（20px 图标 + 13px 文案）并补命中区', function () {
-  const ico = blockOf('.s-add-draft__ico');
-  check(/width:\s*20px/.test(ico) && /height:\s*20px/.test(ico), '图标应收到 20px');
-  const name = blockOf('.s-add-draft__name');
-  check(/font-size:\s*var\(--fs-footnote\)/.test(name), '分类名应为 13px（--fs-footnote）');
+test('1.4 分类升为独立一行（28px 图标 + 20px 文案）并补命中区', function () {
+  check(/width:\s*28px/.test(INDEX_HTML.slice(INDEX_HTML.indexOf('.s-add-draft__cat .s-add-draft__ico'), INDEX_HTML.indexOf('.s-add-draft__cat .s-add-draft__ico') + 200)), '图标应升到 28px');
+  check(/font-size:\s*var\(--fs-title-3\)/.test(INDEX_HTML.slice(INDEX_HTML.indexOf('.s-add-draft__cat .s-add-draft__name'), INDEX_HTML.indexOf('.s-add-draft__cat .s-add-draft__name') + 200)), '分类名应为 20px（--fs-title-3）');
   const cat = blockOf('.s-add-draft__cat');
   check(/position:\s*relative/.test(cat), '父元素必须 position: relative');
   check(/min-height:\s*28px/.test(cat), '视觉盒收小到 28px');

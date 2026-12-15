@@ -1283,7 +1283,8 @@
         /* R11（2.47.0）：196 → 168，与 .s-insights-donut__chart 的 min-height 保持一致 */
         height: 168,
         thickness: 22,
-        centerSub: '总' + kindName(),
+        /* v3.0 一个数只出现一次：环心不再重复总支出（摘要已有主角），改显示分类数 */
+        centerSub: folded.length + ' 类',
         ariaLabel: kindName() + '分类构成，共 ' + folded.length + ' 类'
       });
       chartBox.addEventListener('click', function (event) {
