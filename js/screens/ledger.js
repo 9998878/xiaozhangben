@@ -785,6 +785,8 @@
     var parts = [
       catName,
       String(tx.note || ''),
+      /* v3.0 R2：标签也进入搜索文本（原先只在详情展示，搜不到） */
+      Array.isArray(tx.tags) ? tx.tags.join(' ') : '',
       from,
       to,
       fmt(cents),
@@ -805,12 +807,16 @@
     return bare !== needle && hay.indexOf(bare) >= 0;
   }
 
+  var SEARCH_SCOPE_CAP = 200;
+
   function applyFilters(st) {
     var out = [];
     var list = st.all;
+    /* v3.0 R2：scope=all 只在搜索有词时生效，跳过月份闸门；结果上限 200 条，避免一次铺几千行。 */
+    var allTime = st.scopeAll === true && !!String(st.query || '').trim();
     for (var i = 0; i < list.length; i += 1) {
       var tx = list[i];
-      if (st.month && String(tx.date || '').slice(0, 7) !== st.month) { continue; }
+      if (!allTime && st.month && String(tx.date || '').slice(0, 7) !== st.month) { continue; }
       if (st.type !== 'all' && tx.type !== st.type) { continue; }
       if (st.categoryIds.length && st.categoryIds.indexOf(tx.categoryId) < 0) { continue; }
       if (st.reimburseOnly && tx.reimburse !== 'pending') { continue; }
@@ -820,6 +826,7 @@
       if (st.maxCents !== null && cents > st.maxCents) { continue; }
       if (!matchQuery(tx, st.query, st.maps)) { continue; }
       out.push(tx);
+      if (allTime && out.length >= SEARCH_SCOPE_CAP) { break; }
     }
     return out;
   }
@@ -889,7 +896,7 @@
   /* ---------------- 2.15.0 嵌入契约（T05：DESIGN §2 §4）---------------- */
 
   /* [D4-1] 五键白名单：URL 上只有这五个键参与状态构造，其余键一律忽略 */
-  var URL_KEYS = ['detail', 'month', 'flag', 'date', 'ca'];
+  var URL_KEYS = ['detail', 'month', 'flag', 'date', 'ca', 'scope'];
   var EMBED_CLASS = 's-ledger--embedded';
   var EMBED_ATTR = 'data-ledger-embed';
   /* [D4-10] 上一次渲染实例的生效态 + 已消费的五键指纹：指纹不变的重绘不得再被 URL 覆盖 */
@@ -973,7 +980,8 @@
       minCents: typeof src.minCents === 'number' ? src.minCents : null,
       maxCents: typeof src.maxCents === 'number' ? src.maxCents : null,
       reimburseOnly: src.reimburseOnly === true,
-      day: typeof src.day === 'string' ? src.day : ''
+      day: typeof src.day === 'string' ? src.day : '',
+      scopeAll: src.scopeAll === true
     };
   }
 
@@ -1055,6 +1063,7 @@
     if (urlDate && !urlMonth) { urlMonth = urlDate.slice(0, 7); }
     var urlFlag = raw.flag === 'reimburse';      /* [D4-6] 只能打开，不能关闭 */
     var urlCa = raw.ca && raw.ca !== '' ? raw.ca : '';   /* [D4-4] 空串视为未提供 */
+    var urlScopeAll = raw.scope === 'all';       /* v3.0 R2：非法值回落本月 */
 
     /* [D4-10] 同一五键指纹的重绘（ctx.rerender / 路由重建）恒以 persisted 为准，URL 不再二次覆盖 */
     var seed = defaults;
@@ -1076,6 +1085,7 @@
       if (urlDate) { day = urlDate; urlDerived.day = urlDate; }
       if (urlFlag) { reimburseOnly = true; urlDerived.reimburseOnly = true; }
       if (urlCa) { categoryIds = [urlCa]; urlDerived.categoryIds = [urlCa]; }   /* [D4-2] ca ⇒ categoryIds=[ca] */
+      if (urlScopeAll) { urlDerived.scopeAll = true; }
     }
 
     var st = {
@@ -1099,6 +1109,7 @@
       maxCents: seed.maxCents,
       reimburseOnly: reimburseOnly,
       day: day,
+      scopeAll: (seed.scopeAll === true && !reuse) ? true : (urlScopeAll && !reuse ? true : false),
       today: nowToday,
       all: [],
       filtered: [],
@@ -1401,6 +1412,32 @@
     if (st.nodes.activebarText) {
       st.nodes.activebarText.textContent = '筛选：' + activebarParts(st).join(' · ');
     }
+  }
+
+  /* v3.0 R2：搜索范围条放在结果流内（不是吸顶层），吸顶条高度不变、日期头偏移不用重算。 */
+  function buildScope(st) {
+    var box = el('div', { className: 's-ledger-scope' });
+    box.appendChild(el('span', { className: 's-ledger-scope__label', text: '搜索范围' }));
+    var seg = el('div', { className: 'c-segmented s-ledger-scope__seg', role: 'group', 'aria-label': '搜索范围' });
+    [['month', '本月'], ['all', '全部时间']].forEach(function (item) {
+      var active = (item[0] === 'all') === (st.scopeAll === true);
+      var btn = el('button', {
+        className: 'c-segmented__item' + (active ? ' is-active' : ''),
+        type: 'button',
+        text: item[1],
+        'aria-pressed': active ? 'true' : 'false',
+        dataset: { scope: item[0] }
+      });
+      btn.addEventListener('click', function () {
+        if (st.dead) { return; }
+        st.scopeAll = item[0] === 'all';
+        paint(st);
+      });
+      seg.appendChild(btn);
+    });
+    box.appendChild(seg);
+    st.nodes.scopeBox = box;
+    return box;
   }
 
   function buildDays(st) {
@@ -2476,6 +2513,7 @@
     if (st.reimburseOnly === true) { params.flag = 'reimburse'; }
     if (st.categoryIds.length === 1) { params.ca = st.categoryIds[0]; }
     if (st.day && String(st.day).slice(0, 7) === st.month) { params.date = st.day; }
+    if (st.scopeAll === true && st.query) { params.scope = 'all'; }
     return params;
   }
 
@@ -3638,6 +3676,11 @@
       accounts: indexById(rows(st.db, 'accounts'))
     };
     st.filtered = applyFilters(st);
+    /* 范围条只在搜索有词时出现；清空关键词后自动回落本月口径。 */
+    if (st.nodes.scopeBox) {
+      st.nodes.scopeBox.hidden = !String(st.query || '').trim();
+      if (!String(st.query || '').trim()) { st.scopeAll = false; }
+    }
     st.dayTotals = dayTotalsOf(st.filtered);
     st.page = 1;
     st.rendered = 0;
@@ -3940,10 +3983,12 @@
     };
 
     var bar = buildHeader(st);
+    var scopeBox = buildScope(st);
     var days = buildDays(st);
     var more = buildMore(st);
 
     root.appendChild(bar);
+    root.appendChild(scopeBox);
     root.appendChild(days);
     root.appendChild(more);
 

@@ -6599,6 +6599,20 @@ textarea::selection {
   padding-bottom: var(--sp-6);
 }
 
+/* v3.0 R2：搜索范围条（流内，不进吸顶层） */
+.s-ledger-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 48px;
+  padding: 0 var(--page-x);
+}
+.s-ledger-scope[hidden] { display: none; }
+.s-ledger-scope__label { color: var(--c-text-3); font-size: var(--fs-caption-1); }
+.s-ledger-scope__seg { min-height: 40px; }
+.s-ledger-scope__seg .c-segmented__item { min-height: 36px; }
+
 .s-ledger-day {
   position: relative;
 }
