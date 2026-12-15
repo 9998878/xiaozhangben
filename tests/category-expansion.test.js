@@ -645,17 +645,17 @@ test('6.5 index.html SYSTEM_CATEGORY_KEYS 字面量含 9 个新增 icon key', fu
 
 /* ============================== 用例 7：版本一致性 ============================== */
 
-section('用例 7：版本号 2.47.5 三处一致，无旧版本残留');
+section('用例 7：版本号 3.0.0 三处一致，无旧版本残留');
 
-test('7.1 index.html 含 XZB.version = \'2.47.5\'', function () {
-  check(/XZB\.version\s*=\s*'2\.47\.5'/.test(INDEX_HTML), 'index.html 未找到 XZB.version = \'2.47.5\'');
+test('7.1 index.html 含 XZB.version = \'3.0.0\'', function () {
+  check(/XZB\.version\s*=\s*'3\.0\.0'/.test(INDEX_HTML), 'index.html 未找到 XZB.version = \'3.0.0\'');
 });
 
-test('7.2 sw.js CACHE_NAME=\'xzb2-v2.47.5\' 且 CACHE_LABEL 含 2.47.5', function () {
-  check(/CACHE_NAME\s*=\s*'xzb2-v2\.47\.5'/.test(SW_JS), 'sw.js CACHE_NAME 不是 xzb2-v2.47.5');
+test('7.2 sw.js CACHE_NAME=\'xzb2-v3.0.0\' 且 CACHE_LABEL 含 3.0.0', function () {
+  check(/CACHE_NAME\s*=\s*'xzb2-v3\.0\.0'/.test(SW_JS), 'sw.js CACHE_NAME 不是 xzb2-v3.0.0');
   const m = /CACHE_LABEL\s*=\s*'([^']*)'/.exec(SW_JS);
   check(m, 'sw.js 找不到 CACHE_LABEL');
-  check(m[1].indexOf('2.47.5') >= 0, 'CACHE_LABEL 不含 2.47.5：' + m[1]);
+  check(m[1].indexOf('3.0.0') >= 0, 'CACHE_LABEL 不含 3.0.0：' + m[1]);
 });
 
 test('7.3 版本载体里无上一版 2.47.4 残留', function () {

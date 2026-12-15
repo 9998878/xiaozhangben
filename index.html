@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '2.47.5';
+  XZB.version = '3.0.0';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -4697,7 +4697,7 @@ textarea::selection {
 /* v3.0 金额：左对齐（与分类名共用 16px 左沿），48/600 是这一页唯一主角 */
 .s-add-draft__amt {
   flex: 0 1 auto;
-  align-self: center;
+  align-self: flex-start;
   min-width: 0;
   max-width: 100%;
   min-height: var(--tap);

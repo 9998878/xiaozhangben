@@ -5,7 +5,7 @@
  *
  * 口径契约：
  *   R6 —— .s-add-draft 高度 88px；金额 48px/52px（--fs-money-display / --lh-money-display）、
- *        右对齐（margin-left:auto + text-align:right）、垂直居中（align-self:center）；
+ *        左对齐（margin-left:0 + text-align:left）、与分类同一左沿（align-self:flex-start）；
  *        分类小标退为左下辅助（13px + 20px 图标），视觉盒收小后必须用 ::after 把命中区补回 ≥44 高；
  *        位数降档：≥10 字符挂 is-len-2、≥13 字符挂 is-len-3（add.js syncDraft），长金额不裁切。
  *        不新增令牌（零值态用既有 --c-money-dim；2.47.0 复核改判：架构文档 D6「该令牌不存在」有误，
@@ -62,11 +62,11 @@ test('1.1 金额区容器高 96px，分类独立成行（v3.0：flex-direction:c
   check(/display:\s*flex/.test(css), 'display: flex');
 });
 
-test('1.2 金额 48px / 行高 52px，左对齐且垂直居中', function () {
+test('1.2 金额 48px / 行高 52px，左对齐且与分类同一左沿', function () {
   const css = blockOf('.s-add-draft__amt');
   check(/font-size:\s*var\(--fs-money-display\)/.test(css), '字号应为 --fs-money-display（48px）');
   check(/line-height:\s*var\(--lh-money-display\)/.test(css), '行高应为 --lh-money-display（52px）');
-  check(/align-self:\s*center/.test(css), 'align-self: center');
+  check(/align-self:\s*flex-start/.test(css), 'align-self: flex-start（左对齐）');
   check(/margin-left:\s*0/.test(css), 'margin-left: 0（左沿与分类对齐）');
   check(/text-align:\s*left/.test(css), 'text-align: left');
   check(/white-space:\s*nowrap/.test(css), '单行不折行');
