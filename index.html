@@ -58,7 +58,7 @@
 (function (global) {
   'use strict';
   var XZB = global.XZB = global.XZB || {};
-  XZB.version = '3.0.0';
+  XZB.version = '2.48.0';
   try {
     var doc = global.document;
     var loc = global.location;
@@ -403,7 +403,7 @@
   --fs-brand: 20px;
   --fw-brand: 600;
   --fs-summary: 34px;
-  --fs-hero: 36px;              /* v3.0 单屏唯一主角数字（首页支出 / 统计本期支出） */
+  --fs-hero: 36px;              /* 本轮 单屏唯一主角数字（首页支出 / 统计本期支出） */
   --fw-summary: 600;
   --fs-summary-min: 28px;
   --fs-summary-2: 24px;          /* 汇总金额降档：10 字符 */
@@ -4104,7 +4104,7 @@ textarea::selection {
   outline-offset: calc(var(--focus-offset) * -1);
 }
 
-/* v3.0 月度汇总：一个主角 + 一句脚注。同值只出现一次，收入/结余退成说明文字。 */
+/* 本轮 月度汇总：一个主角 + 一句脚注。同值只出现一次，收入/结余退成说明文字。 */
 .s-home-head__summary {
   display: flex;
   flex-direction: column;
@@ -4176,7 +4176,7 @@ textarea::selection {
 
 /* ---------------- 预算（扁平：黄进度条 + 一行数字） ---------------- */
 
-/* v3.0：预算不再是一张卡，而是一条 4px 进度线 + 一行数字，压进首屏。 */
+/* 本轮：预算不再是一张卡，而是一条 4px 进度线 + 一行数字，压进首屏。 */
 .s-home-budget {
   display: block;
   box-sizing: border-box;
@@ -4628,7 +4628,7 @@ textarea::selection {
 }
 
 /* ---------- 摘要条：当前分类 + 金额大数字（R6·2.46.0：金额区 56→88px，金额 28→48px 成主角） ---------- */
-/* v3.0：分类升为顶部独立一行，金额左对齐 48px——所有左沿都落在 16px。 */
+/* 本轮：分类升为顶部独立一行，金额左对齐 48px——所有左沿都落在 16px。 */
 .s-add-draft {
   display: flex;
   flex-direction: column;
@@ -4665,7 +4665,7 @@ textarea::selection {
   inset: -8px 0;
 }
 
-/* v3.0：分类名由 13px 辅助信息升为 20/600 的一行，图标 28px。 */
+/* 本轮：分类名由 13px 辅助信息升为 20/600 的一行，图标 28px。 */
 .s-add-draft__cat .s-add-draft__ico { width: 28px; height: 28px; }
 .s-add-draft__cat .s-add-draft__name { font-size: var(--fs-title-3); font-weight: 600; color: var(--c-text); }
 
@@ -4694,7 +4694,7 @@ textarea::selection {
   color: var(--c-text);
 }
 
-/* v3.0 金额：左对齐（与分类名共用 16px 左沿），48/600 是这一页唯一主角 */
+/* 本轮 金额：左对齐（与分类名共用 16px 左沿），48/600 是这一页唯一主角 */
 .s-add-draft__amt {
   flex: 0 1 auto;
   align-self: flex-start;
@@ -6599,7 +6599,7 @@ textarea::selection {
   padding-bottom: var(--sp-6);
 }
 
-/* v3.0 R2：搜索范围条（流内，不进吸顶层） */
+/* 本轮 R2：搜索范围条（流内，不进吸顶层） */
 .s-ledger-scope {
   display: flex;
   align-items: center;
@@ -8244,7 +8244,7 @@ textarea::selection {
 
 .s-insights-reset:active { background: var(--c-fill-press); }
 
-/* v3.0：账期范围与收支类型两控件等高 44（命中区也到 44），消除 36/32 的错位。 */
+/* 本轮：账期范围与收支类型两控件等高 44（命中区也到 44），消除 36/32 的错位。 */
 .s-insights-range,
 .s-insights-kind {
   min-height: 44px;
@@ -9285,7 +9285,7 @@ textarea::selection {
 /* 卡距收紧、标题退后：让数字和结论说话，卡片标题只做分区 */
 .s-insights-content { gap: var(--sp-3); }
 .s-insights-mod { gap: var(--sp-2); }
-/* v3.0：模块标题 12 → 14，不再小于它下面的图例正文（13）。 */
+/* 本轮：模块标题 12 → 14，不再小于它下面的图例正文（13）。 */
 .s-insights-mod__title { font-size: var(--fs-footnote); line-height: var(--lh-footnote); color: var(--c-text-2); font-weight: 600; }
 /* 摘要 2×2 指标格；环比作支出格副行，储蓄率收进第四格 */
 .s-insights-sum__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
@@ -20704,7 +20704,7 @@ textarea::selection {
  * 契约锚点：
  *  - CONTRACT §6.2 余额公式唯一实现：accountBalanceCents / accountBalanceAt / netWorthCents / bookMonthTotals；
  *  - CONTRACT §6.4 统计签名：monthSummary / trend / mom / categoryRank / accountComposition / calendarHeatmap / budgetProgress / goalProgress
- *    （v3.0 删零消费者导出 yearSummary / timeDistribution / bookOverview / budgetUsage / heatmapData / topNotes）；
+ *    （本轮 删零消费者导出 yearSummary / timeDistribution / bookOverview / budgetUsage / heatmapData / topNotes）；
  *  - CONTRACT §9 B8：信用卡可用额度 creditAvailable（未设额度返回 hasLimit:false + label "未设额度"）。
  * 设计约束：
  *  - 纯函数：不写库、不改入参、不发请求；输入 db（或实体数组），输出普通对象，可直接喂 XZB.ui.charts。

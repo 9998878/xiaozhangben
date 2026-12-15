@@ -750,7 +750,7 @@
     return false;
   }
 
-  /* ---------------- v3.0 备份健康度（R1） ----------------
+  /* ---------------- 本轮 备份健康度（R1） ----------------
      只记两个本机 prefs 键（不进备份 payload）：上次 JSON 导出时刻与当时的流水笔数。
      iOS 主屏删图标即清空本机存储，唯一的活路是手机外副本——所以只提醒、不弹窗。 */
   var BACKUP_AT_KEY = 'backup.lastExportAt';
@@ -1284,7 +1284,7 @@
       body.appendChild(noteBlock('当前是临时保存，关闭页面后数据会丢失，请先导出备份。', 's-settings-overview__warn'));
     }
 
-    /* v3.0 R1：两个条件同时成立才多一行轻提示（不弹窗、不抢主操作）。 */
+    /* 本轮 R1：两个条件同时成立才多一行轻提示（不弹窗、不抢主操作）。 */
     var lastAt = prefsGet(ctx, BACKUP_AT_KEY, '');
     var lastCount = prefsGet(ctx, BACKUP_COUNT_KEY, null);
     if (backupNeedsReminder(lastAt, lastCount, counts.transactions, Date.now())) {

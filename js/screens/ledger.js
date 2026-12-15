@@ -785,7 +785,7 @@
     var parts = [
       catName,
       String(tx.note || ''),
-      /* v3.0 R2：标签也进入搜索文本（原先只在详情展示，搜不到） */
+      /* 本轮 R2：标签也进入搜索文本（原先只在详情展示，搜不到） */
       Array.isArray(tx.tags) ? tx.tags.join(' ') : '',
       from,
       to,
@@ -812,7 +812,7 @@
   function applyFilters(st) {
     var out = [];
     var list = st.all;
-    /* v3.0 R2：scope=all 只在搜索有词时生效，跳过月份闸门；结果上限 200 条，避免一次铺几千行。 */
+    /* 本轮 R2：scope=all 只在搜索有词时生效，跳过月份闸门；结果上限 200 条，避免一次铺几千行。 */
     var allTime = st.scopeAll === true && !!String(st.query || '').trim();
     for (var i = 0; i < list.length; i += 1) {
       var tx = list[i];
@@ -1063,7 +1063,7 @@
     if (urlDate && !urlMonth) { urlMonth = urlDate.slice(0, 7); }
     var urlFlag = raw.flag === 'reimburse';      /* [D4-6] 只能打开，不能关闭 */
     var urlCa = raw.ca && raw.ca !== '' ? raw.ca : '';   /* [D4-4] 空串视为未提供 */
-    var urlScopeAll = raw.scope === 'all';       /* v3.0 R2：非法值回落本月 */
+    var urlScopeAll = raw.scope === 'all';       /* 本轮 R2：非法值回落本月 */
 
     /* [D4-10] 同一五键指纹的重绘（ctx.rerender / 路由重建）恒以 persisted 为准，URL 不再二次覆盖 */
     var seed = defaults;
@@ -1168,7 +1168,7 @@
       iconNode('chevron-down', 14)
     ]);
     /* 收支结余从三列汇总卡收成一行灰字（鲨鱼式两层头部） */
-    /* v3.0：月行右侧不再重复「支 ¥x · 收 ¥y」（头部已是唯一主角），
+    /* 本轮：月行右侧不再重复「支 ¥x · 收 ¥y」（头部已是唯一主角），
        收敛为「统计」文字入口，保留进统计页的路径与 44 命中区。 */
     var statText = el('span', { className: 's-ledger-stats-link__text u-tabular', text: '统计' });
     /* [D2-6] ④ 嵌入态不渲染 <a href="#/stats">（R26）：同 class 的 span，无 href、无 aria-label */
@@ -1223,7 +1223,7 @@
       chips.appendChild(chip);
       chipNodes[key] = chip;
     });
-    /* v3.0：待报销回到 chips 里当第 5 个可横滑 chip；工具位只留搜索+筛选两件，
+    /* 本轮：待报销回到 chips 里当第 5 个可横滑 chip；工具位只留搜索+筛选两件，
        让 4 个类型 chip 在 390px 下完整露出（D6：不迁进筛选面板、零行为变更）。 */
     var reimburseChip = el('button', {
       className: 's-ledger-chip s-ledger-chip--flag',
@@ -1414,7 +1414,7 @@
     }
   }
 
-  /* v3.0 R2：搜索范围条放在结果流内（不是吸顶层），吸顶条高度不变、日期头偏移不用重算。 */
+  /* 本轮 R2：搜索范围条放在结果流内（不是吸顶层），吸顶条高度不变、日期头偏移不用重算。 */
   function buildScope(st) {
     var box = el('div', { className: 's-ledger-scope' });
     box.appendChild(el('span', { className: 's-ledger-scope__label', text: '搜索范围' }));
@@ -2599,7 +2599,7 @@
         text: pair[1]
       });
       row.appendChild(value);
-      /* v3.0 R5：报销动作只挂这一处（body 属性行右侧），不进 footer（390px 下 4 颗按钮已溢出）。 */
+      /* 本轮 R5：报销动作只挂这一处（body 属性行右侧），不进 footer（390px 下 4 颗按钮已溢出）。 */
       if (pair[0] === '报销') {
         var act = el('button', {
           className: 's-ledger-detail__act',
@@ -2717,7 +2717,7 @@
     });
   }
 
-  /* v3.0 R5：报销状态闭环。只改状态字段、不生成收入流水（D8），撤销走既有 undo。 */
+  /* 本轮 R5：报销状态闭环。只改状态字段、不生成收入流水（D8），撤销走既有 undo。 */
   function setReimburseState(st, tx, next) {
     var app = appApi();
     var commit = (st && st.ctx && typeof st.ctx.commit === 'function') ? st.ctx.commit : (app && app.commit);
@@ -3318,7 +3318,7 @@
 
   /* ---------------- 汇总 / 标题 / chip ---------------- */
 
-  /* v3.0：一个汇总值只出现一次——月行右侧只留「统计」入口（buildHeader 里固定），
+  /* 本轮：一个汇总值只出现一次——月行右侧只留「统计」入口（buildHeader 里固定），
      不再把本月的支/收再写一遍。保留函数以维持 paint 节拍与 st.nodes.statText 契约。 */
   function renderSummary(st) {
     if (st && st.nodes && st.nodes.statText && !st.nodes.statText.textContent) {

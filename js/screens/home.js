@@ -349,7 +349,7 @@
     top.appendChild(assistantEntry);
     head.appendChild(top);
 
-    /* 第二行（v3.0）：本屏只回答一个问题——「这个月花了多少」。
+    /* 第二行（本轮升级）：本屏只回答一个问题——「这个月花了多少」。
        支出升为唯一主角（36px），收入/结余退成脚注；月份入口与账本名同处上方一行。
        保留 data-home-summary 钩子与 refs.month/income/expense 名字，让 refreshMonth
        与拿这些钩子的外部脚本继续工作，不制造第二条渲染路径。 */
@@ -363,7 +363,7 @@
     });
     meta.appendChild(monthText);
     meta.appendChild(el('span', { className: 's-home-head__book', text: bookName }));
-    /* v3.0：未设预算不再占一整张 44px 空卡，入口降为本行右侧 12px 文字链 */
+    /* 本轮：未设预算不再占一整张 44px 空卡，入口降为本行右侧 12px 文字链 */
     var budgetLink = el('a', {
       className: 's-home-head__budget-link',
       href: PLAN_HASH,
@@ -533,7 +533,7 @@
     return row;
   }
 
-  /* v3.0：未设预算不再渲染整张空卡，唯一入口是头部 meta 行的「设置预算」文字链。
+  /* 本轮：未设预算不再渲染整张空卡，唯一入口是头部 meta 行的「设置预算」文字链。
      仍保留 data-home-budget 契约名给已设置态的卡片，focus=budget 时若卡片缺席则聚焦头部链接。 */
   function buildBudget(view) {
     var budget = (view && view.budget) || {};

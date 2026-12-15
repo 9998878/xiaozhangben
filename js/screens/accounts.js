@@ -422,7 +422,7 @@
     sub.appendChild(t('span', 's-accounts-hero__sub-item', '资产合计 ' + fmt(fundCents)));
     sub.appendChild(t('span', 's-accounts-hero__sub-item', '负债合计 ' + fmt(debtCents)));
     card.appendChild(sub);
-    /* v3.0 R6-A：记账页不选账户（2.32.7 起），余额实际是「初始余额 + 默认账户流水 + 转账」，
+    /* 本轮 R6-A：记账页不选账户（2.32.7 起），余额实际是「初始余额 + 默认账户流水 + 转账」，
        与「净资产」字面含义有差距。只补一行口径说明，余额算法一字不改。 */
     card.appendChild(t('p', 's-accounts-hero__caliber',
       '余额 = 初始余额 + 流入 − 流出；日常支出记入默认账户。'));

@@ -72,7 +72,7 @@
     return XZB.app || XZB.App || null;
   }
 
-  /* v3.0 R3：连续补记的类型与地址。转账需要两个账户，不连续记，回落支出。 */
+  /* 本轮 R3：连续补记的类型与地址。转账需要两个账户，不连续记，回落支出。 */
   function repeatType(value) {
     return String(value || '') === 'income' ? 'income' : 'expense';
   }
@@ -422,7 +422,7 @@
         noteMax: noteMax
       }) : null;
     /* 日历补记（2.40.0）：#/add?date=YYYY-MM-DD 只预填日期，严格校验，编辑模式不生效。
-       v3.0 R3：仅 toast「再记一笔」会带 again=1 + date + type 沿用本条日期与收支类型，
+       本轮 R3：仅 toast「再记一笔」会带 again=1 + date + type 沿用本条日期与收支类型，
        其余入口（首页加号、tab、日历补记）一律不读 type、仍取今天与支出默认。 */
     var dateParam = !editing && context.params && context.params.date ? String(context.params.date) : '';
     var prefillDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dates.isValidDateStr(dateParam) ? dateParam : '';
@@ -3138,7 +3138,7 @@
           if (XZB.router && typeof XZB.router.go === 'function') {
             successOpts.action = {
               label: '再记一笔',
-              /* v3.0 R3：沿用本条日期与收支类型；金额/备注/标签/照片/报销清空由新建页初值保证 */
+              /* 本轮 R3：沿用本条日期与收支类型；金额/备注/标签/照片/报销清空由新建页初值保证 */
               onClick: function () { XZB.router.go(repeatHash(entity)); }
             };
           }

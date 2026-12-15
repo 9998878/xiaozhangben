@@ -7,7 +7,7 @@
  *       → 收支趋势（折线/柱状）→ 解读报告（生成→查看→存档，每日 0 点刷新）
  *       → 值得留意（本地规则）→ 行动建议 → 口径脚注（2.44.12 起体检卡退场）。
  * 契约：XZB.screens.register('stats', { title, subtitle, render, destroy })
- * 依赖：XZB.core.{dates,money,stats}、XZB.core.aiInsights（v3.0 起不再跑 XZB.core.audit 体检）；
+ * 依赖：XZB.core.{dates,money,stats}、XZB.core.aiInsights（本轮 起不再跑 XZB.core.audit 体检）；
  *       按需加载：XZB.core.assistant.llm（不在本屏 DEPS，首次点「生成解读」时 ensure）
  *       XZB.ui.{icons,kit,charts,sheet,toast}、XZB.app（含 reports 存档门面）
  * 硬规则：不碰 IndexedDB / localStorage；只读 ctx.db；金额一律整数分；
@@ -53,7 +53,7 @@
     TIP_MAX: 3,               /* 值得留意最多三条 */
     ACTION_MAX: 3,            /* 行动建议最多三条 */
     RANK_FOLDED: 5,           /* 结构清单默认前 5，展开看全部（原统计页排行口径） */
-    COLLECT_MONTHS: 24,       /* v3.0 R7：12m 档需要「前 12 个月」完整基期，故收集窗 24 个月 */
+    COLLECT_MONTHS: 24,       /* 本轮 R7：12m 档需要「前 12 个月」完整基期，故收集窗 24 个月 */
     DONUT_TOP: 5,             /* 环图前五类，其余合并「其他」 */
     LEGEND_TOP: 8,            /* 清单最多列出前八类，其余再合并「其他」 */
     LIST_LIMIT: 50,           /* 分类明细 Sheet 最多列出笔数 */
@@ -616,7 +616,7 @@
   function expenseDelta(report) {
     var current = report.win.totals.expenseCents;
     var prev = report.prev.totals.expenseCents;
-    /* v3.0 R7：12m 档的基期（前 12 个月）必须每月都有数据才给涨跌，
+    /* 本轮 R7：12m 档的基期（前 12 个月）必须每月都有数据才给涨跌，
        否则 10 个月账本会得到几百 % 的假结论。门控只落这一处，四个消费方自动一致。 */
     if (report.range.key === '12m' &&
       !(report.prev && report.prev.months && monthsHaveData(report, report.prev.months))) {
@@ -1290,7 +1290,7 @@
         /* R11（2.47.0）：196 → 168，与 .s-insights-donut__chart 的 min-height 保持一致 */
         height: 168,
         thickness: 22,
-        /* v3.0 一个数只出现一次：环心不再重复总支出（摘要已有主角），改显示分类数 */
+        /* 本轮 一个数只出现一次：环心不再重复总支出（摘要已有主角），改显示分类数 */
         centerSub: folded.length + ' 类',
         ariaLabel: kindName() + '分类构成，共 ' + folded.length + ' 类'
       });
@@ -1797,7 +1797,7 @@
       incCell.appendChild(el('span', { className: 's-insights-sum__sub', text: '结余 ' + fmt(net) }));
       grid.appendChild(incCell);
     } else {
-      /* v3.0 R7：无收入的月份不渲染 ¥0.00 空壳格，改由笔数补位，2×2 不留空格。 */
+      /* 本轮 R7：无收入的月份不渲染 ¥0.00 空壳格，改由笔数补位，2×2 不留空格。 */
       var countCell = el('div', { className: 's-insights-sum__cell' });
       countCell.appendChild(el('span', { className: 's-insights-sum__label', text: '笔数' }));
       var countValue = el('span', { className: 's-insights-sum__value u-tabular' });
@@ -2722,7 +2722,7 @@
   function paintCards(report) {
     /* 2.44.11：支出结构主导——摘要扁条置顶，结构卡紧随其后占最大面积；
        核心结论移到趋势之后。2.44.12：体检卡退场（误报多、信息价值低）；
-       v3.0：报告存档不再采集体检数据（旧存档里的 audit 字段仍兼容，不渲染） */
+       本轮：报告存档不再采集体检数据（旧存档里的 audit 字段仍兼容，不渲染） */
     S.contentEl.appendChild(summaryCard(report));
     var reimburse = buildReimburseCard(report);
     if (reimburse) { S.contentEl.appendChild(reimburse); }
