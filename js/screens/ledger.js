@@ -2548,7 +2548,10 @@
     /* 备注必须是完整文本（SPEC N4.8 / N5.x）：不截断、不折成摘要，换行由 __val 的 word-break 承担 */
     if (tx.note) { lines.push(['备注', String(tx.note)]); }
     if (Array.isArray(tx.tags) && tx.tags.length) { lines.push(['标签', '#' + tx.tags.join(' #')]); }
-    if (tx.reimburse === 'pending') { lines.push(['报销', '待报销（垫付）']); }
+    var reimburseState = tx.type === 'expense' ? String(tx.reimburse || 'none') : 'none';
+    if (reimburseState === 'pending' || reimburseState === 'done') {
+      lines.push(['报销', reimburseState === 'done' ? '已报销' : '待报销（垫付）']);
+    }
     var list = el('div', { className: 's-ledger-detail__list' });
     lines.forEach(function (pair) {
       var row = el('div', { className: 's-ledger-detail__row' });
@@ -2558,6 +2561,18 @@
         text: pair[1]
       });
       row.appendChild(value);
+      /* v3.0 R5：报销动作只挂这一处（body 属性行右侧），不进 footer（390px 下 4 颗按钮已溢出）。 */
+      if (pair[0] === '报销') {
+        var act = el('button', {
+          className: 's-ledger-detail__act',
+          type: 'button',
+          text: reimburseState === 'done' ? '撤销' : '标记已报销'
+        });
+        act.addEventListener('click', function () {
+          setReimburseState(st, tx, reimburseState === 'done' ? 'pending' : 'done');
+        });
+        row.appendChild(act);
+      }
       list.appendChild(row);
     });
     body.appendChild(list);
@@ -2661,6 +2676,48 @@
       });
     }, function () {
       toast('复制失败，请重试', { type: 'danger' });
+    });
+  }
+
+  /* v3.0 R5：报销状态闭环。只改状态字段、不生成收入流水（D8），撤销走既有 undo。 */
+  function setReimburseState(st, tx, next) {
+    var app = appApi();
+    var commit = (st && st.ctx && typeof st.ctx.commit === 'function') ? st.ctx.commit : (app && app.commit);
+    if (typeof commit !== 'function' || !tx || !tx.id) {
+      toast('操作失败，请重试', { type: 'danger' });
+      return Promise.resolve(false);
+    }
+    var nowIso = dates && typeof dates.nowIso === 'function' ? dates.nowIso() : new Date().toISOString();
+    var txId = String(tx.id);
+    var pending = commit(function (working) {
+      var list = working && working.transactions ? working.transactions : null;
+      if (!list) { return { abort: true, code: 'E_STORE_TX' }; }
+      for (var i = 0; i < list.length; i += 1) {
+        if (list[i] && list[i].id === txId) {
+          list[i].reimburse = next;
+          list[i].reimburseAt = next === 'done' ? nowIso : (list[i].reimburseAt || null);
+          return { value: { id: txId } };
+        }
+      }
+      return { abort: true, code: 'E_TX_NOT_FOUND' };
+    }, { label: next === 'done' ? '标记已报销' : '撤销报销' });
+    return Promise.resolve(pending).then(function (result) {
+      if (!result || !result.ok) {
+        toast('操作失败，请重试', { type: 'danger' });
+        return false;
+      }
+      toast(next === 'done' ? '已标记报销' : '已撤销报销', {
+        type: 'success',
+        action: {
+          label: '撤销',
+          onClick: function () { if (app && typeof app.undo === 'function') { app.undo(); } }
+        }
+      });
+      if (sheetApi() && typeof sheetApi().close === 'function') { sheetApi().close('reimburse'); }
+      return true;
+    }, function () {
+      toast('操作失败，请重试', { type: 'danger' });
+      return false;
     });
   }
 

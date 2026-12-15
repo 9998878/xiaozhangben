@@ -7884,6 +7884,20 @@ textarea::selection {
   word-break: break-all;
 }
 
+.s-ledger-detail__act {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: none;
+  color: var(--c-tint-soft-text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-footnote);
+  font-weight: var(--fw-semibold);
+  text-decoration: underline;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* 照片区读取失败时的重试：JS 只在 failed 时取消 hidden，与 __val 同排、不参与压缩 */
 .s-ledger-detail__retry {
   flex: none;
