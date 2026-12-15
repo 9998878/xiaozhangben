@@ -101,7 +101,8 @@ test('1.5 零值态用既有 --c-money-dim 弱化（2.47.0 复核改判）', fun
   check(/color:\s*var\(--c-money-dim\)/.test(css), '零值态应为 --c-money-dim');
   check(css.indexOf('--c-text-3') < 0, '不应再退回 --c-text-3');
   /* 令牌必须真实存在（浅 / 深两处），否则零值态会掉成继承色 */
-  check(/--c-money-dim:\s*#0000005C/.test(INDEX_HTML), '浅色 --c-money-dim 应为 #0000005C');
+  /* 2.48.0 对比度修复：浅色 #0000005C（2.50:1）→ #00000073（3.32:1），48px 大字过 3:1 */
+  check(/--c-money-dim:\s*#00000073/.test(INDEX_HTML), '浅色 --c-money-dim 应为 #00000073');
   check(/--c-money-dim:\s*#FFFFFF5C/.test(INDEX_HTML), '深色 --c-money-dim 应为 #FFFFFF5C');
 });
 

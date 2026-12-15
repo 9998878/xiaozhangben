@@ -105,7 +105,7 @@
   --c-text: #1A1A1A;
   --c-text-2: #48484A;
   /* 二级/三级说明文字：白底对比度门槛 4.5:1（原 #9A9A9A=2.81、#B5B5B5=2.05 均不达标） */
-  --c-text-3: #6E6E73;          /* 白底 5.07:1，页面底 #F6F6F6 上 4.69:1 */
+  --c-text-3: #636366;          /* 白底 5.99:1，页面底 #F6F6F6 上 5.54:1 */
   --c-text-4: #767676;          /* 白底 4.54:1（仅用于卡片白底上的最弱说明，不要再放到灰底） */
   --c-tint: #FFCE00;
   --c-tint-press: #F5C400;
@@ -113,14 +113,16 @@
   --c-tint-soft-strong: #FFEDA6;
   --c-on-tint: #1A1A1A;
   --c-tint-soft-text: #8A6D00;
-  --c-expense: #F5483B;
-  --c-income: #22B07D;
+  --c-expense: #C0281C;
+  --c-income: #0E7C55;
   --c-warn: #A85500;
   --c-warn-soft: #FFF4E0;
-  --c-danger: #F5483B;
+  --c-info: #1D4ED8;
+  --c-info-soft: #1D4ED81F;
+  --c-danger: #C0281C;
   --c-danger-pressed: #D93A2E;
   --c-danger-soft: #FEECEA;
-  --c-success: #22B07D;
+  --c-success: #0E7C55;
   --c-success-soft: #E3F7EE;
   /* 行内编辑保存成功的行高亮（2.43.0）：深色主题另有柔化值，不再硬编码亮黄 */
   --c-flash: #FFF6C2;
@@ -143,12 +145,13 @@
   --c-chart-grid: #EEEEEE;
   --c-ring-track: #EDEDED;
   --c-focus: #1A1A1A;
+  --c-focus-on-accent: #1A1A1A;  /* 黄底上的焦点环：两主题恒深色，只在浅色 :root 定义 */
 
   /* ---------- 层级：描边 / 纸面（鲨鱼风 · 无英雄卡） ---------- */
   --c-stroke: #00000010;
   --c-stroke-strong: #0000001C;
   --c-bg-elev-2: #FAFAFA;
-  --c-money-dim: #0000005C;
+  --c-money-dim: #00000073;
 
   /* ---------- 阴影：扁平化（普通卡近乎无影，浮层才配投影） ---------- */
   --shadow-float: 0 12px 34px -10px #00000033, 0 2px 6px #00000014;
@@ -466,6 +469,8 @@
   --c-danger: #FF5A4E;
   --c-danger-pressed: #E0483C;
   --c-danger-soft: #FF5A4E26;
+  --c-info: #60A5FA;
+  --c-info-soft: #60A5FA1F;
   --c-success: #2AC98B;
   --c-success-soft: #2AC98B26;
   --c-flash: #4A431C;
@@ -558,6 +563,8 @@
     --c-danger: #FF5A4E;
     --c-danger-pressed: #E0483C;
     --c-danger-soft: #FF5A4E26;
+    --c-info: #60A5FA;
+    --c-info-soft: #60A5FA1F;
     --c-success: #2AC98B;
     --c-success-soft: #2AC98B26;
     --c-flash: #4A431C;
@@ -3747,6 +3754,11 @@ textarea::selection {
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
 }
 
+/* 弹层根不是可聚焦语义目标：去掉 :focus-visible 描边（避免贴住弹层上沿） */
+.c-sheet:focus-visible {
+  outline: none;
+}
+
 /* 中央记账按钮直径走 --size-compose(52px)（§2.3） */
 .c-tabbar__compose-dot {
   width: var(--size-compose);
@@ -4058,7 +4070,7 @@ textarea::selection {
 
 /* 黄色是浅底，焦点环必须换成深色可读色，不能沿用默认 --c-focus */
 .s-home-head__books:focus-visible {
-  outline: var(--focus-width) solid var(--c-focus);
+  outline: var(--focus-width) solid var(--c-focus-on-accent);
   outline-offset: calc(var(--focus-offset) * -1);
 }
 
@@ -4087,7 +4099,7 @@ textarea::selection {
 }
 
 .s-home-head__spacer:focus-visible {
-  outline: var(--focus-width) solid var(--c-focus);
+  outline: var(--focus-width) solid var(--c-focus-on-accent);
   outline-offset: calc(var(--focus-offset) * -1);
 }
 
@@ -13641,9 +13653,9 @@ textarea::selection {
 
     .app-title:focus-visible,
     .app-nav__title:focus-visible {
-      outline: 2px solid var(--c-focus);
-      outline-offset: 3px;
-      border-radius: 8px;
+      outline: none;
+      text-decoration: underline 2px var(--c-focus);
+      text-underline-offset: 6px;
     }
 
     .app-tabbar a {
