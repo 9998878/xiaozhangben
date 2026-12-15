@@ -1,11 +1,12 @@
 'use strict';
 /*
  * tests/ledger-chips-row.test.js
- * R1（2.46.0）：首页内嵌明细区的「筛选 / 搜索 / 待报销」三个工具位移出横向滚动区，固定常驻。
+ * R1（2.46.0）：首页内嵌明细区的工具位移出横向滚动区，固定常驻。
+ * v3.0（D6）：工具位收窄为「搜索 / 筛选」两件；待报销作为第 5 个可滚 chip 回到 chips（零行为变更）。
  *
  * 口径契约：
- *   - 新增 .s-ledger-chipsrow（flex 行）= .s-ledger-chips（只剩类型 chips，可横滑）+ .s-ledger-tools（工具位，不滚动）。
- *   - 工具位（searchBtn / reimburseChip / filterBtn）**不在** chips 子树内。
+ *   - .s-ledger-chipsrow（flex 行）= .s-ledger-chips（类型 chips + 待报销，可横滑）+ .s-ledger-tools（工具位，不滚动）。
+ *   - 工具位（searchBtn / filterBtn）**不在** chips 子树内；reimburseChip 在 chips 内。
  *   - chips 仍是 overflow-x:auto（横滑能力保留）+ 右侧渐隐 mask（滚动提示）。
  *   - activebar 的插入点是 chipsRow.nextSibling（.s-ledger-bar 是 display:contents，
  *     activebar 是 position:sticky; z-index:3，插进 flex 行内部层级与绘制顺序全错）。
@@ -238,24 +239,25 @@ test('1.1 chipsRow 存在，chips 与 tools 均为其子节点', function () {
   check(contains(row, st.nodes.tools), 'tools 在 chipsRow 子树内');
 });
 
-test('1.2 工具位（搜索/待报销/筛选）不在 chips 子树内', function () {
+test('1.2 工具位（搜索/筛选）不在 chips 子树内，待报销回 chips（v3.0 D6）', function () {
   const st = makeSt();
   buildHeader(st);
   check(!contains(st.nodes.chips, st.nodes.searchBtn), 'searchBtn 仍在 chips 内');
-  check(!contains(st.nodes.chips, st.nodes.reimburseChip), 'reimburseChip 仍在 chips 内');
+  check(contains(st.nodes.chips, st.nodes.reimburseChip), 'reimburseChip 应回到 chips（第 5 个可滚 chip）');
   check(!contains(st.nodes.chips, st.nodes.filterBtn), 'filterBtn 仍在 chips 内');
   check(contains(st.nodes.tools, st.nodes.searchBtn), 'searchBtn 不在 tools 内');
-  check(contains(st.nodes.tools, st.nodes.reimburseChip), 'reimburseChip 不在 tools 内');
+  check(!contains(st.nodes.tools, st.nodes.reimburseChip), 'reimburseChip 不应再占工具位');
   check(contains(st.nodes.tools, st.nodes.filterBtn), 'filterBtn 不在 tools 内');
 });
 
-test('1.3 chips 只剩 4 个类型 chip（工具位不再混排）', function () {
+test('1.3 chips 含 4 个类型 chip + 末尾待报销；工具位仅搜索/筛选', function () {
   const st = makeSt();
   buildHeader(st);
   const chips = st.nodes.chips.children.filter((n) => String(n.className || '').indexOf('s-ledger-chip') >= 0);
-  checkEq(chips.length, 4, '类型 chip 数量');
-  checkEq(chips.map((n) => n.textContent).join('/'), '全部/支出/收入/转账', '类型 chip 文案与顺序');
+  checkEq(chips.length, 5, 'chip 数量（4 类型 + 待报销）');
+  checkEq(chips.map((n) => n.textContent).join('/'), '全部/支出/收入/转账/待报销', 'chip 文案与顺序');
   checkEq(chips[0].attrs['data-type'], 'all', 'data-type 保留');
+  checkEq(st.nodes.tools.children.length, 2, '工具位只剩搜索与筛选');
 });
 
 test('1.4 chips 保留 aria-label="快速筛选"，tools 是 role="group"', function () {

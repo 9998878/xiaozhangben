@@ -1157,7 +1157,9 @@
       iconNode('chevron-down', 14)
     ]);
     /* 收支结余从三列汇总卡收成一行灰字（鲨鱼式两层头部） */
-    var statText = el('span', { className: 's-ledger-stats-link__text u-tabular', text: '' });
+    /* v3.0：月行右侧不再重复「支 ¥x · 收 ¥y」（头部已是唯一主角），
+       收敛为「统计」文字入口，保留进统计页的路径与 44 命中区。 */
+    var statText = el('span', { className: 's-ledger-stats-link__text u-tabular', text: '统计' });
     /* [D2-6] ④ 嵌入态不渲染 <a href="#/stats">（R26）：同 class 的 span，无 href、无 aria-label */
     var statsLink = st.embedded
       ? el('span', { className: 's-ledger-stats-link s-ledger-summary' }, [statText])
@@ -1210,12 +1212,15 @@
       chips.appendChild(chip);
       chipNodes[key] = chip;
     });
+    /* v3.0：待报销回到 chips 里当第 5 个可横滑 chip；工具位只留搜索+筛选两件，
+       让 4 个类型 chip 在 390px 下完整露出（D6：不迁进筛选面板、零行为变更）。 */
     var reimburseChip = el('button', {
       className: 's-ledger-chip s-ledger-chip--flag',
       type: 'button',
       'aria-pressed': 'false',
       text: '待报销'
     });
+    chips.appendChild(reimburseChip);
 
     var filterBtn = el('button', {
       className: 's-ledger-filter',
@@ -1226,7 +1231,6 @@
     filterBtn.appendChild(badge);
     /* 工具位固定在 chips 行右侧，不参与横向滚动（原先 append 到 chips 里） */
     tools.appendChild(searchBtn);
-    tools.appendChild(reimburseChip);
     tools.appendChild(filterBtn);
     chipsRow.appendChild(chips);
     chipsRow.appendChild(tools);
@@ -3219,9 +3223,12 @@
 
   /* ---------------- 汇总 / 标题 / chip ---------------- */
 
+  /* v3.0：一个汇总值只出现一次——月行右侧只留「统计」入口（buildHeader 里固定），
+     不再把本月的支/收再写一遍。保留函数以维持 paint 节拍与 st.nodes.statText 契约。 */
   function renderSummary(st) {
-    var totals = totalsOf(st.filtered);
-    st.nodes.statText.textContent = '支 ' + fmt(totals.expense) + ' · 收 ' + fmt(totals.income);
+    if (st && st.nodes && st.nodes.statText && !st.nodes.statText.textContent) {
+      st.nodes.statText.textContent = '统计';
+    }
   }
 
   function renderChips(st) {

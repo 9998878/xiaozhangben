@@ -349,22 +349,52 @@
     top.appendChild(assistantEntry);
     head.appendChild(top);
 
-    /* 第二行：当前年月 / 收入 / 支出，三列等分 */
+    /* 第二行（v3.0）：本屏只回答一个问题——「这个月花了多少」。
+       支出升为唯一主角（36px），收入/结余退成脚注；月份入口与账本名同处上方一行。
+       保留 data-home-summary 钩子与 refs.month/income/expense 名字，让 refreshMonth
+       与拿这些钩子的外部脚本继续工作，不制造第二条渲染路径。 */
     var sum = el('div', { className: 's-home-head__summary' });
     sum.setAttribute('data-home-summary', '1');
 
-    var monthCol = el('div', { className: 's-home-head__col s-home-head__col--month' });
+    var meta = el('div', { className: 's-home-head__meta' });
     var monthText = el('span', {
       className: 's-home-head__label',
-      text: monthLabel(month) || '本月'
+      text: (monthLabel(month) || '本月') + ' · 本月支出'
     });
-    monthCol.appendChild(monthText);
-    monthCol.appendChild(el('span', { className: 's-home-head__book', text: bookName }));
-    sum.appendChild(monthCol);
+    meta.appendChild(monthText);
+    meta.appendChild(el('span', { className: 's-home-head__book', text: bookName }));
+    /* v3.0：未设预算不再占一整张 44px 空卡，入口降为本行右侧 12px 文字链 */
+    var budgetLink = el('a', {
+      className: 's-home-head__budget-link',
+      href: PLAN_HASH,
+      'aria-label': '本月未设置预算，去设置本月预算'
+    });
+    budgetLink.appendChild(document.createTextNode('设置预算'));
+    meta.appendChild(budgetLink);
+    if (view) { view.budgetLink = budgetLink; }
+    var hasBudget = !!(view && view.budget && Number(view.budget.totalCents) > 0);
+    budgetLink.hidden = hasBudget;
+    sum.appendChild(meta);
 
-    var refs = { month: monthText };
-    sum.appendChild(summaryColumn('收入', summary.incomeCents, 'income', refs));
-    sum.appendChild(summaryColumn('支出', summary.expenseCents, 'expense', refs));
+    var hero = el('div', { className: 's-home-head__hero' });
+    var expenseValue = el('span', { className: 's-home-head__value' });
+    expenseValue.appendChild(moneyNode(Math.abs(Number(summary.expenseCents) || 0)));
+    fitValueClass(expenseValue);
+    hero.appendChild(expenseValue);
+    sum.appendChild(hero);
+
+    var refs = { month: monthText, expense: expenseValue };
+    var foot = el('p', { className: 's-home-head__foot' });
+    foot.appendChild(el('span', { text: '收入 ' }));
+    var incomeValue = el('span', { className: 's-home-head__foot-num' });
+    incomeValue.appendChild(moneyNode(Math.abs(Number(summary.incomeCents) || 0)));
+    foot.appendChild(incomeValue);
+    foot.appendChild(el('span', { text: ' · 结余 ' }));
+    refs.balance = el('span', { className: 's-home-head__foot-num' });
+    refs.balance.appendChild(moneyNode(Number(summary.netCents) || 0));
+    foot.appendChild(refs.balance);
+    refs.income = incomeValue;
+    sum.appendChild(foot);
     head.appendChild(sum);
     if (view) { view.head = refs; }
     return head;
@@ -503,24 +533,12 @@
     return row;
   }
 
-  /* 未设预算：只留一个「设置本月预算」入口，不显示 0 元 / 0% 的假进度。
-     入口直达 #/plan 预算页，与预算卡（已设置态）互斥，全首页只有一处预算入口。 */
-  function buildBudgetBlank() {
-    var card = el('a', {
-      className: 's-home-budget s-home-budget--blank c-pressable',
-      href: PLAN_HASH,
-      'data-home-budget': '1',
-      'aria-label': '本月未设置预算，去设置本月预算'
-    });
-    card.appendChild(el('span', { className: 's-home-budget__title', text: '本月预算' }));
-    card.appendChild(el('span', { className: 's-home-budget__remain', text: '设置本月预算' }));
-    return card;
-  }
-
+  /* v3.0：未设预算不再渲染整张空卡，唯一入口是头部 meta 行的「设置预算」文字链。
+     仍保留 data-home-budget 契约名给已设置态的卡片，focus=budget 时若卡片缺席则聚焦头部链接。 */
   function buildBudget(view) {
     var budget = (view && view.budget) || {};
     var totalCents = Number(budget.totalCents) || 0;
-    if (totalCents <= 0) { return buildBudgetBlank(view); }
+    if (totalCents <= 0) { return null; }
 
     var spentCents = Number(budget.spentCents) || 0;
     var remainingCents = totalCents - spentCents;
@@ -745,13 +763,20 @@
     view.month = next;
 
     if (view.head && view.head.month) {
-      view.head.month.textContent = monthLabel(next) || '本月';
+      view.head.month.textContent = (monthLabel(next) || '本月') + ' · 本月支出';
     }
     var summary = readSummary(view.db, next, view.scope);
     paintValue(view.head && view.head.income, summary.incomeCents);
     paintValue(view.head && view.head.expense, summary.expenseCents);
+    if (view.head && view.head.balance) {
+      while (view.head.balance.firstChild) { view.head.balance.removeChild(view.head.balance.firstChild); }
+      view.head.balance.appendChild(moneyNode(Number(summary.netCents) || 0));
+    }
 
     view.budget = readBudget(view.db, next, view.scope);
+    if (view.budgetLink) {
+      view.budgetLink.hidden = Number(view.budget.totalCents) > 0;
+    }
     var prev = view.budgetCard;
     var nextCard = buildBudget(view);
     if (prev && prev.parentNode) {
@@ -1256,12 +1281,14 @@
 
     /* 从解读页「调整预算」返回：#/home?focus=budget 把预算卡滚到视野并聚焦。
        延后一帧：router 在 render 返回后才把 root 挂进 .app-screen。 */
-    if (String(params.focus || '') === 'budget' && view.budgetCard) {
+    if (String(params.focus || '') === 'budget') {
       global.setTimeout(function () {
-        if (view.dead || view.destroyed || !view.budgetCard) { return; }
-        try { view.budgetCard.focus(); } catch (error) { warn('[home] 预算卡聚焦失败', error); }
-        if (typeof view.budgetCard.scrollIntoView === 'function') {
-          view.budgetCard.scrollIntoView({ block: 'center', behavior: 'auto' });
+        if (view.dead || view.destroyed) { return; }
+        var target = view.budgetCard || view.budgetLink;
+        if (!target) { return; }
+        try { target.focus(); } catch (error) { warn('[home] 预算入口聚焦失败', error); }
+        if (typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ block: 'center', behavior: 'auto' });
         }
       }, 0);
     }

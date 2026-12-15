@@ -369,13 +369,13 @@ test('4.3 90 笔样本：多笔日小计金额与该日各类合计一致（口�
 
 section('用例 5：分组头结构不变量与接线');
 
-test('5.1 .s-ledger-day__head 仍是 sticky + 固定 28px + space-between（隐藏小计不改盒模型）', function () {
+test('5.1 .s-ledger-day__head 仍是 sticky + 固定 24px + space-between（v3.0 收紧 4px）', function () {
   const block = /\.s-ledger-day__head\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
   check(block, 'index.html 找不到 .s-ledger-day__head 规则');
   const css = block[1];
   check(/position:\s*sticky/.test(css), 'position: sticky');
   check(/z-index:\s*2/.test(css), 'z-index: 2');
-  check(/height:\s*28px/.test(css), 'height: 28px');
+  check(/height:\s*24px/.test(css), 'height: 24px');
   check(/justify-content:\s*space-between/.test(css), 'justify-content: space-between');
   check(/display:\s*flex/.test(css), 'display: flex');
 });

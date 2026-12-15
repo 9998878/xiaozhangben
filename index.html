@@ -403,6 +403,7 @@
   --fs-brand: 20px;
   --fw-brand: 600;
   --fs-summary: 34px;
+  --fs-hero: 36px;              /* v3.0 单屏唯一主角数字（首页支出 / 统计本期支出） */
   --fw-summary: 600;
   --fs-summary-min: 28px;
   --fs-summary-2: 24px;          /* 汇总金额降档：10 字符 */
@@ -4103,32 +4104,26 @@ textarea::selection {
   outline-offset: calc(var(--focus-offset) * -1);
 }
 
-/* 月度汇总：三列等分，列间距与列表行共用 --sp-col */
+/* v3.0 月度汇总：一个主角 + 一句脚注。同值只出现一次，收入/结余退成说明文字。 */
 .s-home-head__summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: var(--sp-col);
-  margin-top: var(--sp-5);
-}
-
-.s-home-head__col {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  margin-top: var(--sp-3);
+}
+
+.s-home-head__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
   min-width: 0;
 }
 
-.s-home-head__col--income,
-.s-home-head__col--expense {
-  align-items: flex-end;
-  text-align: right;
-}
-
-/* 月份 + 账本名列（home.js:266，摘要行第一列）：信息密度低于收支数字，
-   只在自身范围内靠左，不与「收入 / 支出」两列共用对齐轴 */
-.s-home-head__col--month {
-  align-items: flex-start;
-  text-align: left;
+.s-home-head__hero {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin-top: var(--sp-1);
 }
 
 .s-home-head__label {
@@ -4145,17 +4140,31 @@ textarea::selection {
 .s-home-head__book {
   max-width: 100%;
   overflow: hidden;
-  font-size: var(--fs-summary);
-  line-height: 1.1;
-  font-weight: var(--fw-summary);
+  font-size: var(--fs-hero);
+  line-height: 40px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .s-home-head__book {
-  font-size: var(--fs-row);
-  font-weight: var(--fw-row);
+  font-size: var(--fs-footnote);
+  font-weight: var(--fw-regular);
+  opacity: 0.8;
+}
+
+.s-home-head__foot {
+  margin: 0;
+  color: var(--c-on-tint);
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  opacity: 0.86;
+  font-variant-numeric: tabular-nums;
+}
+
+.s-home-head__foot-num {
+  font-weight: var(--fw-semibold);
 }
 
 /* .c-money 自带段落级字号，金额列统一压成汇总字号 */
@@ -4167,19 +4176,15 @@ textarea::selection {
 
 /* ---------------- 预算（扁平：黄进度条 + 一行数字） ---------------- */
 
+/* v3.0：预算不再是一张卡，而是一条 4px 进度线 + 一行数字，压进首屏。 */
 .s-home-budget {
   display: block;
   box-sizing: border-box;
-  margin: var(--sp-block-lg) var(--sp-page) 0;
-  padding: var(--sp-3) var(--sp-4);
-  border: var(--hairline) solid var(--c-stroke);
-  border-radius: var(--r-card);
-  background: var(--c-bg-elev);
-  box-shadow: none;
+  margin: var(--sp-2) var(--sp-page) 0;
+  padding: 0;
   color: var(--c-text);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--dur-base) var(--ease-standard);
 }
 
 .s-home-budget__head {
@@ -4209,37 +4214,19 @@ textarea::selection {
   color: var(--c-expense);
 }
 
-.s-home-budget--blank {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  /* R10（2.47.0）：未设预算的空态卡本体 56px → 44px（padding 由 12px 收到 4px 上下），
-     少占一屏；仍可点进 #/plan。已设预算态的 .s-home-budget 不受影响。 */
-  min-height: 44px;
-  padding: var(--sp-2) var(--sp-4);
+/* 未设预算：头部 meta 行的文字链（黄色背景上用深色，44 命中靠 padding）。 */
+.s-home-head__budget-link {
+  margin-left: auto;
+  padding: 12px 0;
+  color: var(--c-on-tint);
+  font-size: var(--fs-caption-1);
+  line-height: 20px;
+  opacity: 0.86;
+  text-decoration: underline;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.s-home-budget--blank .s-home-budget__title {
-  color: var(--c-text);
-  font-size: var(--fs-subhead);
-  line-height: var(--lh-subhead);
-  font-weight: var(--fw-semibold);
-}
-
-/* 未设置态右侧是行动文字，不是金额：深金 + 箭头符号，保持可读。
-   2.47.1：› 字符随系统字体漂移，换成内联 SVG 背景（线宽与全站一致）。 */
-.s-home-budget--blank .s-home-budget__remain::after {
-  content: "";
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  margin-left: 3px;
-  vertical-align: -1px;
-  background-color: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5.5 15.5 12 9 18.5'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5.5 15.5 12 9 18.5'/%3E%3C/svg%3E") center / contain no-repeat;
-}
+.s-home-head__budget-link[hidden] { display: none; }
 
 .s-home-budget__nums {
   margin: var(--sp-2) 0 var(--sp-3);
@@ -4270,8 +4257,8 @@ textarea::selection {
 }
 
 .s-home-budget .c-progress {
-  height: 8px;
-  border-radius: 4px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--c-ring-track);
 }
 
@@ -6619,7 +6606,7 @@ textarea::selection {
   justify-content: space-between;
   gap: var(--sp-3);
   box-sizing: border-box;
-  height: 28px;
+  height: 24px;
   padding: 0 calc(var(--page-x) + var(--safe-right)) 0
     calc(var(--page-x) + var(--safe-left));
   background: var(--c-bg);
