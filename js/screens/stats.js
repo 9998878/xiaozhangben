@@ -53,7 +53,7 @@
     TIP_MAX: 3,               /* 值得留意最多三条 */
     ACTION_MAX: 3,            /* 行动建议最多三条 */
     RANK_FOLDED: 5,           /* 结构清单默认前 5，展开看全部（原统计页排行口径） */
-    COLLECT_MONTHS: 12,       /* 一次遍历的月份窗口（含历史与趋势） */
+    COLLECT_MONTHS: 24,       /* v3.0 R7：12m 档需要「前 12 个月」完整基期，故收集窗 24 个月 */
     DONUT_TOP: 5,             /* 环图前五类，其余合并「其他」 */
     LEGEND_TOP: 8,            /* 清单最多列出前八类，其余再合并「其他」 */
     LIST_LIMIT: 50,           /* 分类明细 Sheet 最多列出笔数 */
@@ -64,7 +64,8 @@
     { key: 'month', label: '本月', months: 1 },
     { key: 'prev', label: '上月', months: 1 },
     { key: '3m', label: '近3个月', months: 3 },
-    { key: '6m', label: '近6个月', months: 6 }
+    { key: '6m', label: '近6个月', months: 6 },
+    { key: '12m', label: '近12个月', months: 12 }
   ];
 
   var RANGE_BY_KEY = (function () {
@@ -615,6 +616,12 @@
   function expenseDelta(report) {
     var current = report.win.totals.expenseCents;
     var prev = report.prev.totals.expenseCents;
+    /* v3.0 R7：12m 档的基期（前 12 个月）必须每月都有数据才给涨跌，
+       否则 10 个月账本会得到几百 % 的假结论。门控只落这一处，四个消费方自动一致。 */
+    if (report.range.key === '12m' &&
+      !(report.prev && report.prev.months && monthsHaveData(report, report.prev.months))) {
+      return { pct: null, diff: 0, hasPrev: false };
+    }
     if (prev > 0) { return { pct: deltaOf(current, prev), diff: current - prev, hasPrev: true }; }
     if (report.prev.totals.count > 0 && current > 0) {
       return { pct: null, diff: current, hasPrev: true, isNew: true };
@@ -1785,11 +1792,19 @@
     var coveragePct = totals.expenseCents > 0 ? totals.incomeCents / totals.expenseCents * 100 : null;
     var incomePartial = totals.incomeCents > 0 && coveragePct !== null && coveragePct < 50;
     var grid = el('div', { className: 's-insights-sum__grid' });
-    var incCell = sumCell('收入', totals.incomeCents, 'income');
     if (totals.incomeCents > 0) {
+      var incCell = sumCell('收入', totals.incomeCents, 'income');
       incCell.appendChild(el('span', { className: 's-insights-sum__sub', text: '结余 ' + fmt(net) }));
+      grid.appendChild(incCell);
+    } else {
+      /* v3.0 R7：无收入的月份不渲染 ¥0.00 空壳格，改由笔数补位，2×2 不留空格。 */
+      var countCell = el('div', { className: 's-insights-sum__cell' });
+      countCell.appendChild(el('span', { className: 's-insights-sum__label', text: '笔数' }));
+      var countValue = el('span', { className: 's-insights-sum__value u-tabular' });
+      countValue.appendChild(el('span', { className: 's-insights-sum__money', text: String(totals.count) + ' 条' }));
+      countCell.appendChild(countValue);
+      grid.appendChild(countCell);
     }
-    grid.appendChild(incCell);
     /* 环比作支出格副行（2.44.10 口径沿用）：月中「较上月同期」，整月「环比」；
        R8（2.47.0）窄屏 2×2 单格约 157px，标签去掉「支出」前缀（该格本身就是支出） */
     var expCell = sumCell('支出', report.win.totals.expenseCents, 'expense');
@@ -2064,7 +2079,7 @@
     }
 
     /* 近 3/6 个月没有单月口径：只给引导，不生成 */
-    if (report.range.key === '3m' || report.range.key === '6m') {
+    if (report.range.key === '3m' || report.range.key === '6m' || report.range.key === '12m') {
       body.appendChild(el('p', {
         className: 's-insights-ai__hint',
         text: '解读报告针对单月诊断，切到「本月」或「上月」生成。'

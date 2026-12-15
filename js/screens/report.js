@@ -25,7 +25,7 @@
   var icons = XZB.ui && XZB.ui.icons ? XZB.ui.icons : null;
 
   var MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-  var RANGE_LABEL = { month: '单月', prev: '单月', '3m': '近 3 个月', '6m': '近 6 个月' };
+  var RANGE_LABEL = { month: '单月', prev: '单月', '3m': '近 3 个月', '6m': '近 6 个月', '12m': '近 12 个月' };
 
   var S = {
     root: null,
