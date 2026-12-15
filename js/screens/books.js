@@ -125,12 +125,6 @@
     return m.formatCents(cents || 0, opts || {});
   }
 
-  function compact(cents) {
-    var m = moneyApi();
-    if (m && typeof m.formatCompact === 'function') { return m.formatCompact(cents || 0); }
-    return fmt(cents || 0, { symbol: false });
-  }
-
   function todayStr() {
     var d = datesApi();
     if (d && typeof d.todayStr === 'function') { return d.todayStr(); }

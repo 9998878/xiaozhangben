@@ -2001,72 +2001,6 @@
       return out;
     }
 
-    /* 历史高频组合：prefs 还没有记录（新环境/换设备）时，「常用」行也有内容可点 */
-    function historyPairs(type) {
-      var list = arr(db.transactions);
-      var map = {};
-      for (var i = 0; i < list.length; i += 1) {
-        var t = list[i];
-        if (!t || t.deleted === true || t.type !== type) continue;
-        if (!t.categoryId || !t.accountId) continue;
-        if (t.bookId && bookId && t.bookId !== bookId) continue;
-        var key = t.categoryId + '|' + t.accountId;
-        var entry = map[key];
-        if (!entry) { entry = map[key] = { categoryId: t.categoryId, accountId: t.accountId, count: 0, last: '' }; }
-        entry.count += 1;
-        var seen = (t.date || '') + 'T' + (t.time || '');
-        if (seen > entry.last) entry.last = seen;
-      }
-      var out = [];
-      for (var k in map) { out.push(map[k]); }
-      out.sort(function (a, b) {
-        if (b.count !== a.count) return b.count - a.count;
-        return a.last < b.last ? 1 : a.last > b.last ? -1 : 0;
-      });
-      return out;
-    }
-
-    /* 模板金额：这个组合在当前账本里记得最多的一次金额（并列取最近一次） */
-    function templateAmountCents(categoryId, accountId, type) {
-      var list = arr(db.transactions);
-      var counts = {};
-      var lastSeen = {};
-      for (var i = 0; i < list.length; i += 1) {
-        var t = list[i];
-        if (!t || t.deleted === true || t.type !== type) continue;
-        if (t.categoryId !== categoryId) continue;
-        if (t.bookId && bookId && t.bookId !== bookId) continue;
-        if (accountId ? t.accountId !== accountId : !t.accountId) continue;
-        var cents = Number(t.amountCents);
-        if (!(cents > 0)) continue;
-        counts[cents] = (counts[cents] || 0) + 1;
-        var seen = (t.date || '') + 'T' + (t.time || '');
-        if (lastSeen[cents] === undefined || seen > lastSeen[cents]) lastSeen[cents] = seen;
-      }
-      var best = 0;
-      var bestCount = 0;
-      var bestSeen = '';
-      for (var centsKey in counts) {
-        var count = counts[centsKey];
-        if (count > bestCount || (count === bestCount && lastSeen[centsKey] > bestSeen)) {
-          best = Number(centsKey);
-          bestCount = count;
-          bestSeen = lastSeen[centsKey];
-        }
-      }
-      return best;
-    }
-
-    function chipAmountText(cents) {
-      var m = core('money');
-      var text = m && typeof m.formatCents === 'function'
-        ? m.formatCents(cents, { symbol: false })
-        : (cents / 100).toFixed(2);
-      return '¥' + text.replace(/\.00$/, '');
-    }
-
-    /* 常用模板行已并入属性栏（宫格已分组拉通全量分类，不再按最近/高频截取） */
-
     /* ---------- 备注（属性栏 chip + sheet 编辑，页面不再常驻输入框） ---------- */
     function syncNote() {
       syncProps();
@@ -2618,10 +2552,6 @@
       try {
         input.click();
       } catch (error) { /* 用户代理拒绝程序化打开时静默（不弹二次入口） */ }
-    }
-    function openPhotoInput(input) {
-      closeKeypad();          /* 系统文件选择器与自绘键盘会双占下半屏（UI.md §2.1.4） */
-      openPhotoPicker(input);
     }
     var activePhotoSheet = null;
     function closeActivePhotoSheet() {

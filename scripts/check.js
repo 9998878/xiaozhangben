@@ -201,6 +201,53 @@ if (readme) {
   else bad('README.md', `导航超时应写「${secs} 秒超时」（sw.js NAV_TIMEOUT_MS）`);
 }
 
+/* ---- v3.0：chunk 声明集合对账 + sw 头注释版本串 ----
+   2.44.7 拆 insight-qa 时漏补文末声明，4 条既有测试只锁具体标签，集合漂移无人发现；
+   sw.js 头注释两处版本串此前完全没有门禁，发版只改 CACHE_NAME 会留下过期注释。 */
+if (fs.existsSync(path.join(ROOT, 'index.html'))) {
+  const html = readDoc('index.html');
+  const rowsBlock = /var ROWS = \[([\s\S]*?)\n\s*\];/.exec(html);
+  const rowPairs = rowsBlock
+    ? [...rowsBlock[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)].map((m) => ({ key: m[1], src: 'js/' + m[2] + '.js' }))
+    : [];
+  const declared = [...html.matchAll(/<script type="text\/xzb-module" data-xzb-chunk="([^"]+)" src="([^"]+)"><\/script>/g)]
+    .map((m) => ({ key: m[1], src: m[2] }));
+  const rowKeys = new Set(rowPairs.map((r) => r.key));
+  const declKeys = new Set(declared.map((d) => d.key));
+  const missDecl = [...rowKeys].filter((k) => !declKeys.has(k));
+  const extraDecl = [...declKeys].filter((k) => !rowKeys.has(k));
+  const srcMismatch = declared.filter((d) => {
+    const row = rowPairs.find((r) => r.key === d.key);
+    return row && row.src !== d.src;
+  });
+  if (!rowsBlock) {
+    bad('chunk 声明对账', 'index.html 里找不到 chunk-manifest ROWS');
+  } else if (missDecl.length || extraDecl.length || srcMismatch.length) {
+    const detail = [
+      missDecl.length ? `文末缺声明 ${missDecl.join('、')}` : '',
+      extraDecl.length ? `manifest 无此 chunk ${extraDecl.join('、')}` : '',
+      srcMismatch.length ? `src 不一致 ${srcMismatch.map((d) => d.key).join('、')}` : ''
+    ].filter(Boolean).join('；');
+    bad('chunk 声明对账', detail);
+  } else {
+    ok(`chunk 声明对账 = manifest ${rowKeys.size} 项`);
+  }
+}
+
+if (version && fs.existsSync(path.join(ROOT, 'sw.js'))) {
+  const swSrc = readDoc('sw.js');
+  const header = (swSrc.match(/^\/\*([\s\S]*?)\*\//) || ['', ''])[1];
+  const hTitle = /小账本\s+(\d+\.\d+\.\d+)\s*·/.exec(header);
+  const hLabel = /小账本2-v(\d+\.\d+\.\d+)/.exec(header);
+  const hCache = /xzb2-v(\d+\.\d+\.\d+)/.exec(header);
+  const mismatched = [];
+  if (!hTitle || hTitle[1] !== version) mismatched.push(`首行版本 ${hTitle ? hTitle[1] : '缺'}`);
+  if (!hLabel || hLabel[1] !== version) mismatched.push(`缓存名标签 ${hLabel ? hLabel[1] : '缺'}`);
+  if (!hCache || hCache[1] !== version) mismatched.push(`英文缓存键 ${hCache ? hCache[1] : '缺'}`);
+  if (mismatched.length) bad('sw.js 头注释版本串', `${mismatched.join('、')} 与 XZB.version ${version} 不一致`);
+  else ok(`sw.js 头注释版本串 = ${version}`);
+}
+
 /* ---- 2.47.1：图标系统守卫（index.html 注释里声明多年的 tools/check-icons.cjs 此前并不存在）---- */
 const iconGuard = path.join(ROOT, 'tools', 'check-icons.cjs');
 if (fs.existsSync(iconGuard)) {

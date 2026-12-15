@@ -464,15 +464,6 @@
     return row;
   }
 
-  function fieldStack(labelText, control) {
-    var row = el('div', { className: 'c-field c-field--stack s-plan-field' });
-    row.appendChild(el('span', { className: 'c-field__label', text: labelText }));
-    var controlBox = el('span', { className: 'c-field__control' });
-    if (control) { controlBox.appendChild(control); }
-    row.appendChild(controlBox);
-    return row;
-  }
-
   function hintNode(text) {
     return el('p', { className: 's-plan-hint', text: text });
   }

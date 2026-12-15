@@ -477,11 +477,6 @@
 
   /* --- 详情面板照片区（UI.md §2.5.1 / CONTRACT §三态状态机）--- */
 
-  function dropDetailPhotoArea(row, grid) {
-    if (grid && grid.parentNode) { grid.parentNode.removeChild(grid); }
-    if (row && row.parentNode) { row.parentNode.removeChild(row); }
-  }
-
   /* 详情缩略图与列表共用同一个 :thumb 键（CONTRACT §Blob URL key 词表）；thumb 缺失时退 rec.blob，此时必须走 :full，不能把原图挂到 :thumb 名下。 */
   function buildDetailPhoto(st, tx, ids, slot, index, total) {
     var variant = slot.thumb ? 'thumb' : 'full';
@@ -651,17 +646,6 @@
     var parts = String(month || '').split('-');
     if (parts.length !== 2) { return String(month || ''); }
     return parts[0] + '年' + Number(parts[1]) + '月';
-  }
-
-  function shiftMonth(month, delta) {
-    var parts = String(month || '').split('-');
-    var year = Number(parts[0]);
-    var mon = Number(parts[1]);
-    if (!isFinite(year) || !isFinite(mon)) { return monthOf(today()); }
-    var total = year * 12 + (mon - 1) + Number(delta);
-    var nextYear = Math.floor(total / 12);
-    var nextMon = total - nextYear * 12 + 1;
-    return nextYear + '-' + pad2(nextMon);
   }
 
   function dayLabel(dayStr) {

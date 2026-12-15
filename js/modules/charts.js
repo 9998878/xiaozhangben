@@ -224,12 +224,6 @@
     return (p % 1 === 0 ? String(p) : p.toFixed(1)) + '%';
   }
 
-  function fmtPct(p) {
-    var n = Math.round(finite(p) * 10) / 10;
-    if (!isFinite(n)) n = 0;
-    return (n % 1 === 0 ? String(n) : n.toFixed(1)) + '%';
-  }
-
   function n2(v) {
     var n = finite(v);
     if (!isFinite(n)) return 0;

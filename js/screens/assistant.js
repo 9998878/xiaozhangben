@@ -66,12 +66,6 @@
     } catch (error) { return fallback; }
   }
 
-  function prefSet(key, value) {
-    var prefs = (XZB.app && XZB.app.prefs) || null;
-    if (!prefs || typeof prefs.set !== 'function') { return false; }
-    try { prefs.set(key, value); return true; } catch (error) { return false; }
-  }
-
   function directOn() { return prefGet(DIRECT_PREF_KEY, true) !== false; }
 
   /* 回落原因 → 一行短说明（A27/D-08：不得静默切换） */
@@ -177,10 +171,6 @@
       return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
     }
     return '';
-  }
-
-  function stampText(iso) {
-    return clockText(iso);
   }
 
   function storageReadonly() {

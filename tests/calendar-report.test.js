@@ -578,7 +578,7 @@ await test('6.1 insights.js 已删除；stats/calendar/report 各自注册唯一
   lock(REPORT_JS.indexOf("XZB.screens.register('report'") >= 0, 'report 注册');
 });
 
-await test('6.2 chunk-manifest：22 项、无 insights、stats 依赖含 ai-insights/audit', function () {
+await test('6.2 chunk-manifest：22 项、无 insights、stats 依赖含 ai-insights（v3.0 起不含 audit）', function () {
   check(INDEX_HTML.indexOf('data-xzb-chunk="insights"') < 0, '无 insights 声明标签');
   lock(/data-xzb-chunk="calendar" src="js\/screens\/calendar\.js"/.test(INDEX_HTML), 'calendar 声明标签');
   lock(/data-xzb-chunk="report" src="js\/screens\/report\.js"/.test(INDEX_HTML), 'report 声明标签');
@@ -587,7 +587,8 @@ await test('6.2 chunk-manifest：22 项、无 insights、stats 依赖含 ai-insi
   checkEq(count, 22, 'ROWS 22 项（2.44.7 拆出 insight-qa）');
   check(rows.indexOf("'insights'") < 0, 'ROWS 无 insights');
   check(rows.indexOf("'insight-qa'") >= 0, 'ROWS 含 insight-qa');
-  lock(INDEX_HTML.indexOf("stats: ['charts', 'ai-insights', 'audit']") >= 0, 'stats DEPS');
+  lock(INDEX_HTML.indexOf("stats: ['charts', 'ai-insights']") >= 0, 'stats DEPS');
+  lock(INDEX_HTML.indexOf("stats: ['charts', 'ai-insights', 'audit']") < 0, 'stats DEPS 仍含 audit');
   lock(INDEX_HTML.indexOf("calendar: ['charts']") >= 0, 'calendar DEPS');
   lock(INDEX_HTML.indexOf("report: ['charts']") >= 0, 'report DEPS');
   lock(INDEX_HTML.indexOf("'core-assistant': ['insight-qa']") >= 0, 'core-assistant 依赖 insight-qa');

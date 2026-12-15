@@ -134,16 +134,8 @@
    * 1. 通用小工具（日期、空白、命名空间依赖）
    * ------------------------------------------------------------------ */
 
-  function moneyApi() {
-    return (Core && Core.money) || (XZB.core && XZB.core.money) || null;
-  }
-
   function datesApi() {
     return (Core && Core.dates) || (XZB.core && XZB.core.dates) || null;
-  }
-
-  function schemaApi() {
-    return (Core && Core.schema) || (XZB.core && XZB.core.schema) || null;
   }
 
   function isStr(v) { return typeof v === 'string'; }

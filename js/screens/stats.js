@@ -7,7 +7,7 @@
  *       → 收支趋势（折线/柱状）→ 解读报告（生成→查看→存档，每日 0 点刷新）
  *       → 值得留意（本地规则）→ 行动建议 → 口径脚注（2.44.12 起体检卡退场）。
  * 契约：XZB.screens.register('stats', { title, subtitle, render, destroy })
- * 依赖：XZB.core.{dates,money,stats}、XZB.core.aiInsights、XZB.core.audit（体检数据入报告存档，2.44.12 起页面不渲染）；
+ * 依赖：XZB.core.{dates,money,stats}、XZB.core.aiInsights（v3.0 起不再跑 XZB.core.audit 体检）；
  *       按需加载：XZB.core.assistant.llm（不在本屏 DEPS，首次点「生成解读」时 ensure）
  *       XZB.ui.{icons,kit,charts,sheet,toast}、XZB.app（含 reports 存档门面）
  * 硬规则：不碰 IndexedDB / localStorage；只读 ctx.db；金额一律整数分；
@@ -289,11 +289,6 @@
   function deltaOf(current, base) {
     if (!(base > 0)) { return null; }
     return round1((current - base) / base * 100);
-  }
-
-  function signedMoney(diff) {
-    if (diff === 0) { return fmt(0); }
-    return (diff > 0 ? '+' : '\u2212') + fmt(Math.abs(diff));
   }
 
   function signedPct(value) {
@@ -1988,24 +1983,6 @@
       : null;
   }
 
-  /* core-assistant 不在本屏 DEPS 里：首次用到时按需拉取，成功/失败都重渲染一次，
-     让 aiCard 的常规分支（去设置 / 隐私告知 / 生成）接管。失败静默重渲染＝按钮回到可点态。 */
-  function aiEnsureAssistant() {
-    if (S.aiModuleLoading) { return; }
-    var chunks = XZB.chunks || null;
-    if (!chunks || typeof chunks.ensure !== 'function') { return; }
-    S.aiModuleLoading = true;
-    repaint(false);
-    chunks.ensure('core-assistant').then(function () {
-      S.aiModuleLoading = false;
-      if (!S.dead) { repaint(false); }
-    }, function () {
-      S.aiModuleLoading = false;
-      S.aiModuleError = true;
-      if (!S.dead) { repaint(false); }
-    });
-  }
-
   /* ---------------- 解读报告（2.40.0） ----------------
    * 生命周期：生成解读 → 报告落档（XZB.app.reports，独立 key，不进备份）→ 按钮变「查看报告」
    * → 点按进入 #/report?id= 详情；「报告存档 ›」进 #/report 列表。
@@ -2389,25 +2366,6 @@
     };
   }
 
-  function auditSnapshot(report) {
-    var audit = Core.audit || null;
-    if (!audit || typeof audit.run !== 'function') { return null; }
-    var scope = scopeOf(report.db);
-    var res = audit.run(report.db, { bookId: scope.bookId, today: todayStr() });
-    if (!res || !res.ok) { return null; }
-    return {
-      score: res.score,
-      grade: res.grade,
-      fixedMonthlyCents: res.fixedMonthlyCents,
-      recurring: (res.recurring || []).map(function (r) {
-        return { name: r.name, amountCents: r.amountCents, count: r.count, cadenceLabel: r.cadenceLabel, stale: r.stale === true, nextDate: r.nextDate || '' };
-      }),
-      findings: (res.findings || []).map(function (f) {
-        return { severity: f.severity, title: f.title, text: f.text, facts: f.facts || [] };
-      })
-    };
-  }
-
   /* 行动建议序列化：onClick 类转成可深链的 href（分类钻取 / 账期切换），快照里不放函数 */
   function actionsPayload(report) {
     var out = [];
@@ -2471,7 +2429,6 @@
         };
       }),
       actions: actionsPayload(report),
-      audit: auditSnapshot(report),
       fp: localFp(report)
     };
   }
@@ -2748,8 +2705,8 @@
 
   function paintCards(report) {
     /* 2.44.11：支出结构主导——摘要扁条置顶，结构卡紧随其后占最大面积；
-       核心结论移到趋势之后。2.44.12：体检卡退场（误报多、信息价值低），
-       体检数据仍经 auditSnapshot 进报告存档，页面不再渲染 */
+       核心结论移到趋势之后。2.44.12：体检卡退场（误报多、信息价值低）；
+       v3.0：报告存档不再采集体检数据（旧存档里的 audit 字段仍兼容，不渲染） */
     S.contentEl.appendChild(summaryCard(report));
     var reimburse = buildReimburseCard(report);
     if (reimburse) { S.contentEl.appendChild(reimburse); }

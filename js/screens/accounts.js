@@ -221,13 +221,6 @@
     return 'c-row__icon s-accounts-avatar s-accounts-avatar--' + tone + (extra ? ' ' + extra : '');
   }
 
-  function scrollScreen(root, top) {
-    var scroller = root && root.parentNode;
-    if (scroller && typeof scroller.scrollTop === 'number') {
-      scroller.scrollTop = top === undefined ? 0 : top;
-    }
-  }
-
   /* ---------------- 数据查询 ---------------- */
 
   function findById(list, id) {

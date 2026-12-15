@@ -120,7 +120,6 @@
   function storeApi() { return coreMod('store'); }
   function migrateApi() { return coreMod('migrate'); }
   function schemaApi() { return coreMod('schema'); }
-  function statsApi() { return coreMod('stats'); }
 
   /* ---------------- 基础工具 ---------------- */
 
@@ -784,12 +783,6 @@
     var Core = XZB.Core || XZB.core || null;
     var photos = Core ? Core.photos : null;
     if (photos && typeof photos.fmtBytes === 'function') { return photos.fmtBytes(bytes); }
-    return '';
-  }
-
-  function isoDateOf(at) {
-    var text = String(at || '');
-    if (/^\d{4}-\d{2}-\d{2}/.test(text)) { return text.slice(0, 10); }
     return '';
   }
 
@@ -2663,81 +2656,6 @@
     wrap.appendChild(list);
     wrap.appendChild(t('p', 's-settings-group__note', '清空前会自动生成一份快照，可在「快照记录」里恢复。'));
     return wrap;
-  }
-
-  /* 2.26.0：归档 / 新建入口统一由「账本管理」（#/books）承担；此浮层保留，暂不挂到设置页。 */
-  function openFreshStartSheet(ctx, db) {
-    var sheet = XZB.ui && XZB.ui.sheet;
-    var schema = schemaApi();
-    if (!sheet || typeof sheet.confirm !== 'function' || !schema || typeof schema.createBook !== 'function') {
-      toast(ctx, '暂时无法新建账本，请稍后重试', { type: 'danger' });
-      return;
-    }
-    var current = currentBookSnapshot(ctx, db);
-    if (!current) {
-      toast(ctx, '还没有可归档的账本', { type: 'warning' });
-      return;
-    }
-    var counts = countsOf(db);
-    sheet.confirm({
-      title: '归档当前账本并新建',
-      message: '「' + String(current.name || '当前账本') + '」的 ' + counts.transactions + ' 笔流水会全部保留，随时可以切回；新账本从空开始。这不会删除任何数据。',
-      confirmLabel: '归档并新建',
-      kind: 'primary',
-      onConfirm: function (close) {
-        if (live.busy) { return; }
-        live.busy = true;
-        var now = nowIso();
-        var nextName = nextBookName(db);
-        var book = null;
-        try {
-          book = schema.createBook({ name: nextName, sort: 10 }, now);
-        } catch (error) {
-          book = null;
-        }
-        if (!book) {
-          live.busy = false;
-          toast(ctx, '新建账本失败，请稍后重试', { type: 'danger' });
-          return;
-        }
-        var result = null;
-        try {
-          result = ctx.commit(function (draft) {
-            var books = draft.books || [];
-            for (var i = 0; i < books.length; i += 1) {
-              if (books[i] && books[i].id === current.id) {
-                books[i].archived = true;
-                books[i].updatedAt = now;
-              }
-            }
-            books.push(book);
-            return { value: { bookId: book.id, bookName: book.name } };
-          }, { label: '归档账本并新建' });
-        } catch (error) {
-          result = null;
-        }
-        Promise.resolve(result).then(function (res) {
-          live.busy = false;
-          if (!res || !res.ok) {
-            toast(ctx, messageOf(res), { type: 'danger' });
-            return;
-          }
-          var value = res.value || {};
-          var prefs = ctx && ctx.prefs;
-          if (value.bookId && prefs && typeof prefs.set === 'function') {
-            prefs.set('activeBookId', value.bookId);
-          }
-          close();
-          refreshData(ctx).then(function () {
-            toast(ctx, '已归档「' + String(current.name || '原账本') + '」并新建「' + (value.bookName || nextName) + '」', { type: 'success' });
-            go(ctx, '#/books');
-          });
-        }, function () {
-          live.busy = false;
-          toast(ctx, MESSAGES.E_COMMIT, { type: 'danger' });
-        });
-      }
-    });
   }
 
   /* 当前账本：ui.activeBookId → settings.activeBookId → 第一本未归档的 */
