@@ -895,7 +895,7 @@
 
   /* ---------------- 2.15.0 嵌入契约（T05：DESIGN §2 §4）---------------- */
 
-  /* [D4-1] 五键白名单：URL 上只有这五个键参与状态构造，其余键一律忽略 */
+  /* [D4-1] 六键白名单：URL 上只有这六个键参与状态构造，其余键一律忽略（R2 增 scope） */
   var URL_KEYS = ['detail', 'month', 'flag', 'date', 'ca', 'scope'];
   var EMBED_CLASS = 's-ledger--embedded';
   var EMBED_ATTR = 'data-ledger-embed';
@@ -985,6 +985,13 @@
     };
   }
 
+  /* R2 修复：scope 初值单独成纯函数（测试可抬）。reuse（同指纹重绘）恒以用户生效态为准
+     （D4-10），URL scope=all 只在首次进入时打开，不得覆盖 reuse 态。 */
+  function scopeAllAtSeed(seed, reuse, urlScopeAll) {
+    if (reuse) { return seed.scopeAll === true; }
+    return seed.scopeAll === true || urlScopeAll === true;
+  }
+
   function savePersisted(st) {
     var prev = persisted && persisted.bookId === st.bookId ? persisted : null;
     var derived = st.urlDerived || {};
@@ -1001,6 +1008,11 @@
     if (derived.reimburseOnly === true && reimburseOnly === true) {
       reimburseOnly = prev ? prev.reimburseOnly === true : false;
     }
+    var scopeAll = st.scopeAll === true;
+    /* [D4-11] 同上：URL scope=all 派生且用户未改动 ⇒ 不写回 persisted */
+    if (derived.scopeAll === true && scopeAll === true) {
+      scopeAll = prev ? prev.scopeAll === true : false;
+    }
     persisted = {
       bookId: st.bookId,
       month: month,
@@ -1009,7 +1021,8 @@
       categoryIds: categoryIds,
       minCents: st.minCents,
       maxCents: st.maxCents,
-      reimburseOnly: reimburseOnly
+      reimburseOnly: reimburseOnly,
+      scopeAll: scopeAll
     };
   }
 
@@ -1024,7 +1037,10 @@
       minCents: st.minCents,
       maxCents: st.maxCents,
       reimburseOnly: st.reimburseOnly === true,
-      day: st.day || ''
+      day: st.day || '',
+      /* R2 修复：scope 也是用户生效态的一部分——同指纹重绘（详情里报销/编辑触发 commit）
+         不得把「全部时间」悄悄打回「本月」 */
+      scopeAll: st.scopeAll === true
     };
     lastUrlKey = st.urlKey || '';
   }
@@ -1109,7 +1125,7 @@
       maxCents: seed.maxCents,
       reimburseOnly: reimburseOnly,
       day: day,
-      scopeAll: (seed.scopeAll === true && !reuse) ? true : (urlScopeAll && !reuse ? true : false),
+      scopeAll: scopeAllAtSeed(seed, reuse, urlScopeAll),
       today: nowToday,
       all: [],
       filtered: [],
