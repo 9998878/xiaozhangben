@@ -279,7 +279,7 @@
     function cell(date, dayNum, inMonth, day) {
       var net = day ? day.netCents : 0;
       var has = day && day.count > 0;
-      var tone = !has || net === 0 ? 'neutral' : (net > 0 ? 'g' : 'r') + netTier(net, base.baseCents);
+      var tone = !has || net === 0 ? 'neutral' : (net > 0 ? 'r' : 'g') + netTier(net, base.baseCents);
 
       var jumpMonth = inMonth ? '' : date.slice(0, 7);
       var jumpable = !inMonth && jumpMonth >= MONTH_MIN && jumpMonth <= currentMonth();

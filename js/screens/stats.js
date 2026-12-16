@@ -1567,7 +1567,7 @@
           data.push({
             label: trendLabelText(labels[b], trend.granularity),
             value: v,
-            color: v > 0 ? (S.trendKind === 'income' ? '--c-income' : '--c-tint') : '--c-fill'
+            color: v > 0 ? (S.trendKind === 'income' ? '--c-income' : '--c-expense') : '--c-fill'
           });
         }
         charts.bars(box, data, {
@@ -1591,7 +1591,7 @@
         key: S.trendKind,
         name: kName,
         values: source,
-        color: S.trendKind === 'income' ? '--c-income' : '--c-tint',
+        color: S.trendKind === 'income' ? '--c-income' : '--c-expense',
         fill: false
       }], {
         labels: displayLabels,

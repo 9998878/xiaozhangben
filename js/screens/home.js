@@ -237,35 +237,28 @@
     { min: 10, cls: 's-home-head__value--small' },
     { min: 8, cls: 's-home-head__value--compact' }
   ];
-  function fitValueClass(node) {
-    if (!node || !node.classList) { return; }
-    var len = String(node.textContent || '').length;
-    for (var i = 0; i < FIT_TIERS.length; i++) {
-      node.classList.remove(FIT_TIERS[i].cls);
+  function fitSummaryPair(a, b) {
+    var nodes = [a, b];
+    var len = Math.max(
+      a && a.textContent ? String(a.textContent).length : 0,
+      b && b.textContent ? String(b.textContent).length : 0
+    );
+    for (var n = 0; n < nodes.length; n += 1) {
+      var node = nodes[n];
+      if (!node || !node.classList) { continue; }
+      for (var i = 0; i < FIT_TIERS.length; i++) {
+        node.classList.remove(FIT_TIERS[i].cls);
+      }
+      for (var j = 0; j < FIT_TIERS.length; j++) {
+        if (len >= FIT_TIERS[j].min) { node.classList.add(FIT_TIERS[j].cls); break; }
+      }
     }
-
-    for (var j = 0; j < FIT_TIERS.length; j++) {
-      if (len >= FIT_TIERS[j].min) { node.classList.add(FIT_TIERS[j].cls); break; }
-    }
-    return node;
   }
 
-  function paintValue(node, cents) {
+  function paintSummaryValue(node, cents) {
     if (!node) { return; }
     while (node.firstChild) { node.removeChild(node.firstChild); }
     node.appendChild(moneyNode(Math.abs(Number(cents) || 0)));
-    fitValueClass(node);
-  }
-
-  function summaryColumn(label, cents, kind, refs) {
-    var col = el('div', { className: 's-home-head__col s-home-head__col--' + kind });
-    col.appendChild(el('span', { className: 's-home-head__label', text: label }));
-    var value = el('span', { className: 's-home-head__value' });
-    value.appendChild(moneyNode(Math.abs(Number(cents) || 0)));
-    fitValueClass(value);
-    col.appendChild(value);
-    if (refs) { refs[kind] = value; }
-    return col;
   }
 
   function buildHead(book, month, summary, view) {
@@ -304,7 +297,7 @@
     var meta = el('div', { className: 's-home-head__meta' });
     var monthText = el('span', {
       className: 's-home-head__label',
-      text: (monthLabel(month) || '本月') + ' · 本月支出'
+      text: monthLabel(month) || '本月'
     });
     meta.appendChild(monthText);
     meta.appendChild(el('span', { className: 's-home-head__book', text: bookName }));
@@ -321,24 +314,30 @@
     budgetLink.hidden = hasBudget;
     sum.appendChild(meta);
 
-    var hero = el('div', { className: 's-home-head__hero' });
+    var dual = el('div', { className: 's-home-head__dual' });
+    var expCol = el('div', { className: 's-home-head__col s-home-head__col--expense' });
+    expCol.appendChild(el('span', { className: 's-home-head__col-label', text: '本月支出' }));
     var expenseValue = el('span', { className: 's-home-head__value' });
-    expenseValue.appendChild(moneyNode(Math.abs(Number(summary.expenseCents) || 0)));
-    fitValueClass(expenseValue);
-    hero.appendChild(expenseValue);
-    sum.appendChild(hero);
+    expCol.appendChild(expenseValue);
+    dual.appendChild(expCol);
 
-    var refs = { month: monthText, expense: expenseValue };
-    var foot = el('p', { className: 's-home-head__foot' });
-    foot.appendChild(el('span', { text: '收入 ' }));
-    var incomeValue = el('span', { className: 's-home-head__foot-num' });
-    incomeValue.appendChild(moneyNode(Math.abs(Number(summary.incomeCents) || 0)));
-    foot.appendChild(incomeValue);
-    foot.appendChild(el('span', { text: ' · 结余 ' }));
-    refs.balance = el('span', { className: 's-home-head__foot-num' });
+    var incCol = el('div', { className: 's-home-head__col s-home-head__col--income' });
+    incCol.appendChild(el('span', { className: 's-home-head__col-label', text: '本月收入' }));
+    var incomeValue = el('span', { className: 's-home-head__value' });
+    incCol.appendChild(incomeValue);
+    dual.appendChild(incCol);
+    sum.appendChild(dual);
+
+    paintSummaryValue(expenseValue, summary.expenseCents);
+    paintSummaryValue(incomeValue, summary.incomeCents);
+    fitSummaryPair(expenseValue, incomeValue);
+
+    var refs = { month: monthText, expense: expenseValue, income: incomeValue };
+    var foot = el('p', { className: 's-home-head__bal' });
+    foot.appendChild(el('span', { text: '结余 ' }));
+    refs.balance = el('span', { className: 's-home-head__bal-num' });
     refs.balance.appendChild(moneyNode(Number(summary.netCents) || 0));
     foot.appendChild(refs.balance);
-    refs.income = incomeValue;
     sum.appendChild(foot);
     head.appendChild(sum);
     if (view) { view.head = refs; }
@@ -624,11 +623,12 @@
     view.month = next;
 
     if (view.head && view.head.month) {
-      view.head.month.textContent = (monthLabel(next) || '本月') + ' · 本月支出';
+      view.head.month.textContent = monthLabel(next) || '本月';
     }
     var summary = readSummary(view.db, next, view.scope);
-    paintValue(view.head && view.head.income, summary.incomeCents);
-    paintValue(view.head && view.head.expense, summary.expenseCents);
+    paintSummaryValue(view.head && view.head.expense, summary.expenseCents);
+    paintSummaryValue(view.head && view.head.income, summary.incomeCents);
+    fitSummaryPair(view.head && view.head.expense, view.head && view.head.income);
     if (view.head && view.head.balance) {
       while (view.head.balance.firstChild) { view.head.balance.removeChild(view.head.balance.firstChild); }
       view.head.balance.appendChild(moneyNode(Number(summary.netCents) || 0));

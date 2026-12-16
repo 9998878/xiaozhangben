@@ -1822,7 +1822,7 @@
         title: '跳过',
         sub: '与已有记录重复，或数据缺少唯一标识',
         value: report.skipped + ' 行',
-        valueClass: 'c-row__value--expense',
+        valueClass: 'c-row__value--warn',
         chevron: false
       }));
     }

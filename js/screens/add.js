@@ -418,6 +418,7 @@
       state.toAccountId = defaultToAccountId(accounts, state.accountId);
     }
 
+    var composerOpen = !pickCat && !!(editing || prefill);
     preloadExistingPhotos();
 
     var main = make('div', 's-add-main');
@@ -886,6 +887,9 @@
       }
       syncType();
       syncAmount();
+      if (next === 'transfer' && !composerOpen && !editing && !pickCat) {
+        openComposer();
+      }
     }
 
     function setChipLabel(chip, text) {
@@ -1112,6 +1116,7 @@
                 state.categoryTouched = true;
                 refreshCategoriesFromDb();
                 syncAmount();
+                if (!pickCat && !composerOpen) { openComposer(); }
                 showToast('「' + preset.name + '」已建过，已选中');
                 return;
               }
@@ -1126,6 +1131,7 @@
           }
 
           syncAmount();
+          if (!pickCat && !composerOpen) { openComposer(); }
           cell.classList.add('is-added');
           cell.setAttribute('aria-disabled', 'true');
           showToast('已保存，排在「全部」最后', { type: 'success' });
@@ -1167,7 +1173,7 @@
     function syncGridActive() {
       var cells = grid.querySelectorAll('[data-category]');
       for (var i = 0; i < cells.length; i += 1) {
-        var active = cells[i].getAttribute('data-category') === state.categoryId;
+        var active = (composerOpen || pickCat) && cells[i].getAttribute('data-category') === state.categoryId;
         cells[i].classList.toggle('is-active', active);
         cells[i].setAttribute('aria-pressed', active ? 'true' : 'false');
       }
@@ -1179,7 +1185,7 @@
       if (category.kind !== state.type) return;
       state.categoryId = id;
       state.categoryTouched = true;
-      renderGrid();
+      syncGridActive();
       syncAmount();
 
       if (pickCat) {
@@ -1981,8 +1987,30 @@
       syncingKeypad = false;
     }
 
-    function openKeypad() {
+    function syncComposerVisibility() {
+      draftBar.hidden = !composerOpen;
+      extrasBlock.hidden = !composerOpen;
+      propsRow.hidden = !composerOpen;
+      keypadSlot.hidden = !composerOpen;
+      root.setAttribute('data-composer', composerOpen ? '1' : '0');
+      root.setAttribute('data-keypad', composerOpen ? '1' : '0');
+    }
+
+    function openComposer() {
       if (pickCat) return;
+      if (composerOpen) {
+        openKeypad();
+        return;
+      }
+      composerOpen = true;
+      syncComposerVisibility();
+      syncGridActive();
+      openKeypad();
+      syncAmount();
+    }
+
+    function openKeypad() {
+      if (pickCat || !composerOpen) return;
       var handle = ensureKeypad();
       if (!handle) {
         showToast('数字键盘暂时不可用，可用系统键盘输入', { type: 'warning' });
@@ -2962,7 +2990,12 @@
       var cell = target.closest('[data-category]');
       if (!cell) return;
       setCategory(cell.getAttribute('data-category'));
-      openKeypad();
+      if (pickCat) return;
+      if (!composerOpen) {
+        openComposer();
+      } else {
+        openKeypad();
+      }
     });
 
     listen(global.document, 'click', function (event) {
@@ -3022,6 +3055,7 @@
       var target = event.target;
       var tag = target && target.tagName ? String(target.tagName).toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') return;
+      if (!composerOpen) return;
       var key = event.key;
       if (/^[0-9]$/.test(key)) {
         if (replaceOnType) { state.amountText = ''; replaceOnType = false; }
@@ -3073,10 +3107,10 @@
     if (typeof global.setTimeout === 'function') {
       global.setTimeout(function () { syncTitle(); }, 0);
     }
-    root.setAttribute('data-keypad', '1');
     root.setAttribute('data-kb', '0');
 
-    ensureKeypad();
+    syncComposerVisibility();
+    if (composerOpen) { ensureKeypad(); }
     setExtrasOpen(!!(editing && (state.note || state.tags.length || state.reimburse === true))
       || state.pendingPhotos.length > 0);
     syncType();

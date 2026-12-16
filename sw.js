@@ -1,10 +1,10 @@
-/* 小账本 2.49.0 · Service Worker（导航强制回源，版本探针永远走网络） · 缓存名：小账本2-v2.49.0（英文缓存键 xzb2-v2.49.0） */
+/* 小账本 2.50.0 · Service Worker（导航强制回源，版本探针永远走网络） · 缓存名：小账本2-v2.50.0（英文缓存键 xzb2-v2.50.0） */
 (function (global) {
   'use strict';
 
-  var CACHE_LABEL = '小账本2-v2.49.0';
+  var CACHE_LABEL = '小账本2-v2.50.0';
 
-  var CACHE_NAME = 'xzb2-v2.49.0';
+  var CACHE_NAME = 'xzb2-v2.50.0';
 
   var VERSION = CACHE_NAME.slice('xzb2-v'.length);
 
