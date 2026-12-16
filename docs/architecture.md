@@ -8,7 +8,7 @@
 
 ## 启动链
 
-1. `<head>` 最前部的内联块 `js/ui/preload-home.js` 先定稿 `XZB.version`（全文件唯一版本字面量），默认路由（空 hash / `#/home`）时再为首屏三件套（home + habit + 嵌入 ledger）注入 `<link rel="preload" as="script">`，chunk 下载与后续约 1MB 内联 CSS/JS 的解析并行；其它路由不预载。预载只是性能提示，URL 与 `XZB.chunks.url()` 逐字一致（`?v=` 版本，file:// 省略 query），加载链本身不变。
+1. `<head>` 最前部的内联块 `js/ui/preload-home.js` 先定稿 `XZB.version`（全文件唯一版本字面量），默认路由（空 hash / `#/home`）时再为首屏三件套（home + 嵌入 ledger + inline-edit）注入 `<link rel="preload" as="script">`，chunk 下载与后续约 1MB 内联 CSS/JS 的解析并行；其它路由不预载。预载只是性能提示，URL 与 `XZB.chunks.url()` 逐字一致（`?v=` 版本，file:// 省略 query），加载链本身不变。
 2. `index.html` 解析内嵌的 chunk-manifest（搜 `js/chunk-manifest.js`），决定首屏需要哪些 chunk。
 3. 按需注入 `js/screens/*.js` 与 `js/modules/*.js`，统一挂到 `XZB` 命名空间。
 4. hash 路由切屏（`#/home`、`#/bills`、`#/settings` 等）；屏幕模块自己渲染、绑定事件。
@@ -57,7 +57,7 @@
 
 ## 统计合并 / 日历 / 报告存档（2.40.0）
 
-- 合并方向：以原 insights 为基干重写 `stats.js`（独有模块体量大），旧 stats 的趋势/排行移植进来；`insights.js` 删除。`#/insights` 降为历史别名：只在 `parseHash` 层归一到 `stats`（m/r/regen 参数原样保留），地址栏字面改写由 `syncAliasBar` 负责，与 `#/ledger`、`#/mine` 同一套路。底栏四根 `home / calendar / stats / settings`；chunk-manifest 21 项、sw 预缓存 36 项。
+- 合并方向：以原 insights 为基干重写 `stats.js`（独有模块体量大），旧 stats 的趋势/排行移植进来；`insights.js` 删除。`#/insights` 降为历史别名：只在 `parseHash` 层归一到 `stats`（m/r/regen 参数原样保留），地址栏字面改写由 `syncAliasBar` 负责，与 `#/ledger`、`#/mine` 同一套路。底栏四根 `home / calendar / stats / settings`；chunk-manifest 20 项、sw 预缓存 35 项。
 - 收入结构：collect 增 `incomeCats` 桶、summarize 增 `incomeItems`，结构卡/钻取按 `S.kind` 分流；核心结论、值得留意、体检、报告恒支出口径。结构卡＝环图（top5+其他）＋排行合一清单（默认前 5＋其他行，展开看 8＋其他），行带环比，收入口径 tone 反转。
 - 日历页 `calendar.js`：DOM 7 列网格（周一起始），不用 canvas 热力。净额＝收入−支出，`+` 红 / `−` 绿（股市惯例，**仅本页**，其余页面仍是支出红/收入绿）；深浅四档 r=|净额|÷日基准 ≤0.5/1/2/>2，日基准＝`stats.budgetProgress().totalCents ÷ 当月天数`，未设预算退回固定档 ¥100（`FALLBACK_BASE_CENTS`）并给「设预算 ›」入口。当日流水与日历格同源五道过滤（deleted/账本/类型/金额/日期），转账不计；点日开当日清单 → 单笔弹层 → `#/add?id=` 编辑，「补一笔」走 `#/add?date=`。
 - 热力令牌取舍：`charts.heatmap` 未扩展双色阶，改为把原红档重映射到 `--heat-r1..r4`（语义仍是「花得多」），保持统计页支出热力自洽；日历另用 `--heat-g1..g4` / `--heat-r1..r4` 令牌渲染净额格，浅深两套主题各一份。
@@ -68,7 +68,7 @@
 
 ## 验收修复（2.44.1）
 
-- SW 缓存键（修 2.41.3 回归）：`normalizeKey` 保留 `?v=` 后预缓存仍写无 query 键，离线 `?v=` 请求恒 miss。现 `VERSION` 由 `CACHE_NAME` 派生，预缓存 22 个 js 分块按 `?v=VERSION` 写入（入口/图标/启动图保持原键），MISSING 清单存带版本键并校验 `record.v`；`cacheFirst` 精确 miss 后 `ignoreSearch` 兜底（仅限同版本 query 变体）；跨版本 `?v=` 直走网络（2.44.17：更新窗口期旧 SW 若走 ignoreSearch 会把旧分块喂给新 index，造成版本号新内容旧）。回归 `tests/sw-cache.test.js`（vm + 内存 CacheStorage 真跑 install→断网→fetch，锁写入键=查找键）。
+- SW 缓存键（修 2.41.3 回归）：`normalizeKey` 保留 `?v=` 后预缓存仍写无 query 键，离线 `?v=` 请求恒 miss。现 `VERSION` 由 `CACHE_NAME` 派生，预缓存 20 个 js 分块按 `?v=VERSION` 写入（入口/图标/启动图保持原键），MISSING 清单存带版本键并校验 `record.v`；`cacheFirst` 精确 miss 后 `ignoreSearch` 兜底（仅限同版本 query 变体）；跨版本 `?v=` 直走网络（2.44.17：更新窗口期旧 SW 若走 ignoreSearch 会把旧分块喂给新 index，造成版本号新内容旧）。回归 `tests/sw-cache.test.js`（vm + 内存 CacheStorage 真跑 install→断网→fetch，锁写入键=查找键）。
 - CSV 两端：`escapeCsv` 首字符 `= + - @ \t \r` 前置 `'` 防公式注入（CWE-1236）；bill-import 仅在没有「收/支」「收支」时兜底认「类型」列（支付宝「类型」列装交易类型，不能误映射），自身导出 CSV 可回导；转账行进 skipped，「已删除=是」行回导会复活（已知边界见 known-issues）。回归 `tests/csv-export.test.js`。
 - 行内批注上限统一 80（与 schema txNote 一致），修长批注静默截断；账单去重无单号时收紧为「同日+同额+同方向+(同非空备注或同分类)」，双时间非空且不同不判重，删 ±3 天宽窗口。回归 `tests/inline-edit.test.js` 2.4/2.5、`tests/bill-dupe.test.js`。
 - 隐私口径（2.47.5 改口）：README 已回到「在线模型默认关闭、不内置任何密钥、用户自配后才出网」。2.41.0 ~ 2.47.4 那段「默认开启 + 首启视为同意 + 密钥公开」的口径已随内置服务撤销，不再作为有意取舍保留。
@@ -105,7 +105,7 @@
 ## 验收 P3 清理（2.44.7）
 
 - core-assistant 拆块（P3-3）：单块 223,988 B 已达 240KB 预算的 93.3%。文件里本就是两个独立 IIFE——助手内核（含 LLM 传输）与 insight-qa 本地洞察问答（纯计算、零网络、只读 cx.db）。按现成接缝把后者拆回 `js/modules/insight-qa.js`（2.25.0 曾并入），主块降到约 182KB（76%）。不选报告建议的 llm-transport 切法：传输层与错误码表/配置读写/提示词装配互相交织，强拆风险高收益同；insight-qa 接缝零改写。加载顺序由 manifest 保证：`core-assistant` 声明依赖 `insight-qa`；`handleInsight` 原有的「模块缺失降级 handleQuery」兜底保留。
-- SW 预缓存去重（P3-4）：`'./'` 与 `'./index.html'` 同源同内容，install 抓两遍约 1.3MB 入口、缓存两份。PRECACHE 只留 `'./'`；预缓存总数不变（35 = 22 分块 + 13 壳资源）。运行期的别名二次缓存由 2.44.8 导航键归一收口（见下节）。
+- SW 预缓存去重（P3-4）：`'./'` 与 `'./index.html'` 同源同内容，install 抓两遍约 1.3MB 入口、缓存两份。PRECACHE 只留 `'./'`；预缓存总数不变（35 = 20 分块 + 15 壳资源）。运行期的别名二次缓存由 2.44.8 导航键归一收口（见下节）。
 - IDB 晚到连接（P3-5）：`openRawDatabase` 超时 reject 后，晚到的 `onsuccess` 连接原先既不赋值也不 close，极端慢盘下泄漏。现 `settled` 时显式 `database.close()`。回归 `tests/store-upgrade.test.js` 用例 4（假 IDB 延迟 success 真跑）。
 
 ## 验收复核收尾（2.44.8）
@@ -113,7 +113,7 @@
 - 导航键归一：2.44.7 的去重只管 install——直接访问 `/index.html`（或带 query 的启动变体）时 `networkFirst` 仍按请求键 `putInCache`，运行期会再存一份入口，绕过去重。本应用是单入口 SPA（hash 路由不产生新文档），`navigationKey()` 把导航的写缓存键与回退查找键统一归一到作用域根 `'./'`；`matchNavigation` 删除去重后永不命中的 `'./index.html'` 死分支，回退链简化为「归一键 → 离线提示」。回归 `tests/sw-cache.test.js` 2.7（在线导航 index.html 与 ?query 变体：缓存零新增键）。
 - 冒烟补拆块依赖断言（§6f）：`#/assistant` 访问后 `XZB.core.insightqa` 必须真值。manifest DEPS 漏写 `core-assistant→insight-qa` 时 `handleInsight` 静默降级 `handleQuery`，路由内容照样存在；frontend-perf 1.5 只锁声明不锁运行期，这条是唯一运行期闸门。
 - 文档体积口径：入口实测 1,308,974 B ≈ 1.31 MB，README/architecture/known-issues 统一更新（旧文 1.27/1.28 MB 为 2.44.2 时点口径）。
-- 测试侧修复（交付前验收 P1-1/P2-1/P3-1，业务代码零改动）：① exclude-stats 1.4 热力图用例补传固定月份 `M`——原不传 month 回落真实当前月，固定账期 2026-11 的数据跨月后必红（时钟炸弹，recurring-engine「固定日期 + 显式 today」范式漏套用）；② scripts-status 1.2 的「测试：」行断言放宽为全绿摘要与「N 个文件失败」两种合法输出——契约是 status 不崩、照常打印，不绑套件红绿；③ 8 个测试文件（add-smart-default / bill-import / bill-import-preview / budget-carryover / exclude-stats / habit / inline-edit / money-mask）汇总行统一为「通过 N / 失败 M」协议，失败不再漏出合计；`scripts/test.js` 对退出 0 但未报告/零断言的文件打警告（scripts-status 防递归 0/0 属设计内不警告），--json 协议不变。
+- 测试侧修复（交付前验收 P1-1/P2-1/P3-1，业务代码零改动）：① exclude-stats 1.4 热力图用例补传固定月份 `M`——原不传 month 回落真实当前月，固定账期 2026-11 的数据跨月后必红（时钟炸弹，recurring-engine「固定日期 + 显式 today」范式漏套用）；② scripts-status 1.2 的「测试：」行断言放宽为全绿摘要与「N 个文件失败」两种合法输出——契约是 status 不崩、照常打印，不绑套件红绿；③ 8 个测试文件（add-smart-default / bill-import / bill-import-preview / budget-carryover / exclude-stats / inline-edit / money-mask）汇总行统一为「通过 N / 失败 M」协议，失败不再漏出合计；`scripts/test.js` 对退出 0 但未报告/零断言的文件打警告（scripts-status 防递归 0/0 属设计内不警告），--json 协议不变。
 - 盲区行为测试补齐（交付前验收 P2-2/P3-2，业务代码零改动，沿用 books-dom「vm 加载真实内联块 + 极简 DOM 桩」范式）：`tests/keypad-eval.test.js` 真跑 keypad 多段算式（左结合、悬挂小数点、白名单清洗、按键路径、禁用态、money 缺失守卫）；`tests/charts.test.js` 断言 donut/line/bars/heatmap/sparkline/stackbar 的读屏数据表与 aria 口径、空/零/负值分支、真实月历（闰年 2 月）与颜色白名单（无写死色值）；`tests/icon-picker.test.js` 加载真实 icons 内联块验证未知键回退 ellipsis 图形不抛错、当前页/选中/最近/搜索/no-op 守卫。固定账期均显式传 month/today。
 
 ## iOS 原生壳（Capacitor · 自签侧载）

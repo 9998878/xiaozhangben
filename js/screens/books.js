@@ -274,7 +274,6 @@
       root.appendChild(group(ctx, db, '已归档', archived, counts, month, currentId, true));
     }
 
-    root.appendChild(t('p', 's-books-footnote', '账本之间彼此独立；切换后首页、流水与统计都会跟着变。归档的账本随时可以恢复。'));
   }
 
   function toolbar(ctx) {
@@ -419,9 +418,8 @@
 
   function emptyState(title, desc, onAction) {
     var box = dom.el('div', { className: 'c-empty s-books-empty' });
-    box.appendChild(dom.el('div', { className: 'c-empty__icon' }, kids([iconEl('book', 32, 's-books-glyph')])));
+    box.appendChild(dom.el('div', { className: 'c-empty__icon' }, kids([iconEl('book', 40, 's-books-glyph')])));
     box.appendChild(t('p', 'c-empty__title', title));
-    box.appendChild(t('p', 'c-empty__desc', desc));
     if (onAction) {
       var btn = dom.el('button', {
         className: 'c-btn c-btn--primary c-btn--block c-empty__action',
@@ -557,7 +555,7 @@
     kindBlock.appendChild(kinds);
     body.appendChild(kindBlock);
 
-    body.appendChild(t('p', 's-books-form__hint', '最多 ' + MAX_BOOK_NAME + ' 个字。不同账本的流水、分类偏好与统计彼此独立。'));
+    body.appendChild(t('p', 's-books-form__hint', '最多 ' + MAX_BOOK_NAME + ' 个字'));
 
     var submit = dom.el('button', {
       className: 'c-btn c-btn--primary c-btn--block s-books-form__submit',
@@ -709,8 +707,8 @@
 
     var count = countTx(db, book.id);
     var message = count > 0
-      ? '「' + book.name + '」有 ' + count + ' 笔流水。归档后流水全部保留、仍可查看，也可随时恢复；只是不会再出现在记账的账本选择里。'
-      : '「' + book.name + '」还没有流水。归档后不会出现在记账的账本选择里，可随时恢复。';
+      ? '「' + book.name + '」有 ' + count + ' 笔流水，归档后可随时恢复。'
+      : '归档后「' + book.name + '」不再出现在记账选择器里。';
 
     var wasCurrent = currentBookId(ctx) === book.id;
     var fallback = null;
@@ -795,7 +793,6 @@
 
   XZB.screens.register(KEY, {
     title: '账本',
-    subtitle: '分开记，一起看',
     render: render
   });
 }(window));

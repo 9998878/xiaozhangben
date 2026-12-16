@@ -296,9 +296,7 @@
   }
 
   function yuanInt(cents) {
-    var n = Math.round((Number(cents) || 0) / 100);
-    var sign = n < 0 ? '-' : '';
-    return sign + '¥' + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return fmt(cents);
   }
 
   function yuanText(cents) {
@@ -741,9 +739,6 @@
     body.appendChild(nums);
     card.appendChild(body);
 
-    if (over) {
-      card.appendChild(el('p', { className: 's-plan-budget__over', text: '这个月已经超过总预算，看看哪些分类还能收一收。' }));
-    }
     return card;
   }
 
@@ -763,7 +758,6 @@
       });
       carry.classList.add('s-plan-carry');
       card.appendChild(carry);
-      card.appendChild(hintNode('会把上月的总预算与 ' + prevCats.length + ' 条分类预算复制到本月。'));
     }
     return card;
   }
@@ -821,9 +815,6 @@
     add.appendChild(addMain);
     add.addEventListener('click', function () { openCategoryBudgetForm(ctx, bookId, progress.month, null); });
     list.appendChild(add);
-    if (!items.length) {
-      list.appendChild(el('p', { className: 's-plan-cats__hint', text: '给餐饮、交通这些大头各设一个上限，超了会标红提醒。' }));
-    }
     return list;
   }
 
@@ -929,7 +920,6 @@
     var body = formWrap([
       hintNode(monthLabel(month) + ' 的总预算'),
       fieldRow('月度总预算', input, '¥'),
-      hintNode('只影响预算进度，不会产生流水。'),
       error,
       primaryButton(budget ? '保存预算' : '设置预算', function () { save(); })
     ]);
@@ -1001,8 +991,6 @@
       fieldRow('分类', categorySelect),
       fieldRow('预算金额', amountBox, '¥'),
       fieldRow('结转上月剩余', carrySwitch),
-      hintNode('上月没花完的自动加到本月；超支不追。'),
-      hintNode(entity && entity.thresholdPct ? '达到 ' + entity.thresholdPct + '% 时提醒' : '达到 80% 时提醒'),
       error
     ];
     if (editing) {
@@ -1079,7 +1067,6 @@
     var section = el('section', { className: 's-plan-section s-plan-section--goal' });
     var goalHead = el('div', { className: 's-plan-heading-row' });
     goalHead.appendChild(el('h2', { className: 's-plan-heading s-plan-heading--inline', text: '存钱目标' }));
-    goalHead.appendChild(infoButton('仅记录目标进度，不联动账户余额。存入目标只更新这里的进度，账户余额保持不变。'));
     section.appendChild(goalHead);
 
     var goals = rows(db, 'goals').filter(function (row) {
@@ -1095,7 +1082,6 @@
     if (!goals.length) {
       var empty = el('div', { className: 'c-card s-plan-goal-empty' });
       empty.appendChild(el('p', { className: 's-plan-goal-empty__title', text: '还没有存钱目标' }));
-      empty.appendChild(hintNode('设一个目标，每次存钱记一笔，进度会留在这里。'));
       section.appendChild(empty);
     } else {
       goals.forEach(function (goal) {
@@ -1214,7 +1200,6 @@
       fieldRow('名称', nameInput),
       fieldRow('目标金额', amountBox, '¥'),
       fieldRow('截止日期（可选）', deadline),
-      hintNode('到期日只用于提醒，不会自动记账。'),
       error,
       primaryButton(goal ? '保存目标' : '创建目标', function () { save(); })
     ];
@@ -1287,7 +1272,6 @@
       fieldRow('金额', amountBox, '¥'),
       fieldRow('日期', dateBox),
       fieldRow('备注', noteInput),
-      el('p', { className: 's-plan-hint s-plan-hint--strong', text: '仅记录目标进度，不联动账户余额。' }),
       error,
       primaryButton('确认存入', function () { save(); })
     ]);
@@ -1356,7 +1340,6 @@
     var addBtn = el('button', { className: 'c-btn c-btn--primary c-btn--block', type: 'button', text: '存入一笔' });
     addBtn.addEventListener('click', function () { closeSheet(handle); openDepositForm(ctx, goal); });
     actions.appendChild(addBtn);
-    actions.appendChild(el('p', { className: 's-plan-hint s-plan-hint--strong', text: '仅记录目标进度，不联动账户余额。' }));
 
     var nodes = [headBlock, actions];
     var list = el('div', { className: 'c-list s-plan-deposits' });
@@ -1439,7 +1422,6 @@
     var add = el('button', { className: 'c-btn c-btn--text c-btn--sm s-plan-heading__action', type: 'button', text: '新建' });
     add.addEventListener('click', function () { openRuleForm(ctx, null); });
     head.appendChild(add);
-    head.appendChild(infoButton('房租、会员这类固定支出，到日子提醒你入账，也可以自动记。到期待处理的见页面顶部「待处理」。'));
     section.appendChild(head);
 
     var rules = recurringRules(db, bookId);
@@ -1510,7 +1492,7 @@
     card.appendChild(items);
 
     if (due.length > 5) {
-      card.appendChild(el('p', { className: 's-plan-pending__more', text: '还有 ' + (due.length - 5) + ' 笔，点「一键补账」一起记。' }));
+      card.appendChild(el('p', { className: 's-plan-pending__more', text: '还有 ' + (due.length - 5) + ' 笔' }));
     }
     section.appendChild(card);
     return section;
@@ -1744,7 +1726,6 @@
       monthRow,
       fieldRow('开始日期', startBox),
       autoRow,
-      hintNode('自动入账会在打开应用时把到期账单补记成流水。'),
       error
     ];
 
@@ -1970,7 +1951,6 @@
 
     screen.appendChild(buildGoals(ctx, db, bookId));
     screen.appendChild(buildRecurring(ctx, db, bookId));
-    screen.appendChild(el('p', { className: 's-plan-foot', text: '预算与目标只保存在这台设备上，不会上传。' }));
 
     root.appendChild(screen);
 
@@ -1989,7 +1969,6 @@
 
   var screen = {
     title: '计划',
-    subtitle: '预算 · 目标 · 定期账单',
     render: render
   };
 

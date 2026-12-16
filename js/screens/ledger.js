@@ -1380,18 +1380,11 @@
   function buildEmpty(st, hasAny) {
     var box = el('div', { className: 's-ledger-empty' });
     var iconBox = el('span', { className: 's-ledger-empty__icon' });
-    iconBox.appendChild(iconNode(hasAny ? 'search' : 'wallet', 40));
+    iconBox.appendChild(iconNode(hasAny ? 'search' : 'wallet', 48));
     box.appendChild(iconBox);
     box.appendChild(el('p', {
       className: 's-ledger-empty__title',
       text: hasAny ? '没有匹配的记录' : '这个月还没有流水'
-    }));
-
-    box.appendChild(el('p', {
-      className: 's-ledger-empty__text',
-      text: hasAny
-        ? '换个关键词，或清除筛选看看全部流水。'
-        : (st.embedded ? '使用底部『记一笔』新增流水' : '换个账本或月份，也可以现在记一笔。')
     }));
 
     if (hasAny || !st.embedded) {
@@ -1685,7 +1678,6 @@
     });
     var kit = kitApi();
     var body = el('div', { className: 's-ledger-catpick' });
-    body.appendChild(el('p', { className: 's-ledger-catpick__hint', text: '点新分类即保存 · 点当前分类取消' }));
     var grid = el('div', { className: 's-ledger-catpick__grid' });
     var handle = null;
     cats.forEach(function (cat) {
@@ -1997,7 +1989,9 @@
 
     var trail = el('span', { className: 's-ledger-item__trail s-ledger-item__value c-row__value' });
     var amountNode = el(IE ? 'button' : 'span', {
-      className: 's-ledger-item__amount u-tabular' + (IE ? ' s-ledger-item__zone s-ledger-item__zone--amount' : ''),
+      className: 's-ledger-item__amount u-tabular' +
+        (isTransfer ? '' : (isIncome ? ' s-ledger-item__amount--income' : ' s-ledger-item__amount--expense')) +
+        (IE ? ' s-ledger-item__zone s-ledger-item__zone--amount' : ''),
       type: IE ? 'button' : undefined,
       'aria-label': IE ? '修改金额' : undefined,
       text: amountText
@@ -3428,10 +3422,8 @@
 
       if (st.rendered >= MAX_AUTO_ROWS) {
         st.nodes.moreBtn.textContent = '继续加载（还有 ' + remain + ' 笔）';
-        if (st.nodes.moreHint) { st.nodes.moreHint.textContent = '已显示 ' + st.rendered + ' 笔，继续加载或缩小筛选范围'; }
       } else {
         st.nodes.moreBtn.textContent = '加载更多（还有 ' + remain + ' 笔）';
-        if (st.nodes.moreHint) { st.nodes.moreHint.textContent = ''; }
       }
     } else {
       st.nodes.moreBtn.disabled = true;
@@ -3805,22 +3797,11 @@
     var controller = buildController(st, opts);
     st.controller = controller;
 
-    if (!st.embedded) {
-      var app = appApi();
-      var prefs = app && app.prefs ? app.prefs : null;
-      if (prefs && typeof prefs.get === 'function' && !prefs.get('ledgerHintShown', false)) {
-        try { prefs.set('ledgerHintShown', true); } catch (error) {  }
-        global.setTimeout(function () {
-          if (!st.dead) { toast('点流水看详情 · 左滑可直接编辑 / 删除', { type: 'info' }); }
-        }, 600);
-      }
-    }
     return controller;
   }
 
   var screen = {
     title: '明细',
-    subtitle: '全部流水',
     render: render,
 
     photoTestKit: {

@@ -24,9 +24,6 @@
 
   var TYPE_TEXT = { expense: '支出', income: '收入', transfer: '转账' };
 
-  var SUBTITLE_IDLE = '没网也能记 · 联网时用你配置的模型';
-  var SUBTITLE_LOCAL = '没网也能记';
-
   var NOTICE_HEAD = '联网解析前先跟你说清楚：';
   var NOTICE_BODY = '会把你说的话、账户名称与分类名称发送给你配置的模型服务';
   var NOTICE_DETAIL = '每次只发送这一句话、账户名称、分类名，不发账目明细。';
@@ -267,8 +264,6 @@
     if (!session.core) { resetSession(); }
 
     var capsule = el('span', { className: 's-assistant__flag s-assistant__capsule s-assistant__capsule--local', text: '本地' });
-    var subText = document.createTextNode(' ' + SUBTITLE_IDLE);
-
     var head = el('header', { className: 's-assistant__head' }, [
       el('button', {
         className: 's-assistant__icon-btn s-assistant__back',
@@ -278,7 +273,7 @@
       }, [icon('back', 24)]),
       el('div', { className: 's-assistant__head-mid' }, [
         el('h1', { className: 's-assistant__title', text: '小助手', tabindex: '-1' }),
-        el('p', { className: 's-assistant__subtitle' }, [capsule, subText])
+        el('p', { className: 's-assistant__subtitle' }, [capsule])
       ])
     ]);
 
@@ -342,8 +337,7 @@
     var foot = el('div', { className: 's-assistant__foot' }, [
       banner,
       chipRow,
-      composer,
-      el('p', { className: 's-assistant__privacy', text: '本地解析优先 · 联网需你在设置里开启' })
+      composer
     ]);
 
     var shell = el('section', { className: 's-assistant', 'data-assistant-screen': '1' }, [head, log, foot]);
@@ -359,7 +353,6 @@
       send: send,
       banner: banner,
       capsule: capsule,
-      subText: subText,
       voice: voice
     };
 
@@ -368,7 +361,7 @@
         who: 'bot',
         reply: {
           kind: 'hint',
-          text: '我是小账本助手。说一句话就能记账，也能查账、改账、删账。试试下面这些：',
+          text: '试试这样说：',
           examples: QUICK_EXAMPLES.slice(0, 3)
         }
       });
@@ -428,9 +421,6 @@
     if (host.capsule) {
       host.capsule.className = cls;
       host.capsule.textContent = label;
-    }
-    if (host.subText) {
-      host.subText.nodeValue = ' ' + (mode === 'fallback' ? SUBTITLE_LOCAL : SUBTITLE_IDLE);
     }
   }
 
@@ -1608,7 +1598,6 @@
 
   XZB.screens.register(KEY, {
     title: '小助手',
-    subtitle: '一句话记账',
     immersive: true,
     render: render,
     destroy: function () {

@@ -29,12 +29,12 @@ function lift(name) {
 }
 
 const sandbox = { Date: Date, Number: Number, String: String, isFinite: isFinite, Math: Math,
-  BACKUP_REMIND_DAYS: 14, BACKUP_REMIND_TX: 20 };
+  BACKUP_NUDGE_DAYS: 14, BACKUP_NUDGE_TX: 20 };
 vm.createContext(sandbox);
-['backupAgeDays', 'backupSubText', 'backupNeedsReminder'].forEach((n) => {
+['backupAgeDays', 'backupSubText', 'backupNeedsNudge'].forEach((n) => {
   vm.runInContext(lift(n), sandbox, { filename: 'settings.js:' + n });
 });
-const age = sandbox.backupAgeDays, sub = sandbox.backupSubText, needs = sandbox.backupNeedsReminder;
+const age = sandbox.backupAgeDays, sub = sandbox.backupSubText, needs = sandbox.backupNeedsNudge;
 const NOW = Date.parse('2026-12-15T12:00:00+08:00');
 const day = (n) => NOW - n * 86400000;
 

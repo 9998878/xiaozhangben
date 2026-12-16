@@ -129,18 +129,18 @@ await test('1.1 netTier 四档边界：r≤0.5 / ≤1 / ≤2 / >2，正负对称
   checkEq(cal.netTier(-20001, base), 4, '负净额对称');
 });
 
-await test('1.2 netText 三档格式：<¥10 一位小数、中间整数元、≥1万 紧凑「万」；赚钱 +、亏钱 −（U+2212）', function () {
+await test('1.2 netText 统一两位小数与千分位；赚钱 +、亏钱 −（U+2212）', function () {
   const cal = buildCal({});
-  checkEq(cal.netText(0), '¥0', '零');
-  checkEq(cal.netText(12345), '+¥123', '中间段四舍五入到元');
-  checkEq(cal.netText(-12345), '−¥123', '负净额用 −');
-  checkEq(cal.netText(99), '+¥1.0', '不足一元不再显示 ¥0');
-  checkEq(cal.netText(40), '+¥0.4', '一位小数');
-  checkEq(cal.netText(-40), '−¥0.4', '负小数');
-  checkEq(cal.netText(-999), '−¥10.0', '<¥10 边界仍走小数档');
-  checkEq(cal.netText(1000), '+¥10', '¥10 起整数档');
-  checkEq(cal.netText(1203900), '+¥1.2万', '万元紧凑一位小数');
-  checkEq(cal.netText(-123456789), '−¥123万', '≥10万 取整万');
+  checkEq(cal.netText(0), '¥0.00', '零');
+  checkEq(cal.netText(12345), '+¥123.45', '两位小数');
+  checkEq(cal.netText(-12345), '−¥123.45', '负净额用 −');
+  checkEq(cal.netText(99), '+¥0.99', '不足一元也保留两位');
+  checkEq(cal.netText(40), '+¥0.40', '两位小数');
+  checkEq(cal.netText(-40), '−¥0.40', '负小数');
+  checkEq(cal.netText(-999), '−¥9.99', '两位小数');
+  checkEq(cal.netText(1000), '+¥10.00', '整数也带两位小数');
+  checkEq(cal.netText(1203900), '+¥12,039.00', '千分位');
+  checkEq(cal.netText(-123456789), '−¥1,234,567.89', '大额千分位两位小数');
 });
 
 await test('1.3 dailyBase：月预算÷当月天数；未设预算退回 ¥100 固定档', function () {
@@ -383,7 +383,7 @@ const REPORT = { endMonth: '2026-11', range: { key: 'month', label: '本月' }, 
 await test('3.1 近 3/6 个月：只给引导，「切到本月」可点', function () {
   const env = buildCard();
   const card = env.sandbox.reportCard({ endMonth: '2026-11', range: { key: '3m', label: '近3个月' } });
-  check(textsOf(card).some((t) => t.indexOf('切到「本月」或「上月」') >= 0), '引导文案');
+  check(textsOf(card).every((t) => t.indexOf('解读报告针对单月诊断') < 0), '无引导说明');
   const btn = findByLabel(card, '切到本月');
   check(btn, '有切到本月按钮');
   btn.onClick();
@@ -425,7 +425,7 @@ await test('3.5 有今日记录：按钮变「查看报告」，深链带 id；�
   const card = env.sandbox.reportCard(REPORT);
   const ts = textsOf(card);
   check(ts.some((t) => t.indexOf('AI 解读') >= 0 && t.indexOf('模型A') >= 0), 'meta 带来源与模型');
-  check(ts.some((t) => t.indexOf('生成后账单有变动') >= 0), '快照变动提示');
+  check(ts.every((t) => t.indexOf('生成后账单有变动') < 0), '无快照变动说明');
   const view = findByText(card, '查看报告');
   check(view && view.tag === 'a', '查看报告是链接');
   checkEq(view.attrs.href, '#/report?id=r1', '深链带 id');
@@ -457,7 +457,7 @@ await test('3.6b 本地报告保留重新生成入口，修好模型可直接重
 await test('3.7 无记录且未配置：生成解读＋去设置；点击触发生成', function () {
   const env = buildCard({ __cfg: { ok: false } });
   const card = env.sandbox.reportCard(REPORT);
-  check(textsOf(card).some((t) => t.indexOf('未配置模型时生成纯本地报告') >= 0), '未配置文案');
+  check(textsOf(card).some((t) => t.indexOf('本地生成，不上传账单') >= 0), '未配置文案');
   const gen = findByText(card, '生成解读');
   check(gen && gen.tag === 'button', '生成按钮');
   gen.click();

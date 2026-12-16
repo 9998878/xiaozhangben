@@ -61,8 +61,12 @@
   }
 
   function iconNode(name, size) {
-    if (icons && typeof icons.create === 'function') {
-      try { return icons.create(name, { size: size || 16 }); } catch (error) {  }
+    var api = (XZB.ui && XZB.ui.icons) || icons;
+    if (api && typeof api.node === 'function') {
+      try {
+        var node = api.node(name, { size: size || 16 });
+        if (node) { return node; }
+      } catch (error) {  }
     }
     return el('span', { className: 's-cal-glyph', text: String(name || '').slice(0, 1) });
   }
@@ -71,7 +75,9 @@
     if (money && typeof money.formatCents === 'function') {
       try { return String(money.formatCents(cents, {})); } catch (error) {  }
     }
-    return '¥' + (Math.round(Number(cents) || 0) / 100).toFixed(2);
+    var n = Math.round(Number(cents) || 0);
+    var sign = n < 0 ? '-' : '';
+    return sign + '¥' + (Math.abs(n) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
   function todayStr() {
@@ -147,18 +153,10 @@
   }
 
   function netText(netCents) {
-    if (netCents === 0) { return '¥0'; }
+    if (netCents === 0) { return '¥0.00'; }
     var sign = netCents > 0 ? '+' : '−';
     var abs = Math.abs(netCents);
-    if (abs >= 1000000) {
-      var wan = abs / 1000000;
-      var text = wan >= 10 ? String(Math.round(wan)) : (Math.round(wan * 10) / 10).toFixed(1);
-      return sign + '¥' + text + '万';
-    }
-    if (abs < 1000) {
-      return sign + '¥' + (Math.round(abs / 10) / 10).toFixed(1);
-    }
-    return sign + '¥' + Math.round(abs / 100);
+    return sign + fmt(abs);
   }
 
   function swipeAxisOf(axis, ax, ay) {
@@ -281,7 +279,7 @@
     function cell(date, dayNum, inMonth, day) {
       var net = day ? day.netCents : 0;
       var has = day && day.count > 0;
-      var tone = !has || net === 0 ? 'neutral' : (net > 0 ? 'r' : 'g') + netTier(net, base.baseCents);
+      var tone = !has || net === 0 ? 'neutral' : (net > 0 ? 'g' : 'r') + netTier(net, base.baseCents);
 
       var jumpMonth = inMonth ? '' : date.slice(0, 7);
       var jumpable = !inMonth && jumpMonth >= MONTH_MIN && jumpMonth <= currentMonth();
@@ -468,7 +466,6 @@
   function emptyMonth() {
     var card = el('div', { className: 'c-card s-insights-empty' });
     card.appendChild(el('p', { className: 's-insights-empty__title', text: '这个月还没有记录' }));
-    card.appendChild(el('p', { className: 's-insights-empty__text', text: '记一笔之后，日历会按净额标出红绿深浅。' }));
     card.appendChild(el('a', { className: 'c-btn c-btn--primary', href: '#/add', text: '记一笔' }));
     return card;
   }
@@ -484,11 +481,6 @@
     clearNode(S.dayHost);
     if (S.selectedDate && DATE_RE.test(S.selectedDate) && S.selectedDate.slice(0, 7) === S.month) {
       S.dayHost.appendChild(dayPanel(S.db, S.data));
-    } else {
-      S.dayHost.appendChild(el('p', {
-        className: 's-cal-hint',
-        text: S.empty ? '这个月还没有记录，点日期可以补记一笔' : '点日期看当日流水'
-      }));
     }
   }
 
@@ -685,7 +677,6 @@
 
   var screen = {
     title: '日历',
-    subtitle: '每日净额',
     render: render,
     destroy: destroy
   };

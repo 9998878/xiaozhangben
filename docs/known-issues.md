@@ -42,7 +42,7 @@
 | `js/modules/nl.js` 阿拉伯量级分支 | 只有万/千/百，漏「亿」：「1亿」记 1 元，「2亿5」记 5 元 | 同文件用例 2 |
 | `js/modules/nl.js` 相对日期词 | 「大后天」只匹配到「后天」：日期差一天，备注残留一个「大」 | 同文件用例 3 |
 | `scripts/status.js` | 没装 git 时第一条命令抛 `spawnSync git ENOENT`，接手命令整个崩掉，测试汇总也出不来 | `tests/scripts-status.test.js` |
-| `README.md` | 停在 2.18.0：文件数、隐私说明（「没有请求外发」与 2.34 云备份 / 在线模型不符）、仓库定位（说源码不在本仓库）全失真；`AGENTS.md` 模块地图漏 `habit.js`、`bill-import.js` | `scripts/check.js` 新增对账（版本标题、页面/模块文件数、预缓存项数、地图覆盖） |
+| `README.md` | 停在 2.18.0：文件数、隐私说明（「没有请求外发」与 2.34 云备份 / 在线模型不符）、仓库定位（说源码不在本仓库）全失真；`AGENTS.md` 模块地图漏 `bill-import.js` | `scripts/check.js` 新增对账（版本标题、页面/模块文件数、预缓存项数、地图覆盖） |
 
 ## 剩余解析边界（有意不做，不是 bug）
 

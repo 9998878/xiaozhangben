@@ -8,7 +8,7 @@
  * 做法：vm 沙箱 + 内存 CacheStorage/Request/Response/fetch 桩，真跑 sw.js 的
  * install 预缓存 → 断网 → fetch 事件，断言：
  *   1. 预缓存写入键 === cacheFirst 查找键（js 分块带 ?v=<版本>，r 被剥掉）；
- *   2. 断网冷启动 21 个分块 ?v= 请求全部命中缓存，零网络请求；
+ *   2. 断网冷启动 20 个分块 ?v= 请求全部命中缓存，零网络请求；
  *   3. 跨版本 ?v= 直走网络不喂旧分块（2.44.17）；同版本 query 变体经 ignoreSearch 命中；
  *   4. 图标/入口等无 query 资源照常命中；导航断网回退根路径入口（2.44.8 键归一）；
  *   5. MISSING 清单带版本重试同键；旧版本清单作废。
@@ -179,7 +179,7 @@ const JS_CHUNKS = [
   'js/screens/calendar.js', 'js/screens/report.js', 'js/screens/accounts.js', 'js/screens/books.js',
   'js/screens/plan.js', 'js/screens/settings.js', 'js/screens/assistant.js',
   'js/modules/keypad.js', 'js/modules/icon-picker.js', 'js/modules/charts.js', 'js/modules/nl.js',
-  'js/modules/core-assistant.js', 'js/modules/insight-qa.js', 'js/modules/ai-insights.js', 'js/modules/habit.js',
+  'js/modules/core-assistant.js', 'js/modules/insight-qa.js', 'js/modules/ai-insights.js',
   'js/modules/bill-import.js', 'js/modules/inline-edit.js'
 ];
 
@@ -188,16 +188,16 @@ const JS_CHUNKS = [
 (async function main() {
   section('1 install 预缓存：写入键带当前版本');
 
-  await test('1.1 install 真跑完成，36 项全部入缓存', async () => {
+  await test('1.1 install 真跑完成，35 项全部入缓存', async () => {
     const p = fire('install', {});
     check(p && typeof p.then === 'function', 'install 应 waitUntil');
     await p;
     const cache = stores.get(CACHE_NAME);
     check(cache, '当前版本缓存应存在');
-    checkEq(cache.map.size, 36, '预缓存条目数');
+    checkEq(cache.map.size, 35, '预缓存条目数');
   });
 
-  await test('1.2 21 个 js 分块写入键 === 运行时查找键（?v= 当前版本，r 被剥）', async () => {
+  await test('1.2 20 个 js 分块写入键 === 运行时查找键（?v= 当前版本，r 被剥）', async () => {
     const cache = stores.get(CACHE_NAME);
     for (const chunk of JS_CHUNKS) {
       const writeKey = abs(chunk + '?v=' + VERSION);
@@ -224,7 +224,7 @@ const JS_CHUNKS = [
 
   section('2 断网冷启动：零网络请求全部命中');
 
-  await test('2.1 断网后 22 个分块 ?v= 请求全部命中缓存，fetch 零调用', async () => {
+  await test('2.1 断网后 20 个分块 ?v= 请求全部命中缓存，fetch 零调用', async () => {
     networkOnline = false;
     fetchCalls = 0;
     for (const chunk of JS_CHUNKS) {

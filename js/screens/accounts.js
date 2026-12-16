@@ -364,8 +364,6 @@
     dom.on(addLink, 'click', function () { openAccountForm(ctx, null); });
     root.appendChild(addLink);
 
-    root.appendChild(t('p', 's-accounts-footnote',
-      '归档的账户不会出现在记账选择器里，历史流水仍然保留、仍可查看。'));
   }
 
   function heroCard(db, alive, archived, balances) {
@@ -399,8 +397,6 @@
     sub.appendChild(t('span', 's-accounts-hero__sub-item', '负债合计 ' + fmt(debtCents)));
     card.appendChild(sub);
 
-    card.appendChild(t('p', 's-accounts-hero__caliber',
-      '余额 = 初始余额 + 流入 − 流出；日常支出记入默认账户。'));
     return card;
   }
 
@@ -578,9 +574,8 @@
 
   function emptyState(title, desc, onAction, actionLabel) {
     var box = dom.el('div', { className: 'c-empty s-accounts-empty' });
-    box.appendChild(dom.el('div', { className: 'c-empty__icon' }, kids([iconEl('wallet', 32, 's-accounts-glyph')])));
+    box.appendChild(dom.el('div', { className: 'c-empty__icon' }, kids([iconEl('wallet', 40, 's-accounts-glyph')])));
     box.appendChild(t('p', 'c-empty__title', title));
-    box.appendChild(t('p', 'c-empty__desc', desc));
     if (onAction) {
       var btn = dom.el('button', {
         className: 'c-btn c-btn--primary c-btn--block c-empty__action',
@@ -1481,8 +1476,8 @@
   function archiveAccount(ctx, db, account) {
     var count = accountTxns(db, account.id).length;
     var message = count > 0
-      ? '「' + account.name + '」有 ' + count + ' 笔流水，归档后历史保留、仍可查看，可随时恢复。'
-      : '归档后「' + account.name + '」不会出现在记账选择器里，可随时恢复。';
+      ? '「' + account.name + '」有 ' + count + ' 笔流水，归档后可随时恢复。'
+      : '归档后「' + account.name + '」不再出现在记账选择器里。';
     XZB.ui.sheet.confirm({
       title: '归档账户',
       message: message,
@@ -1586,7 +1581,6 @@
 
   XZB.screens.register(KEY, {
     title: '账户',
-    subtitle: '资金与信用账户',
     render: render
   });
 }(window));

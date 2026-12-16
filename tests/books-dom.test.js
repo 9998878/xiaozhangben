@@ -253,7 +253,7 @@ test('1.1 正常渲染：标题、我的账本/已归档分组、当前标记、
   check(textOf(currentRows[0]).indexOf('当前') >= 0, '当前标记');
   check(textOf(currentRows[0]).indexOf('1 笔流水') >= 0, '笔数文案');
   checkEq(byClass(root, 's-books-restore').length, 1, '归档行有恢复按钮');
-  check(byClass(root, 's-books-footnote').length === 1, '脚注');
+  check(byClass(root, 's-books-footnote').length === 0, '无脚注');
 });
 
 test('1.2 空库：还没有账本 + 新建按钮点开表单', function () {

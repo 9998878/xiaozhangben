@@ -361,8 +361,7 @@
     if (totalCents <= 0) {
 
       list.push(sheetRow({
-        title: '本月未设置预算',
-        sub: '设置后这里显示已用、剩余与日均可用'
+        title: '本月未设置预算'
       }));
       list.push(btnNode('去设置月度预算', { variant: 'secondary', href: PLAN_HASH }));
       return list;
@@ -573,65 +572,6 @@
     section.appendChild(main);
 
     section.appendChild(el('a', { className: 's-home-due__link', href: '#/plan', text: '去处理' }));
-    return section;
-  }
-
-  function findEntity(list, id) {
-    var items = Array.isArray(list) ? list : [];
-    if (!id) { return null; }
-    for (var i = 0; i < items.length; i += 1) {
-      if (items[i] && items[i].id === id) { return items[i]; }
-    }
-    return null;
-  }
-
-  function buildHabit(view) {
-    var habitCore = XZB.Core && XZB.Core.habit;
-    if (!habitCore || typeof habitCore.suggestHabits !== 'function') { return null; }
-    var app = appApi();
-    var prefs = (view && view.ctx && view.ctx.prefs) || (app && app.prefs) || null;
-    var now = new Date();
-    var tip = habitCore.suggestHabits(view.db, prefs, now);
-    if (!tip) { return null; }
-
-    var cat = findEntity(view.db && view.db.categories, tip.categoryId);
-    var acc = findEntity(view.db && view.db.accounts, tip.accountId);
-    var catName = cat && cat.name ? String(cat.name) : '这笔';
-    var subParts = ['上次 ' + fmt(Math.abs(Number(tip.amountCents) || 0))];
-    if (acc && acc.name) { subParts.push(String(acc.name)); }
-    if (tip.lastDate) { subParts.push(humanDate(tip.lastDate)); }
-
-    var section = el('section', { className: 's-home-habit', 'aria-label': '习惯记账建议' });
-    var iconBox = el('span', { className: 's-home-habit__icon' });
-    iconBox.setAttribute('aria-hidden', 'true');
-    iconBox.appendChild(iconNode(cat && cat.icon ? cat.icon : 'tag', 24));
-    section.appendChild(iconBox);
-
-    var main = el('div', { className: 's-home-habit__body' });
-    main.appendChild(el('p', { className: 's-home-habit__title', text: '该记「' + catName + '」了吗？' }));
-    main.appendChild(el('p', { className: 's-home-habit__sub', text: subParts.join(' · ') }));
-    section.appendChild(main);
-
-    var pre = {
-      type: tip.type,
-      amountCents: tip.amountCents,
-      categoryId: tip.categoryId,
-      accountId: tip.accountId,
-      note: tip.note
-    };
-    var go = btnNode('记一下', {
-      variant: 'secondary',
-      href: '#/add?pre=' + encodeURIComponent(JSON.stringify(pre))
-    });
-    go.classList.add('s-home-habit__go');
-    section.appendChild(go);
-
-    var skip = el('button', { className: 's-home-habit__skip', type: 'button', text: '忽略' });
-    skip.addEventListener('click', function () {
-      habitCore.dismiss(prefs, tip, new Date());
-      section.hidden = true;
-    });
-    section.appendChild(skip);
     return section;
   }
 
@@ -928,145 +868,6 @@
     };
   }
 
-  var REMINDER_TITLE_NAME = '巴克';
-  var REMINDER_DELAY_MS = 320;
-  var reminderChecked = false;
-  var activeReminder = null;
-
-  function hasTxOn(db, date) {
-    var rows = db && Array.isArray(db.transactions) ? db.transactions : [];
-    for (var i = 0; i < rows.length; i += 1) {
-      var item = rows[i];
-      if (item && item.date === date && item.deleted !== true) { return true; }
-    }
-    return false;
-  }
-
-  function dayLabel(date) {
-    var m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(date || ''));
-    if (!m) { return ''; }
-    return Number(m[1]) + '月' + Number(m[2]) + '日';
-  }
-
-  function removeReminder() {
-    if (!activeReminder || !activeReminder.parentNode) { activeReminder = null; return; }
-    activeReminder.parentNode.removeChild(activeReminder);
-    activeReminder = null;
-  }
-
-  function markReminderShown(today) {
-    var app = appApi();
-    if (!app || !app.reminder || typeof app.reminder.save !== 'function') { return; }
-    try {
-      var pending = app.reminder.save({ lastDate: today });
-      if (pending && typeof pending.catch === 'function') {
-        pending.catch(function () {  });
-      }
-    } catch (error) {  }
-  }
-
-  function goAdd() {
-    var router = XZB.router;
-    if (router && typeof router.hash === 'function') {
-      try {
-        global.location.hash = router.hash({ view: 'add', sub: '', params: {} });
-        return;
-      } catch (error) {  }
-    }
-    global.location.hash = '#/add';
-  }
-
-  function buildReminder(today) {
-    var doc = global.document;
-    function mk(tag, className, text) {
-      var item = doc.createElement(tag);
-      if (className) { item.className = className; }
-      if (text != null) { item.textContent = text; }
-      return item;
-    }
-
-    var mask = mk('div', 'c-reminder-mask');
-    mask.setAttribute('data-reminder', '1');
-    var card = mk('div', 'c-reminder-card');
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-labelledby', 'c-reminder-title');
-
-    var ico = mk('div', 'c-reminder-ico');
-
-    var icoSvg = iconNode('book', 24);
-    if (icoSvg) {
-      ico.appendChild(icoSvg);
-    } else {
-      ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
-        + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
-        + '<rect x="4.8" y="3" width="14.4" height="18" rx="3"/>'
-        + '<path d="M8.4 3v18"/><path d="M11.8 8.6h4.4M11.8 12.4h4.4"/></svg>';
-    }
-
-    var title = mk('h2', 'c-reminder-title', REMINDER_TITLE_NAME + '，今天记账了吗？');
-    title.id = 'c-reminder-title';
-
-    var sub = mk('p', 'c-reminder-sub');
-    var label = dayLabel(today);
-    sub.appendChild(doc.createTextNode(label ? label + '还没有流水' : '今天还没有流水'));
-    sub.appendChild(mk('br'));
-    sub.appendChild(doc.createTextNode('三十秒就能补上'));
-
-    var primary = mk('button', 'c-reminder-primary', '去记一笔');
-    primary.setAttribute('type', 'button');
-    var ghost = mk('button', 'c-reminder-ghost', '今天先不记了');
-    ghost.setAttribute('type', 'button');
-
-    primary.addEventListener('click', function () {
-      removeReminder();
-      markReminderShown(today);
-      goAdd();
-    });
-    ghost.addEventListener('click', function () {
-      removeReminder();
-      markReminderShown(today);
-    });
-
-    card.appendChild(ico);
-    card.appendChild(title);
-    card.appendChild(sub);
-    card.appendChild(primary);
-    card.appendChild(ghost);
-    mask.appendChild(card);
-    return mask;
-  }
-
-  function scheduleReminder(view) {
-    if (reminderChecked) { return; }
-    reminderChecked = true;
-    var app = appApi();
-    if (!app || !app.reminder || typeof app.reminder.get !== 'function') { return; }
-    var today = (view && view.today) || todayStr();
-    global.setTimeout(function () {
-      if (!view || view.dead || view.destroyed) { return; }
-      var pending;
-      try { pending = app.reminder.get(); } catch (error) { return; }
-      if (!pending || typeof pending.then !== 'function') { return; }
-      pending.then(function (state) {
-        if (!view || view.dead || view.destroyed) { return; }
-        var has = hasTxOn(view.db, today);
-        var show = false;
-        try {
-          show = typeof app.reminder.shouldPrompt === 'function'
-            ? app.reminder.shouldPrompt(state, today, has)
-            : false;
-        } catch (error) { show = false; }
-        if (!show) { return; }
-        var doc = global.document;
-        if (!doc || !doc.body) { return; }
-        if (doc.querySelector('[data-reminder="1"]')) { return; }
-        activeReminder = buildReminder(today);
-        doc.body.appendChild(activeReminder);
-      }).catch(function () {  });
-    }, REMINDER_DELAY_MS);
-  }
-
   function render(root, ctx) {
     root = root || document.createElement('div');
     var db = readDb(ctx);
@@ -1126,9 +927,6 @@
     var inner = el('div', { className: 's-home-inner' });
     view.inner = inner;
 
-    var habitCard = buildHabit(view);
-    if (habitCard) { inner.appendChild(habitCard); }
-
     var budgetCard = buildBudget(view);
     view.budgetCard = budgetCard;
     if (budgetCard) { inner.appendChild(budgetCard); }
@@ -1152,7 +950,6 @@
 
     var targetScroll = Number(ctx && ctx.scrollTop) || 0;
     ctx.afterMount = function () {
-      scheduleReminder(view);
       global.setTimeout(function () {
         if (view.dead || view.destroyed) { return; }
         view.controller = mountLedger(ledgerHost, ctx, view);
@@ -1178,7 +975,7 @@
     }
 
     if (firstPaint && kit() && !reducedMotion()) {
-      kit().stagger([habitCard, budgetCard, dueCard].filter(Boolean), { step: 34 });
+      kit().stagger([budgetCard, dueCard].filter(Boolean), { step: 34 });
       firstPaint = false;
     }
 
@@ -1197,7 +994,6 @@
           try { controller.destroy(); } catch (error) { warn('[home] 销毁嵌入明细失败', error); }
         }
         if (typeof unbindPull === 'function') { unbindPull(); }
-        removeReminder();
         view.dead = true;
       }
     };
@@ -1206,7 +1002,6 @@
   var screen = {
     title: '首页',
     immersive: true,
-    subtitle: '',
     render: render
   };
 

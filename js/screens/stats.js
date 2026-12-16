@@ -1077,7 +1077,6 @@
     var head = el('div', { className: 'c-card__head s-insights-mod__head' });
     var titles = el('div', { className: 's-insights-mod__titles' });
     titles.appendChild(el('h2', { className: 'c-card__title s-insights-mod__title', text: title }));
-    if (sub) { titles.appendChild(el('p', { className: 's-insights-mod__sub', text: sub })); }
     head.appendChild(titles);
     card.appendChild(head);
     return card;
@@ -1473,7 +1472,7 @@
     var avgName = isDay ? '日均' : '月均';
     var kName = S.trendKind === 'income' ? '收入' : '支出';
 
-    card.appendChild(el('p', { className: 's-stats-trend__cap', text: (S.trend === 'bars' ? '柱状比大小' : '折线看节奏') + ' · 虚线＝' + avgName }));
+    card.appendChild(el('p', { className: 's-stats-trend__cap', text: '虚线＝' + avgName }));
 
     var trend = trendData(db, month, bookId);
     var labels = trend.labels || [];
@@ -1800,7 +1799,7 @@
     }
     card.appendChild(el('p', {
       className: 's-insights-note',
-      text: '笔数 ' + report.win.totals.count + ' 条\uff0c仅统计当前账本；转账不计入收支。'
+      text: '笔数 ' + report.win.totals.count + ' 条'
     }));
     return card;
   }
@@ -1902,13 +1901,6 @@
     return card;
   }
 
-  function footNote(report) {
-    var box = el('p', { className: 's-insights-foot' });
-    box.textContent = '解读由本地规则或你开启的在线模型生成，不修改原始账单；' +
-      '统计范围为 ' + monthLabel(report.win.months[0]) + ' 至 ' + monthLabel(report.endMonth) + '。';
-    return box;
-  }
-
   function aiModule() {
     var core = XZB.core || null;
     return core && core.aiInsights && typeof core.aiInsights.buildMonthlyMetrics === 'function'
@@ -1993,10 +1985,6 @@
     }
 
     if (report.range.key === '3m' || report.range.key === '6m' || report.range.key === '12m') {
-      body.appendChild(el('p', {
-        className: 's-insights-ai__hint',
-        text: '解读报告针对单月诊断，切到「本月」或「上月」生成。'
-      }));
       body.appendChild(buttonNode('切到本月', {
         className: 's-insights-tip__action',
         icon: 'arrow-up',
@@ -2042,7 +2030,7 @@
       body.appendChild(el('p', {
         className: 's-insights-ai__hint',
         'aria-live': 'polite',
-        text: 'AI 正在生成解读，通常需要 10–30 秒，可先浏览其他卡片。'
+        text: 'AI 正在生成解读…'
       }));
       if (S.aiRetryHint) {
         body.appendChild(el('p', { className: 's-insights-ai__hint', 'aria-live': 'polite', text: S.aiRetryHint }));
@@ -2069,7 +2057,6 @@
         body.appendChild(el('p', { className: 's-insights-ai__hint', 'aria-live': 'polite', text: S.reportNotice }));
       }
       if (rec.payload && rec.payload.fp && rec.payload.fp !== localFp(report)) {
-        body.appendChild(el('p', { className: 's-insights-ai__hint', text: '生成后账单有变动，报告是生成时的快照，可重新生成。' }));
       }
 
       if (rec.source !== 'ai' || (rec.payload && rec.payload.fp && rec.payload.fp !== localFp(report))) {
@@ -2092,8 +2079,8 @@
       body.appendChild(el('p', {
         className: 's-insights-ai__hint',
         text: ready
-          ? '生成完整解读报告并存档；当天再次点击直接查看，不重复请求模型。'
-          : '未配置模型时生成纯本地报告，不调用网络、不上传账单；配置后可由 AI 润色。'
+          ? '生成并归档今日报告'
+          : '本地生成，不上传账单'
       }));
       if (S.reportError) {
         body.appendChild(el('p', { className: 's-insights-ai__hint is-red', 'aria-live': 'polite', text: S.reportError }));
@@ -2361,7 +2348,6 @@
     holder.appendChild(iconNode('chart-line', 40));
     empty.appendChild(holder);
     empty.appendChild(el('p', { className: 'c-empty__title', text: '还没有账单' }));
-    empty.appendChild(el('p', { className: 'c-empty__desc', text: '记几笔后，这里会自动生成收支结构、变化解读和 AI 建议。' }));
 
     var cta = buttonNode('记一笔', { href: '#/add', className: 'c-btn c-btn--primary c-empty__action', icon: 'plus' });
     empty.appendChild(cta);
@@ -2372,10 +2358,6 @@
   function emptyPeriod() {
     var card = el('div', { className: 'c-card s-insights-empty' });
     card.appendChild(el('p', { className: 's-insights-empty__title', text: '该账期暂无记录' }));
-    card.appendChild(el('p', {
-      className: 's-insights-empty__text',
-      text: monthLabel(S.month) + ' 没有任何收支。可以换一个账期，或先记一笔；有账单后这里会自动生成收支结构、变化解读和 AI 建议。'
-    }));
     var row = el('div', { className: 's-insights-empty__actions' });
     if (S.month !== currentMonth() || S.range !== 'month') {
       row.appendChild(buttonNode('回到本月', {
@@ -2541,7 +2523,7 @@
     } else if (items.length > limit) {
       box.appendChild(el('p', {
         className: 's-insights-muted',
-        text: '仅显示最近 ' + limit + ' 笔，共 ' + items.length + ' 笔。'
+        text: '共 ' + items.length + ' 笔'
       }));
     }
     return box;
@@ -2552,7 +2534,6 @@
     if (!sheet || typeof sheet.open !== 'function') { return; }
     var items = report.win.items.slice().sort(function (a, b) { return b.amountCents - a.amountCents; });
     var body = sheetBodyShell();
-    body.appendChild(el('p', { className: 's-insights-sheet__sum', text: '按金额从高到低，最多 ' + RULES.LARGE_COUNT + ' 笔。' }));
     body.appendChild(txList(report, items.slice(0, RULES.LARGE_COUNT), function () {
       var fresh = buildReport(S.ctx);
       if (fresh && !fresh.failed) { openLargeSheet(fresh); }
@@ -2634,7 +2615,6 @@
     if (reportNode) { S.contentEl.appendChild(reportNode); }
     if (report.tips.length) { S.contentEl.appendChild(tipsCard(report)); }
     if (report.actions.length) { S.contentEl.appendChild(actionsCard(report)); }
-    S.contentEl.appendChild(footNote(report));
 
     if (trendNode && typeof trendNode.__paint === 'function') { trendNode.__paint(); }
   }
@@ -2865,7 +2845,6 @@
 
   var screen = {
     title: '统计',
-    subtitle: '月度分析',
     render: render,
     destroy: destroy
   };

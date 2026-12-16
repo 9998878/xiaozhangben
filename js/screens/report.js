@@ -115,7 +115,6 @@
     var head = el('div', { className: 'c-card__head s-insights-mod__head' });
     var titles = el('div', { className: 's-insights-mod__titles' });
     titles.appendChild(el('h2', { className: 'c-card__title s-insights-mod__title', text: title }));
-    if (sub) { titles.appendChild(el('p', { className: 's-insights-mod__sub', text: sub })); }
     head.appendChild(titles);
     card.appendChild(head);
     return card;
@@ -131,7 +130,7 @@
     }
     var list = S.list || [];
     if (!list.length) {
-      card.appendChild(el('p', { className: 's-insights-muted', text: '还没有报告。到统计页点「生成解读」，报告会自动存档在这里。' }));
+      card.appendChild(el('p', { className: 's-insights-muted', text: '还没有报告' }));
       card.appendChild(el('a', { className: 'c-btn c-btn--primary s-report__go', href: '#/stats', text: '去统计页生成' }));
       wrap.appendChild(card);
       return wrap;
@@ -159,7 +158,6 @@
     }
     card.appendChild(box);
     wrap.appendChild(card);
-    wrap.appendChild(el('p', { className: 's-insights-foot', text: '报告是生成时的快照，不随账单变动；最多保留 100 份，超出自动淘汰最旧。' }));
     return wrap;
   }
 
@@ -243,7 +241,7 @@
       grid.appendChild(mom);
       grid.appendChild(sumCell('日均支出', p.dailyAvgCents));
       sum.appendChild(grid);
-      sum.appendChild(el('p', { className: 's-insights-note', text: '笔数 ' + (p.totals.count || 0) + ' 条，仅统计当前账本；转账不计入收支。' }));
+      sum.appendChild(el('p', { className: 's-insights-note', text: '笔数 ' + (p.totals.count || 0) + ' 条' }));
       wrap.appendChild(sum);
     }
 
@@ -370,11 +368,6 @@
       wrap.appendChild(actions);
     }
 
-    wrap.appendChild(el('p', {
-      className: 's-insights-foot',
-      text: '报告是 ' + rec.generatedOn + ' 生成时的快照，不随账单变动；如需最新结论，请重新生成。'
-    }));
-
     var ops = el('div', { className: 's-report-ops' });
     if (rec.generatedOn === todayStr()) {
       ops.appendChild(el('a', {
@@ -396,7 +389,7 @@
     var body = el('div', { className: 's-insights-sheet' });
     body.appendChild(el('p', {
       className: 's-insights-sheet__sum',
-      text: '删除 ' + monthLabel(rec.month) + ' 的这份报告快照？账单数据不受影响，之后仍可重新生成。'
+      text: '删除 ' + monthLabel(rec.month) + ' 的这份报告快照？'
     }));
     var handle = sheet.open({
       title: '删除报告',
@@ -502,7 +495,6 @@
 
   var screen = {
     title: '报告',
-    subtitle: '解读存档',
     render: render,
     destroy: destroy
   };

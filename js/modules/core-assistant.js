@@ -108,7 +108,7 @@
 
   var SPLIT_RE = /[，,；;、\n]+/;
 
-  var BRIDGE_RE = /(?:然后|还有|另外|再记一笔|再加上|以及)\s*/;
+  var BRIDGE_RE = /(?:然后|还有|另外|再记(?:一笔)?|再加上|以及)\s*/;
 
   function dep(name) {
     return core[name] || null;
@@ -507,7 +507,7 @@
   var EXTRA_ALIASES = {
 
     ca_food: ['吃饭', '午饭', '晚饭', '早饭', '外卖', '咖啡', '奶茶', '零食',
-      '麦当劳', '肯德基', '星巴克', '瑞幸', '喜茶', '奈雪', '烧烤', '火锅', '美团', '饿了么',
+      '麦当劳', '肯德基', '\u661f\u5df4\u514b', '瑞幸', '喜茶', '奈雪', '烧烤', '火锅', '美团', '饿了么',
       '炒菜', '炒饭', '炒面', '米线', '米粉', '宵夜'],
     ca_transport: ['打车', '地铁', '公交', '高铁', '油费', '停车', '加油',
       '滴滴', '曹操', '叫车', '网约车', '火车票'],
@@ -1824,7 +1824,7 @@
 
       var compound = input.match(/^(算了|不用了|不记了|不要了|放弃|丢掉|重来|取消|继续|接着|保留)[，,、\s]*(.*)$/);
       if (compound && compound[2]) {
-        var tail = compound[2].replace(/^(记一笔|再记一笔|记|再记)\s*/, '');
+        var tail = compound[2].replace(/^(记一笔|再记(?:一笔)?|记|再记)\s*/, '');
         if (tail && detectIntent(tail) === 'create') {
           return switchToNewEntry(tail, next, cx);
         }

@@ -47,21 +47,6 @@
     return XZB.app || XZB.App || null;
   }
 
-  function repeatType(value) {
-    return String(value || '') === 'income' ? 'income' : 'expense';
-  }
-
-  function repeatHash(entity) {
-    var date = entity && String(entity.date || '');
-    var d = date && /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-    if (!d) { return '#/add'; }
-    var day = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]));
-    var valid = day && day.getFullYear() === Number(d[1]) &&
-      day.getMonth() === Number(d[2]) - 1 && day.getDate() === Number(d[3]);
-    if (!valid) { return '#/add'; }
-    return '#/add?again=1&date=' + date + '&type=' + repeatType(entity.type);
-  }
-
   function showToast(message, options) {
     var toast = ui('toast');
     if (toast && typeof toast.show === 'function') {
@@ -374,9 +359,6 @@
 
     var dateParam = !editing && context.params && context.params.date ? String(context.params.date) : '';
     var prefillDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dates.isValidDateStr(dateParam) ? dateParam : '';
-    var again = !editing && !!context.params && String(context.params.again || '') === '1' && !!prefillDate;
-    var againType = repeatType(context.params && context.params.type);
-
     var state = {
       type: 'expense',
       amountText: '',
@@ -388,7 +370,6 @@
       date: prefillDate || today,
       note: '',
       tags: [],
-      keypadOpen: false,
       busy: false,
       reimburse: false,
 
@@ -425,7 +406,7 @@
       state.note = prefill.note;
       state.date = prefillDate || today;
     } else {
-      state.type = again ? againType : 'expense';
+      state.type = 'expense';
       state.accountId = defaultAccountId(accounts, app, settings);
 
       state.categoryId = suggestCategoryByAccount(db, state.accountId, state.type) ||
@@ -439,8 +420,10 @@
 
     preloadExistingPhotos();
 
+    var main = make('div', 's-add-main');
+    root.appendChild(main);
     var wrap = make('div', 's-add-inner');
-    root.appendChild(wrap);
+    main.appendChild(wrap);
 
     var segWrap = make('div', 's-add-seg');
     var segRow = make('div', 's-add-seg-row');
@@ -483,25 +466,21 @@
 
     var reimburseBlock = make('div', 's-add-reimburse');
     var reimburseLabel = make('span', 's-add-reimburse__label', '报销');
-    var reimburseHint = make('span', 's-add-reimburse__hint', '垫付的钱，之后要报回来');
     var reimburseSwitch = button('c-switch s-add-reimburse__switch', '');
     reimburseSwitch.setAttribute('role', 'switch');
     reimburseSwitch.setAttribute('aria-checked', 'false');
     reimburseSwitch.setAttribute('aria-label', '标记为可报销');
     reimburseBlock.appendChild(reimburseLabel);
-    reimburseBlock.appendChild(reimburseHint);
     reimburseBlock.appendChild(reimburseSwitch);
     wrap.appendChild(reimburseBlock);
 
     var excludeBlock = make('div', 's-add-exclude');
     var excludeLabel = make('span', 's-add-exclude__label', '不计收支');
-    var excludeHint = make('span', 's-add-exclude__hint', '只记余额，不进统计与预算');
     var excludeSwitch = button('c-switch s-add-exclude__switch', '');
     excludeSwitch.setAttribute('role', 'switch');
     excludeSwitch.setAttribute('aria-checked', 'false');
     excludeSwitch.setAttribute('aria-label', '不计收支');
     excludeBlock.appendChild(excludeLabel);
-    excludeBlock.appendChild(excludeHint);
     excludeBlock.appendChild(excludeSwitch);
     wrap.appendChild(excludeBlock);
 
@@ -526,7 +505,6 @@
     var photoHead = button('s-add-photos__head', '', '添加照片');
     photoHead.setAttribute('data-act', 'sheet');
     photoHead.appendChild(make('span', 's-add-photos__label', '照片'));
-    photoHead.appendChild(make('span', 's-add-photos__hint', '拍照或从相册选择'));
     photoBlock.appendChild(photoHead);
 
     var photoCameraInput = make('input', 's-add-photos__file');
@@ -559,7 +537,6 @@
     photoEmptyRow.setAttribute('data-role', 'empty');
     photoEmptyRow.appendChild(iconNode('camera', 24));
     photoEmptyRow.appendChild(make('span', 's-add-photos__empty-main', '添加照片'));
-    photoEmptyRow.appendChild(make('span', 's-add-photos__empty-sub', '拍照或从相册选择，张数不限'));
     photoBlock.appendChild(photoEmptyRow);
 
     var photoGroupEl = make('div', 's-add-photos__group');
@@ -594,7 +571,6 @@
     var extrasHead = button('s-add-extras__head', '');
     extrasHead.setAttribute('aria-expanded', 'false');
     extrasHead.appendChild(make('span', 's-add-extras__title', '补充信息'));
-    extrasHead.appendChild(make('span', 's-add-extras__sub', '备注 · 标签 · 报销'));
     var extrasChevron = make('span', 's-add-extras__chev');
     extrasChevron.appendChild(iconNode('chevron-down', 16));
     extrasHead.appendChild(extrasChevron);
@@ -602,26 +578,16 @@
     extrasBlock.appendChild(extrasHead);
     extrasBlock.appendChild(extrasBody);
 
+    extrasBody.appendChild(reimburseBlock);
+    extrasBody.appendChild(excludeBlock);
+    extrasBody.appendChild(tagBlock);
+    gridBlock.appendChild(extrasBlock);
+
     wrap.appendChild(segWrap);
     wrap.appendChild(draftBar);
     wrap.appendChild(gridBlock);
 
-    extrasBody.appendChild(reimburseBlock);
-    extrasBody.appendChild(excludeBlock);
-    extrasBody.appendChild(tagBlock);
-    wrap.appendChild(extrasBlock);
-
-    var dock = make('div', 's-add-dock');
-    dock.setAttribute('data-open', '1');
     var keypadSlot = make('div', 's-add-keypad');
-
-    var kctx = make('div', 's-add-dock__ctx');
-    var kctxText = make('span', 's-add-dock__ctx-text', '');
-    kctxText.setAttribute('aria-live', 'polite');
-    var kctxCollapse = button('s-add-dock__collapse', '收起', '收起数字键盘');
-    kctx.appendChild(kctxText);
-    kctx.appendChild(kctxCollapse);
-    dock.appendChild(kctx);
 
     var propsRow = make('div', 's-add-props');
     propsRow.setAttribute('role', 'toolbar');
@@ -636,9 +602,8 @@
     var noteChip = propChip('s-add-props__chip s-add-props__chip--note', '添加备注');
     propsRow.appendChild(dateChip);
     propsRow.appendChild(noteChip);
-    dock.appendChild(propsRow);
-    dock.appendChild(keypadSlot);
-    root.appendChild(dock);
+    wrap.appendChild(propsRow);
+    wrap.appendChild(keypadSlot);
 
     var keypadHandle = null;
     var syncingKeypad = false;
@@ -648,7 +613,6 @@
     var listeners = [];
 
     var confirmKeyEl = null;
-    var lastCtxText = '';
     var lastConfirmLabel = '';
     var lastPhotoBusy = null;
     var lastTitle = '';
@@ -735,7 +699,6 @@
       if (flag === lastKbFlag) return;
       lastKbFlag = flag;
       root.setAttribute('data-kb', flag);
-      if (kb > 0 && state.keypadOpen) closeKeypad();
     }
 
     listen(global, 'resize', onViewportChange);
@@ -811,19 +774,6 @@
     }
 
     function syncKeypadContext() {
-      var parts = [];
-      if (state.type === 'transfer') {
-        parts.push('转账');
-      } else {
-        var category = categoryById(state.categoryId);
-        parts.push(category ? category.name : '未选分类');
-        parts.push(draftTypeLabel());
-      }
-      var ctxText = parts.join(' · ');
-      if (ctxText !== lastCtxText) {
-        lastCtxText = ctxText;
-        kctxText.textContent = ctxText;
-      }
       var confirmKey = confirmKeyNode();
       if (confirmKey) {
         var label = amountOf(state.amountText) > 0 ? '保存' : '完成';
@@ -864,17 +814,9 @@
     }
 
     function showReason(text) {
-      kctxText.textContent = String(text || '');
-
-      lastCtxText = null;
-      kctxText.classList.add('is-warn');
-      if (reasonTimer) { global.clearTimeout(reasonTimer); }
-      reasonTimer = global.setTimeout(function () {
-        reasonTimer = 0;
-        if (disposed) return;
-        kctxText.classList.remove('is-warn');
-        syncKeypadContext();
-      }, 2400);
+      var message = String(text || '');
+      if (!message) return;
+      showToast(message, { type: 'warning' });
     }
 
     function baseTitle() {
@@ -1039,7 +981,7 @@
         grid.appendChild(row);
       }
       if (presetsOpen) {
-        grid.appendChild(make('p', 's-add-all__group', '现成种类 · 点大类弹出细分'));
+        grid.appendChild(make('p', 's-add-all__group', '现成种类'));
         var prow = make('div', 's-add-grid');
         paintPresetGroupsPage(prow);
         grid.appendChild(prow);
@@ -1665,7 +1607,7 @@
         }
         if (!customs.length) {
           holder.appendChild(make('p', 's-add-quick__empty',
-            '还没有自定义分类。建一个（比如「烟钱」「猫粮」），它会永久保存，排在「全部」分类的最后面。'));
+            '还没有自定义分类'));
         } else {
           var list = make('div', 's-add-quick__list');
           for (var j = 0; j < customs.length; j += 1) {
@@ -1676,8 +1618,7 @@
         var newBtn = button('c-btn c-btn--primary c-btn--block s-add-quick__new', '＋ 新建分类');
         newBtn.addEventListener('click', function () { paintForm(); });
         holder.appendChild(newBtn);
-        holder.appendChild(make('p', 's-add-quick__hint', '新建的分类会永久保存，排在「全部」分类的最后面。'));
-      }
+          }
 
       function customRow(category) {
         var row = make('div', 's-add-quick__row');
@@ -2042,30 +1983,17 @@
 
     function openKeypad() {
       if (pickCat) return;
-      if (state.keypadOpen) return;
       var handle = ensureKeypad();
       if (!handle) {
         showToast('数字键盘暂时不可用，可用系统键盘输入', { type: 'warning' });
         return;
       }
-      state.keypadOpen = true;
-      dock.setAttribute('data-open', '1');
-      root.setAttribute('data-keypad', '1');
       syncKeypadValue();
       syncKeypadContext();
-      replaceOnType = true;
     }
 
     function closeKeypad() {
       replaceOnType = false;
-      if (!state.keypadOpen) {
-        dock.setAttribute('data-open', '0');
-        root.setAttribute('data-keypad', '0');
-        return;
-      }
-      state.keypadOpen = false;
-      dock.setAttribute('data-open', '0');
-      root.setAttribute('data-keypad', '0');
       if (typeof keypadSlot.blur === 'function') keypadSlot.blur();
     }
 
@@ -2432,8 +2360,7 @@
       albumRow.appendChild(make('span', 's-add-photos-sheet__row-sub', '可一次多选，张数不限'));
       holder.appendChild(cameraRow);
       holder.appendChild(albumRow);
-      holder.appendChild(make('p', 's-add-photos-sheet__foot', '照片只存在这台手机上，不会上传。'));
-      var handle = sheet.open({
+        var handle = sheet.open({
         title: '添加照片',
         className: 's-add-photos-sheet',
         content: holder,
@@ -2918,13 +2845,6 @@
           }
           var quip = XZB.core && XZB.core.quips ? XZB.core.quips.for(entity) : '';
           var successOpts = quip ? { type: 'success', duration: 3600 } : { type: 'success' };
-          if (XZB.router && typeof XZB.router.go === 'function') {
-            successOpts.action = {
-              label: '再记一笔',
-
-              onClick: function () { XZB.router.go(repeatHash(entity)); }
-            };
-          }
           showToast(quip ? '已记一笔 · ' + quip : '已记一笔', successOpts);
           goBack();
         }, function () {
@@ -2950,7 +2870,7 @@
       }
       sheet.open({
         title: '删除这条记录？',
-        content: make('p', 's-add-sheet-text', '删除后 5 秒内可以撤销。'),
+        content: make('p', 's-add-sheet-text', '5 秒内可撤销。'),
         actions: [
           { label: '取消', kind: 'default' },
           { label: '删除', kind: 'danger', onClick: doDelete }
@@ -3013,13 +2933,11 @@
     }
 
     draftAmt.addEventListener('click', function () {
+      replaceOnType = true;
       openKeypad();
     });
     draftCat.addEventListener('click', function () {
       openAllCategories();
-    });
-    kctxCollapse.addEventListener('click', function () {
-      closeKeypad();
     });
 
     dateChip.addEventListener('click', openCalendar);
@@ -3104,7 +3022,6 @@
       var target = event.target;
       var tag = target && target.tagName ? String(target.tagName).toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') return;
-      if (!state.keypadOpen) return;
       var key = event.key;
       if (/^[0-9]$/.test(key)) {
         if (replaceOnType) { state.amountText = ''; replaceOnType = false; }
@@ -3156,9 +3073,10 @@
     if (typeof global.setTimeout === 'function') {
       global.setTimeout(function () { syncTitle(); }, 0);
     }
-    root.setAttribute('data-keypad', '0');
+    root.setAttribute('data-keypad', '1');
     root.setAttribute('data-kb', '0');
 
+    ensureKeypad();
     setExtrasOpen(!!(editing && (state.note || state.tags.length || state.reimburse === true))
       || state.pendingPhotos.length > 0);
     syncType();
@@ -3166,6 +3084,8 @@
     syncNote();
     syncTags();
     syncAmount();
+    syncKeypadValue();
+    syncKeypadContext();
     syncSaveState();
 
     listen(global.document, 'visibilitychange', onViewportChange);
@@ -3310,7 +3230,6 @@
     if (!XZB.screens || typeof XZB.screens.register !== 'function') return false;
     return XZB.screens.register('add', {
       title: '记一笔',
-      subtitle: '',
       render: render
     });
   }

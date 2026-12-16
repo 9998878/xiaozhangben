@@ -254,7 +254,6 @@
   var FIRST_RUN_BANNER_KEY = 'firstRunBannerDone';
   var bannerShownThisSession = false;
 
-  var SETTINGS_TAB_KEY = 'settingsTab';
 
   function storageProtectText(persisted) {
     if (persisted === true) { return '已开启'; }
@@ -279,7 +278,6 @@
     return row({
       icon: 'lock',
       title: '本机数据保护',
-      sub: storageProtectSub(persisted),
       value: storageProtectValue(persisted),
       valueClass: persisted === true ? null : 's-settings-row__value--warn',
       chevron: false
@@ -303,7 +301,6 @@
     return row({
       icon: 'lock',
       title: '应用锁',
-      sub: '重新打开需输入 PIN',
       value: isLockEnabled() ? '已开启' : '未开启',
       onClick: function () { openLockSheet(ctx); }
     });
@@ -596,8 +593,7 @@
 
   var FIRST_RUN_BANNER_TITLE = '照片与备份';
   var FIRST_RUN_BANNER_LINES = [
-    '若你以前用过，本机数据可能已被系统清理，请导入上次备份。',
-    '照片随流水保存，导出备份可带走。'
+    '导入上次备份可恢复账目与照片。'
   ];
 
   function firstRunBannerNode() {
@@ -611,7 +607,7 @@
     return card;
   }
 
-  function firstRunBannerMaybe(root, ctx, db) {
+  function firstRunBannerMaybe(root, ctx, db, anchor) {
     if (listOf(db, 'transactions').length > 0) { return; }
     photoStatsOf().then(function (stats) {
       if (!alive(root)) { return; }
@@ -626,7 +622,8 @@
       bannerShownThisSession = true;
       var strip = h('div', { className: 's-settings-notice' });
       strip.appendChild(firstRunBannerNode());
-      root.insertBefore(strip, root.firstChild);
+      if (anchor && anchor.parentNode === root) { root.insertBefore(strip, anchor.nextSibling); }
+      else { root.insertBefore(strip, root.firstChild); }
       if (step.mark) { commitSetting(ctx, FIRST_RUN_BANNER_KEY, true, '照片说明'); }
     });
   }
@@ -714,8 +711,8 @@
 
   var BACKUP_AT_KEY = 'backup.lastExportAt';
   var BACKUP_COUNT_KEY = 'backup.lastExportCount';
-  var BACKUP_REMIND_DAYS = 14;
-  var BACKUP_REMIND_TX = 20;
+  var BACKUP_NUDGE_DAYS = 14;
+  var BACKUP_NUDGE_TX = 20;
 
   function backupAgeDays(lastAt, nowMs) {
     var t = Date.parse(String(lastAt || ''));
@@ -731,13 +728,13 @@
     return days <= 0 ? '上次导出：今天' : '上次导出：' + days + ' 天前';
   }
 
-  function backupNeedsReminder(lastAt, lastCount, countNow, nowMs) {
+  function backupNeedsNudge(lastAt, lastCount, countNow, nowMs) {
     var t = Date.parse(String(lastAt || ''));
     var base = Number(lastCount);
     var now = Number(countNow);
     if (!isFinite(t) || !isFinite(base) || !isFinite(now)) { return false; }
     if (now <= base) { return false; }
-    return backupAgeDays(lastAt, nowMs) > BACKUP_REMIND_DAYS && (now - base) >= BACKUP_REMIND_TX;
+    return backupAgeDays(lastAt, nowMs) > BACKUP_NUDGE_DAYS && (now - base) >= BACKUP_NUDGE_TX;
   }
 
   function recordExport(ctx, countNow) {
@@ -1067,60 +1064,6 @@
     return node;
   }
 
-  function sectionAppearance(ctx) {
-
-    var rows = [themeRow(ctx)];
-
-    rows.push(switchRow(ctx, {
-      icon: 'eye-off',
-      title: '隐藏金额',
-      sub: '所有金额显示为 ••••，再点一次恢复',
-      checked: (function () {
-        var db = dbOf(ctx);
-        return !!(db && db.settings && db.settings.hideAmounts === true);
-      })(),
-      onChange: function (next) {
-        return commitSetting(ctx, 'hideAmounts', next, next ? '已隐藏全部金额' : '已恢复金额显示');
-      }
-    }));
-    var haptics = XZB.ui && XZB.ui.haptics;
-    var hapticsOk = !!(haptics && typeof haptics.supported === 'function' && haptics.supported());
-    if (hapticsOk) {
-      rows.push(switchRow(ctx, {
-        icon: 'sparkles',
-        title: '点按震动',
-        checked: prefsGet(ctx, 'haptics', true) !== false,
-        onChange: function (next) {
-          var saved = prefsSet(ctx, 'haptics', next);
-          try { haptics.setEnabled(next); } catch (error) {  }
-          return saved;
-        }
-      }));
-    }
-
-    var sound = XZB.ui && XZB.ui.sound;
-    if (!hapticsOk && sound && typeof sound.supported === 'function' && sound.supported()) {
-      rows.push(switchRow(ctx, {
-        icon: 'bell',
-        title: '点按音效',
-        checked: prefsGet(ctx, 'sound', true) !== false,
-        onChange: function (next) {
-          var saved = prefsSet(ctx, 'sound', next);
-          try { sound.setEnabled(next); } catch (error) {  }
-          return saved;
-        }
-      }));
-    }
-    return group('', rows);
-  }
-
-  function sectionSecurity(ctx, db) {
-    var storeRows = [];
-    storeRows.push(storageProtectRow(db));
-    storeRows.push(lockRow(db));
-    return group('', storeRows);
-  }
-
   function llmApi() {
     var core = coreMod('assistant');
     if (core && core.llm) { return core.llm; }
@@ -1162,118 +1105,6 @@
     return '已开启';
   }
 
-  function sectionAssistant(ctx) {
-    var rows = [
-      row({
-        icon: 'sparkles',
-        title: '小助手',
-        sub: '说一句就能记好一笔',
-        onClick: function () { go(ctx, '#/assistant'); }
-      }),
-
-      switchRow(ctx, {
-        icon: 'check-circle',
-        title: '极速直记',
-        sub: '看懂的账直接入账，8 秒内可在小助手里撤销；拿不准的仍会先问你',
-        checked: prefsGet(ctx, 'assistant.direct', true) !== false,
-        onChange: function (next) { return prefsSet(ctx, 'assistant.direct', next === true); }
-      }),
-      row({
-        icon: 'cloud',
-        title: '在线模型',
-        value: llmRowValue(),
-        onClick: function () { go(ctx, '#/settings/ai'); }
-      })
-    ];
-
-    return group('', rows, '开启在线模型后，你说的话会与账户名称、分类名称一起发送。');
-  }
-
-  function sectionOverview(ctx, db) {
-    var counts = countsOf(db);
-    var info = storageInfo();
-
-    var wrap = h('section', { className: 'c-card s-settings-overview' });
-    var body = h('div', { className: 'c-card__body' });
-
-    var grid = h('div', { className: 's-settings-overview__grid' });
-    grid.appendChild(statItem('流水', counts.transactions + ' 笔'));
-    grid.appendChild(statItem('账户', counts.accounts + ' 个'));
-    grid.appendChild(statItem('账本', counts.books + ' 个'));
-    body.appendChild(grid);
-
-    var mode = h('p', { className: 's-settings-overview__mode' });
-    mode.appendChild(t('span', 's-settings-overview__mode-label', '存储'));
-    mode.appendChild(t('span', 's-settings-overview__mode-value' + (info.mode === 'memory' ? ' is-warn' : ''),
-      info.mode === 'memory' ? '临时保存 · 关闭页面即丢失' : '保存在这台设备'));
-    body.appendChild(mode);
-
-    if (info.mode === 'memory') {
-      body.appendChild(noteBlock('当前是临时保存，关闭页面后数据会丢失，请先导出备份。', 's-settings-overview__warn'));
-    }
-
-    var lastAt = prefsGet(ctx, BACKUP_AT_KEY, '');
-    var lastCount = prefsGet(ctx, BACKUP_COUNT_KEY, null);
-    if (backupNeedsReminder(lastAt, lastCount, counts.transactions, Date.now())) {
-      var diff = Math.max(0, counts.transactions - Number(lastCount || 0));
-      var hint = h('button', {
-        className: 's-settings-overview__hint c-pressable',
-        type: 'button'
-      });
-      hint.appendChild(t('span', 's-settings-overview__hint-text', diff + ' 笔新账还没备份'));
-      hint.appendChild(t('span', 's-settings-overview__hint-act', '去导出'));
-      hint.addEventListener('click', function () { openExportSheet(ctx); });
-      body.appendChild(hint);
-    }
-
-    wrap.appendChild(body);
-    return wrap;
-  }
-
-  function sectionManage(ctx, db) {
-    var settings = settingsOf(db);
-    var categories = listOf(db, 'categories').length;
-    var counts = countsOf(db);
-
-    return group('', [
-      row({
-        icon: 'target',
-        title: '预算与存钱目标',
-        value: listOf(db, 'budgets').length > 0 ? '已设置' : '未设置',
-        onClick: function () { go(ctx, '#/plan'); }
-      }),
-      row({
-        icon: 'tag',
-        title: '分类管理',
-        value: categories + ' 个分类',
-        onClick: function () { go(ctx, '#/settings/categories?kind=expense'); }
-      }),
-
-      row({
-        icon: 'wallet',
-        title: '账户管理',
-        value: counts.accounts + ' 个账户',
-        onClick: function () { go(ctx, '#/accounts'); }
-      }),
-      row({
-        icon: 'book',
-        title: '账本管理',
-        value: counts.books + ' 个账本',
-        onClick: function () { go(ctx, '#/books'); }
-      }),
-
-      switchRow(ctx, {
-        icon: 'repeat',
-        title: '定期账单自动入账',
-        sub: '打开应用时自动补记',
-        checked: settings.recurringAutoPost === true,
-        onChange: function (next) {
-          return commitSetting(ctx, 'recurringAutoPost', next, next ? '开启定期自动入账' : '关闭定期自动入账');
-        }
-      })
-    ]);
-  }
-
   function exportOption(icon, title, sub, onClick) {
     return row({ icon: icon, title: title, sub: sub, onClick: onClick });
   }
@@ -1287,7 +1118,6 @@
     var handle = null;
     var counts = countsOf(dbOf(ctx));
     var body = h('div', { className: 's-settings-sheet' });
-    body.appendChild(noteBlock('导出文件保存在本机，再通过系统分享或「下载」拿出去。', 's-settings-sheet__lead'));
 
     body.appendChild(noteBlock('备份文件是未加密的明文集合，照片可能含位置信息，请妥善保管。', 's-settings-sheet__note'));
 
@@ -1345,7 +1175,6 @@
       list.appendChild(row({ title: '上限', value: fmtBytes(limit), chevron: false }));
     }
     body.appendChild(list);
-    body.appendChild(noteBlock('照片仍留在本机；也可以先清理照片，再导出带图的备份。'));
 
     var handle = null;
     var actions = [];
@@ -1761,11 +1590,14 @@
       });
       label.appendChild(box);
       var text0 = h('span', { className: 's-settings-bill__text' });
+      var previewAmt = (Number(row0.amountCents) || 0) / 100;
+      var previewAmtText = (previewAmt < 0 ? '-' : '') + '¥' +
+        Math.abs(previewAmt).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
       text0.appendChild(h('span', {
         className: 's-settings-bill__line',
         text: row0.date + ' · ' + (row0.type === 'expense' ? '支出' : '收入') +
-          (row0.category ? ' · ' + row0.category : '') + ' · ¥' +
-          (row0.amountCents / 100).toFixed(2) + (item.dupe ? ' · 疑似重复' : '')
+          (row0.category ? ' · ' + row0.category : '') + ' · ' +
+          previewAmtText + (item.dupe ? ' · 疑似重复' : '')
       }));
       if (row0.note) {
         text0.appendChild(h('span', { className: 's-settings-bill__note', text: row0.note }));
@@ -2030,7 +1862,6 @@
     seg.appendChild(replaceBtn);
     body.appendChild(seg);
     body.appendChild(modeNote);
-    body.appendChild(noteBlock('导入前会自动生成一份「导入前」快照，失败不会写入任何数据。'));
 
     handle = XZB.ui.sheet.open({
       title: '导入备份',
@@ -2119,8 +1950,7 @@
 
     if (!hasV1) {
       body.appendChild(noteBlock('本机没有检测到旧版小账本数据。', 's-settings-sheet__lead'));
-      body.appendChild(noteBlock('如果手里有 1.x 导出的备份文件，请用「导入备份」选择该文件，会自动识别并迁移。'));
-      XZB.ui.sheet.open({
+        XZB.ui.sheet.open({
         title: '从旧版迁移',
         content: body,
         actions: [{ label: '知道了', kind: 'primary' }]
@@ -2133,7 +1963,6 @@
     var countRow = row({ title: '待迁移', value: '正在读取…', chevron: false });
     statList.appendChild(countRow);
     body.appendChild(statList);
-    body.appendChild(noteBlock('迁移前会自动生成一份「迁移前」快照。'));
 
     handle = XZB.ui.sheet.open({
       title: '从旧版迁移',
@@ -2232,9 +2061,9 @@
     if (!sheet || typeof sheet.confirm !== 'function') { return; }
 
     sheet.confirm({
-      title: '清空全部账单',
-      message: '这会删除全部账本、流水、分类、预算和存钱目标。执行前会自动保存一份快照，之后可以在「快照记录」里恢复。照片不会被删除，但会失去对应流水。',
-      confirmLabel: '清空全部账单',
+      title: '清空本机数据',
+      message: '会删除本机全部账本、流水、分类、预算和存钱目标。执行前自动保存一份快照，可在「快照记录」恢复。照片不会被删除，但会失去对应流水。',
+      confirmLabel: '清空本机数据',
       kind: 'danger',
       requireText: CONFIRM_CLEAR,
       inputLabel: '输入「清空」两个字',
@@ -2391,7 +2220,6 @@
       '将删除 ' + count + ' 张照片，释放 ' + fmtBytes(bytes) + '。流水、金额与账本不会被删除。'));
     body.appendChild(t('p', 's-settings-danger__text',
       '清空前会自动保存一份快照，但照片本身不随快照保留，清理后无法恢复。'));
-    body.appendChild(noteBlock('照片只存在这台手机上，不会被带出这台设备。', 's-settings-danger__hint'));
 
     handle = XZB.ui.sheet.open({
       title: '清空所有照片？',
@@ -2425,7 +2253,6 @@
       if (state.failed) {
 
         body.appendChild(noteBlock(PHOTO_OFFLINE_TEXT, 's-settings-note--danger'));
-        body.appendChild(t('p', 's-settings-photos__foot', '备份文件包含照片；导入时会按需还原。'));
         return;
       }
 
@@ -2468,7 +2295,6 @@
       }
       body.appendChild(clearAll);
 
-      body.appendChild(t('p', 's-settings-photos__foot', '备份文件包含照片；导入时会按需还原。'));
       body.appendChild(t('p', 's-settings-photos__foot',
         'iPhone 会在连续 7 天没打开过本应用时清理本地数据。导出备份可随时恢复。'));
 
@@ -2508,97 +2334,6 @@
       actions: [{ label: '关闭', kind: 'text' }]
     });
     load();
-  }
-
-  function sectionData(ctx, db) {
-    var migrate = migrateApi();
-    var settings = settingsOf(db);
-    var hasV1 = false;
-    try { hasV1 = !!(migrate && migrate.hasV1Data && migrate.hasV1Data()); } catch (error) { hasV1 = false; }
-
-    var snapRow = row({
-      icon: 'list',
-      title: '快照记录',
-      value: '查看',
-      onClick: function () { go(ctx, '#/settings/snapshots'); }
-    });
-    fillSnapshotValue(ctx, snapRow);
-
-    var photosRow = row({
-      icon: 'photo',
-      title: '照片',
-      value: '…',
-      onClick: function () { openPhotosSheet(ctx); }
-    });
-    fillPhotosValue(ctx, photosRow);
-
-    var rows = [
-      row({
-        icon: 'download',
-        title: '导出备份',
-        sub: backupSubText(prefsGet(ctx, BACKUP_AT_KEY, ''), Date.now()),
-        value: 'JSON / CSV',
-        onClick: function () { openExportSheet(ctx); }
-      }),
-      row({
-        icon: 'upload',
-        title: '导入备份',
-        onClick: function () { pickImportFile(ctx); }
-      }),
-      row({
-        icon: 'receipt',
-        title: '从账单 CSV 导入',
-        value: 'CSV',
-        onClick: function () { pickBillFile(ctx); }
-      }),
-      snapRow,
-
-      switchRow(ctx, {
-        icon: 'clock',
-        title: '自动快照',
-        sub: '保留最近 30 份',
-        checked: settings.snapshotAuto !== false,
-        onChange: function (next) {
-          return commitSetting(ctx, 'snapshotAuto', next, next ? '开启自动快照' : '关闭自动快照');
-        }
-      }),
-
-      row({
-        icon: 'upload',
-        title: '云备份',
-        value: cloudStatusText(),
-        onClick: function () { openCloudSheet(ctx); }
-      }),
-      photosRow,
-      row({
-        icon: 'import',
-        title: '从旧版迁移',
-        value: hasV1 ? '检测到旧数据' : null,
-        onClick: function () { openMigrateSheet(ctx); }
-      })
-    ];
-
-    return group('', rows, '导出、快照都只在本机完成；导入前会自动存一份快照。');
-  }
-
-  function sectionDanger(ctx, db) {
-    var wrap = h('section', { className: 's-settings-group s-settings-group--danger' });
-    var head = h('div', { className: 's-settings-group__head' });
-    head.appendChild(t('h2', 's-settings-group__title', '危险区'));
-    wrap.appendChild(head);
-
-    var list = h('div', { className: 'c-list s-settings-list s-settings-list--danger' });
-    list.appendChild(row({
-      icon: 'trash',
-      title: '清空全部账单',
-      sub: '删除这台设备上的全部账本与流水，执行前自动快照',
-      className: 's-settings-row--danger',
-      chevron: false,
-      onClick: function () { openClearSheet(ctx); }
-    }));
-    wrap.appendChild(list);
-    wrap.appendChild(t('p', 's-settings-group__note', '清空前会自动生成一份快照，可在「快照记录」里恢复。'));
-    return wrap;
   }
 
   function currentBookSnapshot(ctx, db) {
@@ -2654,7 +2389,6 @@
   function renderSnapshots(root, ctx) {
     deferTitle(ctx, '快照');
     var page = h('div', { className: 's-settings-page' });
-    page.appendChild(noteBlock('每天首次打开时生成自动快照，导入、恢复、清空前也会先存一份。最多保留 30 份：自动 12 份、手动 8 份、导入/恢复前 10 份；超出后先删最旧的自动快照。', 's-settings-page__lead'));
 
     var listWrap = h('div', { className: 's-settings-snaps' });
     page.appendChild(listWrap);
@@ -2687,7 +2421,6 @@
       });
     });
     actions.appendChild(saveBtn);
-    actions.appendChild(noteBlock('恢复会用快照覆盖当前全部数据，恢复前会自动保存当前数据。'));
     page.appendChild(actions);
 
     root.appendChild(page);
@@ -2710,7 +2443,9 @@
       var items = Array.isArray(result.items) ? result.items : [];
       if (!items.length) {
         var empty = h('div', { className: 'c-empty s-settings-empty' });
-        empty.appendChild(iconEl('clock', 28, 's-settings-empty__icon'));
+        var emptyIconBox = h('div', { className: 'c-empty__icon' });
+        emptyIconBox.appendChild(iconEl('clock', 28));
+        empty.appendChild(emptyIconBox);
         empty.appendChild(t('p', 'c-empty__title', '还没有快照'));
         empty.appendChild(t('p', 'c-empty__desc', '打开小账本、导入或恢复时会自动生成。'));
         container.appendChild(empty);
@@ -2766,7 +2501,6 @@
     list.appendChild(row({ title: '流水', value: (counts.transactions || 0) + ' 笔', chevron: false }));
     list.appendChild(row({ title: '大小', value: fmtBytes(snap.bytes), chevron: false }));
     body.appendChild(list);
-    body.appendChild(noteBlock('恢复会覆盖当前全部数据，并先自动保存一份当前数据。'));
 
     XZB.ui.sheet.open({
       title: '快照',
@@ -2795,7 +2529,7 @@
 
   function openSnapshotDelete(ctx, snap, container) {
     var body = h('div', { className: 's-settings-sheet' });
-    body.appendChild(noteBlock('删除这份快照后无法找回，当前数据不受影响。', 's-settings-sheet__lead'));
+    body.appendChild(noteBlock('删除后无法找回。', 's-settings-sheet__lead'));
     XZB.ui.sheet.open({
       title: '删除快照',
       content: body,
@@ -3041,13 +2775,12 @@
 
       if (!shown.length) {
         var empty = h('div', { className: 'c-empty s-settings-empty' });
-        empty.appendChild(iconEl(view.mode === 'fav' ? 'star' : 'tag', 28, 's-settings-empty__icon'));
+        var catIconBox = h('div', { className: 'c-empty__icon' });
+        catIconBox.appendChild(iconEl(view.mode === 'fav' ? 'star' : 'tag', 28));
+        empty.appendChild(catIconBox);
         var title = view.mode === 'hidden' ? '没有已隐藏的分类'
           : (view.mode === 'fav' ? '还没有常用分类' : (kw ? '没有匹配的分类' : '还没有' + (kind === 'expense' ? '支出' : '收入') + '分类'));
-        var desc = view.mode === 'fav' ? '点分类行右侧的星标，把常用的收进来；系统分类会优先出现在记一笔主宫格，收藏的分类都会置顶在「全部」分类面板的「常用」组。'
-          : (kw ? '换个关键词试试。' : '新增一个分类，记账时就能选到它。');
         empty.appendChild(t('p', 'c-empty__title', title));
-        empty.appendChild(t('p', 'c-empty__desc', desc));
         listBox.appendChild(empty);
         return;
       }
@@ -3068,7 +2801,6 @@
     });
 
     paintList();
-    page.appendChild(noteBlock('系统分类可以改图标和颜色，但不能改名或删除；星标把分类置顶到「全部」分类面板的「常用」组（系统分类还会优先出现在记一笔主宫格，自定义分类不进主宫格），不改动数据。'));
     root.appendChild(page);
   }
 
@@ -3147,8 +2879,6 @@
     body.appendChild(t('p', 's-settings-sheet__label', '图标'));
     if (isSystem) {
 
-      body.appendChild(t('p', 's-settings-sheet__hint',
-        '系统分类用系统这套图标，这样它和记账宫格、首页流水里的样子一致。'));
       var iconGrid = h('div', { className: 's-settings-icon-grid', role: 'group', aria: { label: '分类图标' } });
       var iconButtons = [];
       var choices = CAT_ICON_CHOICES();
@@ -3176,8 +2906,6 @@
       body.appendChild(iconGrid);
     } else {
 
-      body.appendChild(t('p', 's-settings-sheet__hint',
-        '这 96 枚是给自定义分类留的专属图标，系统分类里不会出现，所以不会跟系统图标撞脸。'));
       var pickerHost = h('div', { className: 's-settings-picker' });
       body.appendChild(pickerHost);
       var pickerApi = XZB.ui && XZB.ui.iconPicker;
@@ -3491,11 +3219,6 @@
       linkRow.appendChild(linkBtn);
       content.appendChild(linkRow);
 
-      content.appendChild(h('p', {
-        className: 's-settings-group__note',
-        text: '开启后每笔账自动备份到你自己的 GitHub 私有 Gist；密钥只存本机。'
-      }));
-
       actions.push({
         label: '保存并开启', kind: 'primary',
         onClick: function () {
@@ -3588,7 +3311,6 @@
 
     if (isStandalone()) {
       body.appendChild(noteBlock('已经从主屏幕启动，正在以全屏应用的方式运行。', 's-settings-sheet__lead'));
-      body.appendChild(noteBlock('数据仍然只保存在这台设备上，删除应用会一并删除数据，记得定期导出备份。'));
       XZB.ui.sheet.open({
         title: '主屏幕',
         content: body,
@@ -3609,7 +3331,6 @@
       steps.appendChild(t('li', 's-settings-steps__item', lines[i]));
     }
     body.appendChild(steps);
-    body.appendChild(noteBlock('添加到主屏幕后，数据和 Safari 里是同一份，不会重复占用空间。'));
 
     handle = XZB.ui.sheet.open({
       title: '加入主屏幕',
@@ -3650,7 +3371,6 @@
     heroBody.appendChild(mark);
     heroBody.appendChild(t('h2', 's-settings-about__title', '小账本'));
     if (version) { heroBody.appendChild(t('p', 's-settings-about__version', '版本 ' + version)); }
-    heroBody.appendChild(t('p', 's-settings-about__p', 'iPhone 上的轻量记账。不用注册，打开就能记。'));
     hero.appendChild(heroBody);
     page.appendChild(hero);
 
@@ -3658,151 +3378,309 @@
     var privacyBody = h('div', { className: 'c-card__body' });
     privacyBody.appendChild(t('h2', 'c-card__title', '隐私'));
     privacyBody.appendChild(t('p', 's-settings-about__p s-settings-about__p--strong',
-      '账目默认只存在这台设备上，不用注册；开启在线模型后只把当轮原话、账户名称与分类名称发给你配置的模型服务。'));
-    var guarantees = h('ul', { className: 's-settings-about__list' });
-    var items = [
-      '不主动上传任何账目；仅在开启在线模型时发送当轮原话',
-      '导出 JSON 就是完整备份，可在新设备还原',
-      '卸载应用或清除网站数据会一并删除',
-      '快照也只保存在本机，最多 30 份'
-    ];
-    for (var i = 0; i < items.length; i += 1) {
-      var li = h('li', { className: 's-settings-about__item' });
-      li.appendChild(iconEl('check-circle', 16, 's-settings-about__check'));
-      li.appendChild(t('span', '', items[i]));
-      guarantees.appendChild(li);
-    }
-    privacyBody.appendChild(guarantees);
+      '账目默认只存在这台设备上；开启在线模型时只发送当轮原话、账户名称与分类名称。'));
     privacy.appendChild(privacyBody);
     page.appendChild(privacy);
-
-    var foot = h('div', { className: 's-settings-foot' });
-    foot.appendChild(t('p', 's-settings-foot__line', '小账本 2.0 · 不用注册 · 账目只存在这台设备'));
-    foot.appendChild(t('p', 's-settings-foot__line s-settings-foot__line--quiet',
-      '数据版本 v' + (info.schemaVersion || (db && db.schemaVersion) || 2) +
-      ' · 预算提醒阈值 ' + (settings.budgetAlertPct || 80) + '% · 快照最多 30 份'));
-    page.appendChild(foot);
 
     root.appendChild(page);
   }
 
-  function statItem(label, value) {
-    var item = h('div', { className: 's-settings-stat' });
-    item.appendChild(t('span', 's-settings-stat__value', value));
-    item.appendChild(t('span', 's-settings-stat__label', label));
-    return item;
+  var HUB_SUB_TITLES = {
+    snapshots: '快照',
+    categories: '分类管理',
+    about: '关于与隐私',
+    ai: '在线模型'
+  };
+
+  function buildSubNav(ctx, root) {
+    var nav = h('header', { className: 's-set-subnav' });
+    var backBtn = h('button', {
+      className: 's-set-subnav__back', type: 'button', aria: { label: '返回' }
+    });
+    var ic = iconEl('back', 24, 's-set-subnav__icon');
+    if (ic) { backBtn.appendChild(ic); }
+    else { backBtn.appendChild(t('span', 's-set-subnav__chev', '返回')); }
+    backBtn.addEventListener('click', function (event) {
+      if (event && typeof event.preventDefault === 'function') { event.preventDefault(); }
+      if (ctx && typeof ctx.back === 'function') { ctx.back(); }
+    });
+    nav.appendChild(backBtn);
+    var title = t('h1', 's-set-subnav__title', HUB_SUB_TITLES[ctx.sub] || '设置');
+    title.setAttribute('tabindex', '-1');
+    nav.appendChild(title);
+    nav.appendChild(h('span', { className: 's-set-subnav__spacer', aria: { hidden: 'true' } }));
+    root.appendChild(nav);
+    ctx.setTitle = function (text) {
+      if (text !== undefined && text !== null && String(text) !== '') { title.textContent = String(text); }
+    };
+    return title;
   }
 
-  function sectionAbout(ctx, db) {
-    var stand = isStandalone();
+  function hubMoney(cents) {
+    var money = (XZB.Core && XZB.Core.money) || coreMod('money');
+    if (money && typeof money.formatCents === 'function') {
+      return money.formatCents(cents);
+    }
+    var n = Math.round(Number(cents) || 0);
+    return '¥' + (Math.abs(n) / 100).toFixed(2);
+  }
+
+  function hubTotals(db) {
+    var stats = (XZB.Core && XZB.Core.stats) || coreMod('stats');
+    var totals = { assetCents: 0, expenseCents: 0, incomeCents: 0 };
+    var month = '';
+    try {
+      var dates = XZB.Core && XZB.Core.dates;
+      if (dates && typeof dates.todayStr === 'function') {
+        month = String(dates.todayStr() || '').slice(0, 7);
+      }
+    } catch (error) { month = ''; }
+    if (stats && typeof stats.monthSummary === 'function') {
+      try {
+        var sum = stats.monthSummary(db, month);
+        totals.expenseCents = Number(sum && sum.expenseCents) || 0;
+        totals.incomeCents = Number(sum && sum.incomeCents) || 0;
+      } catch (error) {  }
+    }
+    if (stats && typeof stats.accountBalances === 'function') {
+      try {
+        var balances = stats.accountBalances(db) || {};
+        var accounts = listOf(db, 'accounts');
+        for (var i = 0; i < accounts.length; i += 1) {
+          var acc = accounts[i];
+          if (!acc || acc.deleted === true) { continue; }
+          var val = balances[acc.id];
+          if (typeof val === 'number') { totals.assetCents += val; }
+        }
+      } catch (error) {  }
+    }
+    return totals;
+  }
+
+  function buildHubProfile(ctx, db) {
+    var info = storageInfo();
+    var book = currentBookSnapshot(ctx, db);
+    var wrap = h('section', { className: 's-set-profile' });
+    var main = h('div', { className: 's-set-profile__main' });
+    main.appendChild(t('p', 's-set-profile__name', book ? String(book.name || '未命名账本') : '默认账本'));
+    var isMemory = info.mode === 'memory';
+    var liveTx = (Array.isArray(db && db.transactions) ? db.transactions : []).filter(function (tx) {
+      return tx && tx.deleted !== true;
+    });
+    var daySet = {};
+    for (var di = 0; di < liveTx.length; di += 1) {
+      if (liveTx[di].date) { daySet[String(liveTx[di].date)] = true; }
+    }
+    var dayCount = Object.keys(daySet).length;
+    var metaText = (isMemory ? '临时保存' : '保存于本机') +
+      ' · 记了 ' + dayCount + ' 天 · ' + liveTx.length + ' 笔';
+    main.appendChild(t('p', 's-set-profile__meta' + (isMemory ? ' is-warn' : ''), metaText));
+    wrap.appendChild(main);
+    var switchBtn = h('button', {
+      className: 's-set-profile__switch c-pressable', type: 'button', text: '换账本'
+    });
+    switchBtn.addEventListener('click', function () {
+      buzz(ctx);
+      go(ctx, '#/books');
+    });
+    wrap.appendChild(switchBtn);
+    return wrap;
+  }
+
+  function buildHubBackupHint(ctx, db) {
+    var counts = countsOf(db);
+    var lastAt = prefsGet(ctx, BACKUP_AT_KEY, '');
+    var lastCount = prefsGet(ctx, BACKUP_COUNT_KEY, null);
+    if (!backupNeedsNudge(lastAt, lastCount, counts.transactions, Date.now())) { return null; }
+    var diff = Math.max(0, counts.transactions - Number(lastCount || 0));
+    var hint = h('button', { className: 's-set-backup', type: 'button' });
+    hint.appendChild(t('span', '', diff + ' 笔新账未备份'));
+    hint.appendChild(t('span', 's-set-backup__act', '去导出'));
+    hint.addEventListener('click', function () { openExportSheet(ctx); });
+    return hint;
+  }
+
+  function buildHubStats(db) {
+    var totals = hubTotals(db);
+    var wrap = h('section', { className: 's-set-stats', aria: { label: '数据总览' } });
+    function cell(label, cents, mod) {
+      var node = h('div', { className: 's-set-stat' });
+      node.appendChild(t('span', 's-set-stat__label', label));
+      node.appendChild(t('span', 's-set-stat__value u-tabular' + (mod ? ' ' + mod : ''), hubMoney(cents)));
+      return node;
+    }
+    wrap.appendChild(cell('总资产', totals.assetCents, ''));
+    wrap.appendChild(cell('本月支出', totals.expenseCents, 's-set-stat__value--expense'));
+    wrap.appendChild(cell('本月收入', totals.incomeCents, 's-set-stat__value--income'));
+    return wrap;
+  }
+
+  function buildHubGrid(ctx) {
+    var grid = h('nav', { className: 's-set-grid', aria: { label: '常用功能' } });
+    var items = [
+      ['tag', '分类管理', '#/settings/categories?kind=expense'],
+      ['target', '预算存钱', '#/plan'],
+      ['wallet', '账户', '#/accounts'],
+      ['calendar', '日历', '#/calendar'],
+      ['sparkles', '小助手', '#/assistant']
+    ];
+    for (var i = 0; i < items.length; i += 1) {
+      (function (item) {
+        var cellBtn = h('button', {
+          className: 's-set-grid__cell c-pressable', type: 'button', aria: { label: item[1] }
+        });
+        cellBtn.appendChild(iconEl(item[0], 24, 's-set-grid__ico'));
+        cellBtn.appendChild(t('span', 's-set-grid__label', item[1]));
+        cellBtn.addEventListener('click', function () {
+          buzz(ctx);
+          go(ctx, item[2]);
+        });
+        grid.appendChild(cellBtn);
+      }(items[i]));
+    }
+    return grid;
+  }
+
+  function buildHubPersonal(ctx, db) {
+    var settings = settingsOf(db);
+    var haptics = XZB.ui && XZB.ui.haptics;
+    var hapticsOk = !!(haptics && typeof haptics.supported === 'function' && haptics.supported());
+    var sound = XZB.ui && XZB.ui.sound;
+    var soundOk = !hapticsOk && sound && typeof sound.supported === 'function' && sound.supported();
+    var rows = [themeRow(ctx)];
+    rows.push(switchRow(ctx, {
+      icon: 'eye-off', title: '隐藏金额',
+      checked: settings.hideAmounts === true,
+      onChange: function (next) {
+        return commitSetting(ctx, 'hideAmounts', next, next ? '已隐藏全部金额' : '已恢复金额显示');
+      }
+    }));
+    if (hapticsOk) {
+      rows.push(switchRow(ctx, {
+        icon: 'sparkles', title: '点按震动',
+        checked: prefsGet(ctx, 'haptics', true) !== false,
+        onChange: function (next) {
+          var saved = prefsSet(ctx, 'haptics', next);
+          try { haptics.setEnabled(next); } catch (error) {  }
+          return saved;
+        }
+      }));
+    }
+    if (soundOk) {
+      rows.push(switchRow(ctx, {
+        icon: 'bell', title: '点按音效',
+        checked: prefsGet(ctx, 'sound', true) !== false,
+        onChange: function (next) {
+          var saved = prefsSet(ctx, 'sound', next);
+          try { sound.setEnabled(next); } catch (error) {  }
+          return saved;
+        }
+      }));
+    }
+    rows.push(lockRow(db));
+    rows.push(row({
+      icon: 'cloud', title: '在线模型', value: llmRowValue(),
+      onClick: function () { go(ctx, '#/settings/ai'); }
+    }));
+    rows.push(switchRow(ctx, {
+      icon: 'check-circle', title: '极速直记',
+      checked: prefsGet(ctx, 'assistant.direct', true) !== false,
+      onChange: function (next) { return prefsSet(ctx, 'assistant.direct', next === true); }
+    }));
+    rows.push(switchRow(ctx, {
+      icon: 'repeat', title: '定期账单自动入账',
+      checked: settings.recurringAutoPost === true,
+      onChange: function (next) {
+        return commitSetting(ctx, 'recurringAutoPost', next, next ? '开启定期自动入账' : '关闭定期自动入账');
+      }
+    }));
+    rows.push(row({
+      icon: 'phone', title: '加入主屏幕', value: isStandalone() ? '已添加' : '引导',
+      onClick: function () { openInstallSheet(ctx); }
+    }));
+    return group('个人设置', rows);
+  }
+
+  function buildHubData(ctx, db) {
+    var settings = settingsOf(db);
+    var snapRow = row({
+      icon: 'list', title: '快照记录', value: '查看',
+      onClick: function () { go(ctx, '#/settings/snapshots'); }
+    });
+    fillSnapshotValue(ctx, snapRow);
+    var photosRow = row({
+      icon: 'photo', title: '照片', value: '…',
+      onClick: function () { openPhotosSheet(ctx); }
+    });
+    fillPhotosValue(ctx, photosRow);
+    var migrate = migrateApi();
+    var hasV1 = false;
+    try { hasV1 = !!(migrate && migrate.hasV1Data && migrate.hasV1Data()); } catch (error) { hasV1 = false; }
     var rows = [
       row({
-        icon: 'phone',
-        title: '加入主屏幕',
-        sub: '全屏打开，没网也能用',
-        value: stand ? '已添加' : '引导',
-        onClick: function () { openInstallSheet(ctx); }
+        icon: 'download', title: '导出备份', value: 'JSON / CSV',
+        onClick: function () { openExportSheet(ctx); }
       }),
       row({
-        icon: 'lock',
-        title: '隐私与存储',
-        value: '仅本机',
+        icon: 'upload', title: '导入备份',
+        onClick: function () { pickImportFile(ctx); }
+      }),
+      row({
+        icon: 'receipt', title: '从账单 CSV 导入', value: 'CSV',
+        onClick: function () { pickBillFile(ctx); }
+      }),
+      row({
+        icon: 'cloud', title: '云备份', value: cloudStatusText(),
+        onClick: function () { openCloudSheet(ctx); }
+      }),
+      snapRow,
+      switchRow(ctx, {
+        icon: 'clock', title: '自动快照',
+        checked: settings.snapshotAuto !== false,
+        onChange: function (next) {
+          return commitSetting(ctx, 'snapshotAuto', next, next ? '开启自动快照' : '关闭自动快照');
+        }
+      }),
+      photosRow,
+      row({
+        icon: 'import', title: '从旧版迁移', value: hasV1 ? '检测到旧数据' : null,
+        onClick: function () { openMigrateSheet(ctx); }
+      }),
+      storageProtectRow(db),
+      row({
+        icon: 'shield', title: '关于与隐私', value: '仅本机',
         onClick: function () { go(ctx, '#/settings/about'); }
-      }),
-      row({
-        icon: 'info',
-        title: '版本',
-        value: appVersion() || '—',
-        chevron: false,
-        className: 's-settings-version'
       })
     ];
-
-    return group('', rows);
+    return group('数据与安全', rows);
   }
 
-  var TOC_GROUPS = [
-    ['manage', '记账'], ['data', '数据'], ['assistant', '助手'], ['about', '偏好']
-  ];
-
-  function tocTarget(key) {
-    var doc = global.document;
-    return doc && typeof doc.getElementById === 'function' ? doc.getElementById('settings-group-' + key) : null;
+  function buildHubDanger(ctx) {
+    return group('危险区', [
+      row({
+        icon: 'trash', title: '清空本机数据', className: 's-settings-row--danger',
+        chevron: false, onClick: function () { openClearSheet(ctx); }
+      })
+    ]);
   }
 
-  function tocActive(nav, key) {
-    if (nav.getAttribute('data-active') === key) { return; }
-    nav.setAttribute('data-active', key);
-    var items = nav.querySelectorAll('.s-settings-toc__item');
-    var active = null;
-    for (var i = 0; i < items.length; i += 1) {
-      var on = items[i].getAttribute('data-group') === key;
-      items[i].classList.toggle('is-active', on);
-      items[i].setAttribute('aria-current', on ? 'true' : 'false');
-      if (on) { active = items[i]; }
-    }
-    revealTocItem(nav, active);
-  }
+  function buildHub(root, ctx, db) {
+    var bar = h('header', { className: 's-set-title' });
+    var h1 = t('h1', 's-set-title__text', '我的');
+    h1.setAttribute('tabindex', '-1');
+    bar.appendChild(h1);
+    root.appendChild(bar);
 
-  function revealTocItem(nav, item) {
-    if (!item || typeof nav.getBoundingClientRect !== 'function') { return; }
-    if (!nav.clientWidth || !item.offsetWidth) { return; }
-    var nr = nav.getBoundingClientRect();
-    var ir = item.getBoundingClientRect();
-    var left = nav.scrollLeft + (ir.left - nr.left) - (nr.width - ir.width) / 2;
-    if (left < 0) { left = 0; }
-    var reduce = false;
-    try {
-      reduce = !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (error) { reduce = false; }
-    try { nav.scrollTo({ left: left, behavior: reduce ? 'auto' : 'smooth' }); }
-    catch (error) { nav.scrollLeft = left; }
-  }
-
-  function tocHost(node) {
-    var cur = node ? node.parentNode : null;
-    while (cur && cur.nodeType === 1) {
-      if (cur.classList && cur.classList.contains('app-screen')) { return cur; }
-      cur = cur.parentNode;
-    }
-    return null;
-  }
-
-  function initialTab(ctx) {
-    var saved = prefsGet(ctx, SETTINGS_TAB_KEY, null);
-    for (var i = 0; i < TOC_GROUPS.length; i += 1) {
-      if (TOC_GROUPS[i][0] === saved) { return saved; }
-    }
-    return TOC_GROUPS[0][0];
-  }
-
-  function tocSelect(ctx, nav, key) {
-    tocActive(nav, key);
-    for (var i = 0; i < TOC_GROUPS.length; i += 1) {
-      var panel = tocTarget(TOC_GROUPS[i][0]);
-      if (panel) { panel.hidden = TOC_GROUPS[i][0] !== key; }
-    }
-    var host = tocHost(nav);
-    if (host) { host.scrollTop = 0; }
-    prefsSet(ctx, SETTINGS_TAB_KEY, key);
-  }
-
-  function buildToc(ctx) {
-    var initial = initialTab(ctx);
-    var nav = h('nav', { className: 's-settings-toc', role: 'navigation', aria: { label: '分组页签' } });
-    function add(key, label, first) {
-      var item = h('button', {
-        className: 's-settings-toc__item' + (first ? ' is-active' : ''),
-        type: 'button', text: label, dataset: { group: key },
-        aria: { current: first ? 'true' : 'false' }
-      });
-      item.addEventListener('click', function () { buzz(ctx); tocSelect(ctx, nav, key); });
-      nav.appendChild(item);
-    }
-    for (var i = 0; i < TOC_GROUPS.length; i += 1) { add(TOC_GROUPS[i][0], TOC_GROUPS[i][1], TOC_GROUPS[i][0] === initial); }
-    var shell = h('div', { className: 's-settings-toc-shell' });
-    shell.appendChild(nav);
-    return shell;
+    firstRunBannerMaybe(root, ctx, db, bar);
+    root.appendChild(buildHubProfile(ctx, db));
+    var hint = buildHubBackupHint(ctx, db);
+    if (hint) { root.appendChild(hint); }
+    root.appendChild(buildHubStats(db));
+    root.appendChild(buildHubGrid(ctx));
+    root.appendChild(buildHubPersonal(ctx, db));
+    root.appendChild(buildHubData(ctx, db));
+    root.appendChild(buildHubDanger(ctx));
+    root.appendChild(t('p', 's-set-version', '小账本 ' + (appVersion() || '')));
   }
 
   var AI_ERR_TEXT = {
@@ -3882,7 +3760,7 @@
     wrap.appendChild(presetRow);
     wrap.appendChild(h('p', {
       className: 's-settings-group__note',
-      text: '以前内置的在线模型密钥已下线：要用联网模型，请粘贴你自己的密钥，或点上面的按钮用免费档。免费档每分钟约 2 次，限流时会立即改用本地解析，不再空等。也可以换成自己的模型：到 siliconflow.cn 注册，接口地址填 https://api.siliconflow.cn/v1，模型名如 Qwen/Qwen3-8B，再粘贴密钥。'
+      text: '免费档每分钟约 2 次；也可填自己的模型接口与密钥。'
     }));
 
     var status = h('p', { className: 's-settings-note', text: '还没测试过', aria: { live: 'polite' } });
@@ -4064,10 +3942,6 @@
     wrap.appendChild(actions);
     wrap.appendChild(status);
 
-    wrap.appendChild(h('p', {
-      className: 's-settings-group__note',
-      text: '密钥只存在本机；只有开启在线模型时，才会把当轮原话、账户名称与分类名称发给你的模型服务。'
-    }));
     return wrap;
   }
 
@@ -4088,58 +3962,28 @@
     }
   }
 
-  function panelFor(key) {
-    var panel = h('div', { className: 's-settings-panel' });
-    panel.id = 'settings-group-' + key;
-    return panel;
-  }
-
   function render(root, ctx) {
     live.root = root;
     live.ctx = ctx;
     var db = dbOf(ctx);
 
-    if (ctx.sub === 'snapshots') {
-      renderSnapshots(root, ctx);
-      return;
-    }
-    if (ctx.sub === 'categories') {
-      renderCategories(root, ctx, db);
-      return;
-    }
-    if (ctx.sub === 'about') {
-      renderAbout(root, ctx, db);
-      return;
-    }
-    if (ctx.sub === 'ai') {
-      renderAiSettings(root, ctx);
+    if (ctx.sub) {
+      root.classList.add('s-set-page');
+      buildSubNav(ctx, root);
+      if (ctx.sub === 'snapshots') { renderSnapshots(root, ctx); return; }
+      if (ctx.sub === 'categories') { renderCategories(root, ctx, db); return; }
+      if (ctx.sub === 'about') { renderAbout(root, ctx, db); return; }
+      if (ctx.sub === 'ai') { renderAiSettings(root, ctx); return; }
       return;
     }
 
-    firstRunBannerMaybe(root, ctx, db);
-
-    var toc = buildToc(ctx);
-    root.appendChild(toc);
-
-    var initial = initialTab(ctx);
-    var sections = [
-      ['manage', sectionOverview(ctx, db), sectionManage(ctx, db)],
-      ['data', sectionData(ctx, db), sectionSecurity(ctx, db), sectionDanger(ctx, db)],
-      ['assistant', sectionAssistant(ctx)],
-      ['about', sectionAppearance(ctx), sectionAbout(ctx, db)]
-    ];
-    for (var i = 0; i < sections.length; i += 1) {
-      var key = sections[i][0];
-      var panel = panelFor(key);
-      for (var j = 1; j < sections[i].length; j += 1) { panel.appendChild(sections[i][j]); }
-      panel.hidden = key !== initial;
-      root.appendChild(panel);
-    }
+    root.classList.add('s-settings--hub');
+    buildHub(root, ctx, db);
   }
 
   XZB.screens.register(KEY, {
     title: '我的',
-    subtitle: '偏好与数据',
+    immersive: true,
     render: render,
 
     photosTestKit: {
