@@ -39,10 +39,6 @@ function test(name, fn) {
   }
 }
 
-function check(cond, label) {
-  if (!cond) { throw new Error(label); }
-}
-
 function checkEq(actual, expected, label) {
   if (actual !== expected) {
     throw new Error(label + '：期望 ' + JSON.stringify(expected) + '，实际 ' + JSON.stringify(actual));

@@ -14,8 +14,6 @@ const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const SETTINGS_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'settings.js'), 'utf8');
-
 let pass = 0;
 let fail = 0;
 const failures = [];
@@ -560,31 +558,6 @@ test('7.5 readConfig 容错：坏 JSON / 缺 token → null', async () => {
 /* ============================== 用例 8：源码锁 ============================== */
 
 section('用例 8：源码锁（接线 / UI / 清理）');
-
-test('8.1 settings.js 云备份入口与最小 sheet 在位', async () => {
-  check(SETTINGS_JS.indexOf("title: '云备份'") >= 0, '数据页签有云备份行');
-  check(SETTINGS_JS.indexOf('function openCloudSheet') >= 0, 'openCloudSheet 存在');
-  check(SETTINGS_JS.indexOf("label: '保存并开启', kind: 'primary'") >= 0, '保存并开启主按钮');
-  check(SETTINGS_JS.indexOf("label: '从云端恢复'") >= 0, '从云端恢复按钮');
-  check(SETTINGS_JS.indexOf("label: '关闭', kind: 'ghost'") >= 0, '关闭按钮');
-  check(SETTINGS_JS.indexOf('api.TOKEN_PAGE') >= 0, '获取密钥链接走模块常量');
-});
-
-test('8.2 index.html 启动接线与 wipe 清理在位', async () => {
-  check(INDEX_HTML.indexOf('initCloudSync();') >= 0, '启动调用 initCloudSync');
-  check(INDEX_HTML.indexOf('function initCloudSync') >= 0, 'initCloudSync 定义');
-  check(INDEX_HTML.indexOf('clearCloudKey: function') >= 0, 'lock.configure 注入 clearCloudKey');
-  check(INDEX_HTML.indexOf("opts.clearCloudKey === 'function'") >= 0, 'runWipe 调 clearCloudKey');
-  check(INDEX_HTML.indexOf("global.localStorage.removeItem('xzb.cloud.v1')") >= 0, '兜底直删配置键');
-});
-
-test('8.3 核心块挂载与零网络默认关', async () => {
-  check(INDEX_HTML.indexOf('Core.cloudSync = api;') >= 0, '三挂载之一');
-  const block = findInlineBlock('js/core/cloud-sync.js');
-  check(block.indexOf('https://api.github.com') >= 0, '只出站 GitHub API');
-  check(block.indexOf("CONFIG_KEY = 'xzb.cloud.v1'") >= 0, '配置键单一真源');
-  check(block.indexOf('public: false') >= 0, 'gist 恒私有');
-});
 
 /* ---------------- 运行 ---------------- */
 

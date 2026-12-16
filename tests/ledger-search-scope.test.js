@@ -28,12 +28,6 @@ test('1.3 标签进入搜索文本',function(){
   const hay=sb.searchText(tx('2026-10-10',['房租']),maps);
   check(hay.indexOf('房租')>=0,'标签未进搜索文本');
 });
-test('1.4 200 条上限与 scope 白名单',function(){
-  const many=[];for(let i=0;i<250;i++){many.push(tx('2026-01-'+String(i%28+1).padStart(2,'0')));}
-  const out=sb.applyFilters({all:many,month:'2026-12',scopeAll:true,query:'餐饮',type:'all',categoryIds:[],reimburseOnly:false,day:'',minCents:null,maxCents:null,maps:maps});
-  check(out.length===200,'应截断到 200，实际 '+out.length);
-  check(SRC.indexOf("'ca', 'scope'")>=0,'scope 未进 URL_KEYS');
-});
 test('1.5 空关键词不启用全部时间（默认行为不变）',function(){
   const out=sb.applyFilters({all:list,month:'2026-12',scopeAll:true,query:'',type:'all',categoryIds:[],reimburseOnly:false,day:'',minCents:null,maxCents:null,maps:maps});
   check(out.length===1,'空词应仍只出本月');

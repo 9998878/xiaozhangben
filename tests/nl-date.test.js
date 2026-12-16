@@ -43,11 +43,6 @@ function test(name, fn) {
   }
 }
 
-function note(msg) {
-  noteCount += 1;
-  console.log('  [NOTE] ' + msg);
-}
-
 function check(cond, label) {
   if (!cond) { throw new Error(label); }
 }

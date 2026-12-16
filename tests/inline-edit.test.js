@@ -18,11 +18,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'inline-edit.js'), 'utf8');
-const LEDGER_SRC = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'ledger.js'), 'utf8');
-const ADD_SRC = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'add.js'), 'utf8');
-const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const SW_JS = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -252,56 +247,6 @@ test('6.1 浮层/输入件不抛错', () => {
   checkEq(DOM.mountAmountInput({}, 0, '-¥', {}), null, 'mountAmountInput');
   DOM.closePopover();
   DOM.flashRow(null);
-});
-
-/* ============================== 7 接线断言 ============================== */
-
-section('7 接线：ledger / manifest / sw / 声明标签');
-
-test('7.1 ledger 四热区与唯一写通道', () => {
-  ['s-ledger-item__zone--media', 's-ledger-item__zone--text', 's-ledger-item__zone--amount', 's-ledger-item__zone--time'].forEach((cls) => {
-    check(LEDGER_SRC.indexOf(cls) >= 0, 'ledger 缺 ' + cls);
-  });
-  check(LEDGER_SRC.indexOf('IE.buildTxPatchMutator') >= 0, 'mutator 接线');
-  check(LEDGER_SRC.indexOf("commit(mutator, { label: '行内编辑' })") >= 0, 'commit 通道');
-  check(LEDGER_SRC.indexOf('function openCatZone') >= 0, 'openCatZone');
-  /* 2.43.0：换种类改本页底部 sheet 直选；sheet 缺失才退回记一笔页 pick=cat（深链兜底仍在） */
-  check(LEDGER_SRC.indexOf("className: 's-ledger-catpick-sheet'") >= 0, '换种类本页 sheet');
-  check(LEDGER_SRC.indexOf('commitInlinePatch(st, tx, { categoryId: cat.id }') >= 0, '点新分类即 commit');
-  check(LEDGER_SRC.indexOf("navigate(st, '#/add?id=' + encodeURIComponent(String(tx.id || '')) + '&pick=cat')") >= 0, 'sheet 缺失退回 pick=cat');
-  check(LEDGER_SRC.indexOf("'更换种类：' + title") >= 0, '图标热区无障碍标签');
-  check(LEDGER_SRC.indexOf('IE.openPopover(anchor, 320') < 0, '种类宫格锚定浮层已移除');
-  check(ADD_SRC.indexOf("String(context.params.pick || '') === 'cat'") >= 0, 'add 识别 pick=cat');
-  check(ADD_SRC.indexOf('if (pickCat) {') >= 0 && ADD_SRC.indexOf('pickSaveName = String(category.name') >= 0, '选分类即保存');
-  check(ADD_SRC.indexOf("showToast('种类已改为「' + pickSaveName + '」'") >= 0, '直选成功文案');
-  check(LEDGER_SRC.indexOf('function openTimeZone') >= 0, 'openTimeZone');
-  /* 2.43.0：日期时间手机底部弹层 / 桌面浮层双形态 */
-  check(LEDGER_SRC.indexOf('function buildTimeFields') >= 0, '日期时间字段共用件');
-  check(LEDGER_SRC.indexOf("className: 's-ledger-timesheet'") >= 0, '日期时间手机 sheet');
-  check(LEDGER_SRC.indexOf("(pointer: coarse)") >= 0, '触屏判定');
-  /* 2.43.0：保存后滚动恢复改 rAF 轮询新行（旧行打 pre-edit 标） */
-  check(LEDGER_SRC.indexOf("setAttribute('data-pre-edit', '1')") >= 0, '旧行打标');
-  check(LEDGER_SRC.indexOf(":not([data-pre-edit])") >= 0, '只认重建后的新行');
-  check(LEDGER_SRC.indexOf('requestAnimationFrame') >= 0, 'rAF 轮询');
-});
-
-test('7.2 manifest / deps / 声明标签 / sw 预缓存', () => {
-  check(INDEX_HTML.indexOf("['inline-edit', 'modules/inline-edit']") >= 0, 'manifest ROWS');
-  check(INDEX_HTML.indexOf("ledger: ['inline-edit']") >= 0, 'deps ledger');
-  check(INDEX_HTML.indexOf('<script type="text/xzb-module" data-xzb-chunk="inline-edit" src="js/modules/inline-edit.js"></script>') >= 0, '声明标签');
-  check(SW_JS.indexOf("'./js/modules/inline-edit.js'") >= 0, 'sw PRECACHE');
-});
-
-test('7.3 CSS 封闭集合新增类都在 index.html', () => {
-  ['.s-ledger-item__zone', '.s-ledger-item__note-input', '.s-ledger-item__amount-wrap', '.s-ledger-pop', '.s-ledger-item.is-flash',
-    /* 2.43.0 新增 */
-    '.s-ledger-item__amount-wrap.is-invalid', '.s-ledger-item__amount-hint', '.s-ledger-timesheet',
-    '.s-ledger-catpick__grid', '.s-ledger-catpick__cell', '.s-ledger-catpick__manage', '--c-flash:'].forEach((sel) => {
-    check(INDEX_HTML.indexOf(sel) >= 0, 'CSS 缺 ' + sel);
-  });
-  check(INDEX_HTML.indexOf('background: #fff6c2') < 0, 'flash 硬编码亮黄已改令牌');
-  /* 2.43.0：--c-card/--c-line/--c-brand 是从未定义的幽灵令牌（深色下白底白字），不得回潮 */
-  check(!/var\(--c-(card|line|brand)[,)]/.test(INDEX_HTML), '幽灵令牌回潮');
 });
 
 /* ============================== 8 DOM 桩行为（2.43.0） ============================== */

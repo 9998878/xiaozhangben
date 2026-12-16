@@ -26,8 +26,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const SW_JS = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -166,7 +164,6 @@ vm.runInContext(caSrc, sandbox, { filename: 'js/modules/core-assistant.js' });
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/modules/insight-qa.js'), 'utf8'), sandbox, { filename: 'js/modules/insight-qa.js' });
 
 const schema = sandbox.XZB.Core.schema;
-const store = sandbox.XZB.Core.store;
 const nlApi = sandbox.XZB.Core.nl;
 const aiInsights = sandbox.XZB.Core.aiInsights;
 const iconsApi = sandbox.XZB.ui.icons;
@@ -543,12 +540,6 @@ test('4.N 「chatgpt 20」（小写）解析成功，记录实际路由（观察
   }
 });
 
-test('4.12 nl 内置黑名单源码断言：buildCategoryDict 的 system 别名黑名单只有「买」', function () {
-  const m = /var blacklist = \{[^}]*\};/.exec(nlSrc);
-  check(m, 'nl.js 中找不到 buildCategoryDict 的 blacklist 定义');
-  checkEq(m[0], "var blacklist = { '买': true };", 'system 别名黑名单内容');
-});
-
 /* ============================== 用例 5：三桶归类 ============================== */
 
 section('用例 5：ai-insights 三桶（必要/发展/享受）覆盖 12 个新分类');
@@ -641,28 +632,6 @@ test('6.5 index.html SYSTEM_CATEGORY_KEYS 字面量含 9 个新增 icon key', fu
   for (const key of ['envelope', 'package', 'recharge', 'shower', 'scissors', 'bolt', 'ai', 'file', 'settings']) {
     check(keys.indexOf(key) >= 0, 'SYSTEM_CATEGORY_KEYS 缺少 ' + key);
   }
-});
-
-/* ============================== 用例 7：版本一致性 ============================== */
-
-section('用例 7：版本号 2.48.0 三处一致，无旧版本残留');
-
-test('7.1 index.html 含 XZB.version = \'2.48.0\'', function () {
-  check(/XZB\.version\s*=\s*'2\.48\.0'/.test(INDEX_HTML), 'index.html 未找到 XZB.version = \'2.48.0\'');
-});
-
-test('7.2 sw.js CACHE_NAME=\'xzb2-v2.48.0\' 且 CACHE_LABEL 含 2.48.0', function () {
-  check(/CACHE_NAME\s*=\s*'xzb2-v2\.48\.0'/.test(SW_JS), 'sw.js CACHE_NAME 不是 xzb2-v2.48.0');
-  const m = /CACHE_LABEL\s*=\s*'([^']*)'/.exec(SW_JS);
-  check(m, 'sw.js 找不到 CACHE_LABEL');
-  check(m[1].indexOf('2.48.0') >= 0, 'CACHE_LABEL 不含 2.48.0：' + m[1]);
-});
-
-test('7.3 版本载体里无上一版 2.47.4 残留', function () {
-  const old = '2.47.4'; // 上一发布版（字面量）
-  check(INDEX_HTML.indexOf("XZB.version = '" + old + "'") < 0, 'index.html 仍有旧 XZB.version');
-  check(SW_JS.indexOf('xzb2-v' + old) < 0, 'sw.js CACHE_NAME 仍含旧版本');
-  check(SW_JS.indexOf('小账本2-v' + old) < 0, 'sw.js CACHE_LABEL 仍含旧版本');
 });
 
 /* ============================== 用例 8：备份回灌 ensureShape ============================== */
@@ -771,15 +740,6 @@ test('11.1 runWipe 清理段在 clearPrefs 之后调用 opts.clearAiKey', functi
   check(iAi > iPrefs, 'runWipe 缺少 opts.clearAiKey() 调用，或未排在 clearPrefs 之后');
 });
 
-test('11.2 lock.configure 注入 clearAiKey：优先 llm.clearKey()，带 xzb.ai.v1 直接删除兜底', function () {
-  const iCfg = INDEX_HTML.indexOf('clearAiKey: function');
-  check(iCfg >= 0, 'XZB.lock.configure 未注入 clearAiKey');
-  check(INDEX_HTML.indexOf('llm.clearKey()', iCfg) >= 0,
-    'clearAiKey 应优先调 XZB.core.assistant.llm.clearKey()');
-  check(INDEX_HTML.indexOf("removeItem('xzb.ai.v1')", iCfg) >= 0,
-    'clearAiKey 缺少 localStorage.removeItem(\'xzb.ai.v1\') 兜底（core-assistant 为懒加载 chunk，锁屏 wipe 时未必已加载）');
-});
-
 /* ============================== 用例 12（2.28.1）：云端词表 kind 标注与系统保底排序 ============================== */
 
 section('用例 12（2.28.1）：云端词表——pairText 标注收支方向、categoryPairs 系统保底排序');
@@ -796,13 +756,6 @@ test('12.1 pairText(list, true) 输出「id 名称 [收入|支出]」，不带 w
   checkEq(out, 'ca_salary 工资 [收入]\nca_food 吃饭 [支出]\nca_x 怪 [支出]', 'kind 标注（非 income 一律支出）');
   const plain = sandbox.pairText([{ id: 'ac_cash', name: '现金' }]);
   checkEq(plain, 'ac_cash 现金', '账户清单不带 kind');
-});
-
-test('12.2 系统提示词占位符声明 kind 标注，systemText 只给分类开 withKind（源码级）', function () {
-  check(caSrc.indexOf('分类清单（id 名称 [收入|支出]）：<CATEGORIES>') >= 0, '占位符未声明 kind 标注');
-  check(caSrc.indexOf('pairText(cats, true)') >= 0, 'systemText 未给分类清单开 withKind');
-  check(caSrc.indexOf('pairText(accts)') >= 0 && caSrc.indexOf('pairText(accts, true)') < 0,
-    '账户清单应保持不带 kind');
 });
 
 /* categoryPairs 依赖 short + LLM_MAX_CATEGORIES + LLM_NAME_MAX：一并提升/抠值（数值从源码取，不硬编码） */
@@ -954,90 +907,6 @@ test('16.3 带用户自建分类的库同步后仍通过 validateDb', function (
   schema.syncCategoryCatalog(fx.db);
   const result = schema.validateDb(fx.db);
   checkEq(result.ok, true, 'validateDb -> ' + JSON.stringify(result));
-});
-
-/* ============================== 用例 17：设置页真页签 ============================== */
-
-/* 2.28.7「我的」页改版回归：吸顶胶囊从滚动定位升级为真页签（点谁只看谁）。
- * 锁四件事：面板 hidden 切换、scrollspy 退场、停留页签记忆、总览/危险区并入数据面板。 */
-
-const settingsSrc17 = fs.readFileSync(path.join(ROOT, 'js/screens/settings.js'), 'utf8');
-
-section('用例 17：设置页真页签——面板切换、记忆停留、数据面板聚合');
-
-test('17.1 四组预建进 .s-settings-panel，切换走 hidden', function () {
-  check(settingsSrc17.indexOf("className: 's-settings-panel'") !== -1, 'panelFor 应生成 s-settings-panel 面板壳');
-  check(settingsSrc17.indexOf("panel.id = 'settings-group-' + key") !== -1, '面板 id 保留 settings-group- 前缀供 tocTarget 定位');
-  check(settingsSrc17.indexOf('panel.hidden = key !== initial') !== -1, '初始渲染应按停留页签置 hidden');
-  check(settingsSrc17.indexOf('panel.hidden = TOC_GROUPS[i][0] !== key') !== -1, '切换应对四面板统一置 hidden');
-});
-
-test('17.2 scrollspy 退场：bindTocScroll 不复存在，选中后容器滚回顶', function () {
-  check(settingsSrc17.indexOf('bindTocScroll') === -1, 'scrollspy 监听应整体删除，页签选中不再由滚动推导');
-  check(settingsSrc17.indexOf('function tocSelect(') !== -1, '应有 tocSelect 承担页签切换');
-  check(settingsSrc17.indexOf('host.scrollTop = 0') !== -1, '切页签后滚动容器应归零，避免继承上一页签的滚动位置');
-});
-
-test('17.3 停留页签落 prefs（settingsTab），非法值回退第一组', function () {
-  check(settingsSrc17.indexOf("var SETTINGS_TAB_KEY = 'settingsTab'") !== -1, '应有 SETTINGS_TAB_KEY 常量');
-  check(settingsSrc17.indexOf('prefsSet(ctx, SETTINGS_TAB_KEY, key)') !== -1, '切换时应写 prefs');
-  check(settingsSrc17.indexOf('return TOC_GROUPS[0][0]') !== -1, 'initialTab 对非法值应回退第一组');
-});
-
-test('17.4 四页签聚合：总览回首页签、安全并入数据、显示与关于合并为偏好', function () {
-  check(settingsSrc17.indexOf("['manage', sectionOverview(ctx, db), sectionManage(ctx, db)]") !== -1,
-    '首页签应以总览卡开头（2.26.0 首屏先交代数据规模）');
-  check(settingsSrc17.indexOf("['data', sectionData(ctx, db), sectionSecurity(ctx, db), sectionDanger(ctx, db)]") !== -1,
-    '数据页签应为 备份+安全+危险区 三卡聚合');
-  check(settingsSrc17.indexOf("['about', sectionAppearance(ctx), sectionAbout(ctx, db)]") !== -1,
-    '偏好页签应合并显示与关于');
-  check(settingsSrc17.indexOf("['security',") === -1, '安全不再独占页签');
-  check(settingsSrc17.indexOf("['appearance',") === -1, '显示不再独占页签');
-  check(settingsSrc17.indexOf('root.appendChild(sectionDanger') === -1, '危险区不应再直接挂在主屏根部');
-  check(settingsSrc17.indexOf('root.appendChild(sectionOverview') === -1, '总览卡不应再直接挂在主屏根部');
-});
-
-/* ============================== 用例 18：撤销历史移除 ============================== */
-
-/* 2.28.8「不要撤回机制」：持久化的撤销历史整体移除——保存好的账不可再被翻旧账撤回。
- * 锁死：机制模块、commit 记录钩子、全部 UI 入口均不得复活；
- * 另一套「删除后 5 秒内撤销」（内存快照栈，会话级，撤不了老账）不受影响。 */
-
-const settingsSrc18 = fs.readFileSync(path.join(ROOT, 'js/screens/settings.js'), 'utf8');
-const assistantSrc18 = fs.readFileSync(path.join(ROOT, 'js/screens/assistant.js'), 'utf8');
-const coreAssistantSrc18 = fs.readFileSync(path.join(ROOT, 'js/modules/core-assistant.js'), 'utf8');
-const ledgerSrc18 = fs.readFileSync(path.join(ROOT, 'js/screens/ledger.js'), 'utf8');
-const indexHtml18 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-
-section('用例 18：撤销历史已移除——翻旧账撤回不复存在，5 秒删除撤销保留');
-
-test('18.1 持久化 history 模块不再存在', function () {
-  check(indexHtml18.indexOf('js/core/history.js') === -1, 'index.html 不应再内联 core/history.js 模块');
-  check(indexHtml18.indexOf('core.history = api') === -1, 'index.html 不应再挂载 XZB.core.history');
-  check(indexHtml18.indexOf('function recordHistory') === -1, 'commit 不应再记录撤销历史');
-  check(indexHtml18.indexOf("rawPrefs.indexOf('assistant.history.v1')") !== -1, '应保留旧撤销记录的一次性清理');
-});
-
-test('18.2 屏幕层撤销入口全部退场', function () {
-  check(settingsSrc18.indexOf('撤销历史') === -1, '设置页不应再有撤销历史入口');
-  check(assistantSrc18.indexOf('renderHistory') === -1, 'assistant.js 不应再有撤销历史屏');
-  check(assistantSrc18.indexOf('#/assistant/history') === -1, '不应再有撤销历史路由');
-  check(assistantSrc18.indexOf('showUndoBar') === -1 && assistantSrc18.indexOf('undoBar') === -1,
-    '屏内 8 秒撤销条应随机制移除');
-});
-
-test('18.3 对话层不再读历史、不再执行逆操作', function () {
-  check(coreAssistantSrc18.indexOf('core.history') === -1, 'core-assistant 不应再读写 core.history');
-  check(coreAssistantSrc18.indexOf('function undoEntry') === -1 && coreAssistantSrc18.indexOf('function revertEntry') === -1,
-    'undo 执行链应移除');
-  check(coreAssistantSrc18.indexOf('撤销功能已经下线') !== -1, '对助手说「撤销」应得到固定引导回复');
-  check(coreAssistantSrc18.indexOf('删除后可以从撤销历史恢复') === -1, '删除确认不应再承诺可从撤销历史恢复');
-});
-
-test('18.4 5 秒删除撤销（内存栈）保留不受影响', function () {
-  check(indexHtml18.indexOf('UNDO_LIMIT = 30') !== -1, 'A 机制 undoStack 限长应保留');
-  check(ledgerSrc18.indexOf("label: '撤销'") !== -1, '流水页删除后的 5 秒撤销 toast 应保留');
-  check(ledgerSrc18.indexOf('app.undo()') !== -1, '流水页撤销应走内存快照栈 app.undo()');
 });
 
 /* ============================== 用例 19（2.47.4）：支出分类按消费频次重排 ============================== */

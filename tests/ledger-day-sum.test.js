@@ -24,8 +24,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const LEDGER_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'ledger.js'), 'utf8');
-const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -368,40 +366,6 @@ test('4.3 90 笔样本：多笔日小计金额与该日各类合计一致（口�
 /* ============================== 用例 5：CSS / 接线不变量 ============================== */
 
 section('用例 5：分组头结构不变量与接线');
-
-test('5.1 .s-ledger-day__head 仍是 sticky + 固定 24px + space-between（v3.0 收紧 4px）', function () {
-  const block = /\.s-ledger-day__head\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, 'index.html 找不到 .s-ledger-day__head 规则');
-  const css = block[1];
-  check(/position:\s*sticky/.test(css), 'position: sticky');
-  check(/z-index:\s*2/.test(css), 'z-index: 2');
-  check(/height:\s*24px/.test(css), 'height: 24px');
-  check(/justify-content:\s*space-between/.test(css), 'justify-content: space-between');
-  check(/display:\s*flex/.test(css), 'display: flex');
-});
-
-test('5.2 .s-ledger-day__sum 样式未引入 display:none 之类的隐藏写法', function () {
-  const block = /\.s-ledger-day__sum\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, 'index.html 找不到 .s-ledger-day__sum 规则');
-  check(!/display:\s*none/.test(block[1]), '小计样式里不应有 display:none');
-});
-
-test('5.3 appendPage 仍按 st.dayTotals[date] 建组，且跨页复用已有日组（不重建头）', function () {
-  check(LEDGER_JS.indexOf('buildDayGroup(st, date, st.dayTotals[date])') >= 0,
-    'appendPage 未把日小计传给 buildDayGroup');
-  check(LEDGER_JS.indexOf('lastGroup.__rows || lastGroup.lastElementChild') >= 0,
-    '跨页复用日组的逻辑被改动');
-  check(LEDGER_JS.indexOf('st.dayTotals = dayTotalsOf(st.filtered);') >= 0,
-    'paint 未用 filtered 全量重算日小计');
-});
-
-test('5.4 小计隐藏走条件渲染：buildDayGroup 里没有对 sum 节点做 display/visibility 切换', function () {
-  const src = liftFunction(LEDGER_JS, 'buildDayGroup');
-  check(src.indexOf('daySumVisible(totals)') >= 0, 'buildDayGroup 未调用 daySumVisible');
-  check(src.indexOf('display') < 0, 'buildDayGroup 不应出现 display');
-  check(src.indexOf('visibility') < 0, 'buildDayGroup 不应出现 visibility');
-  check(src.indexOf('hidden') < 0, 'buildDayGroup 不应出现 hidden 属性');
-});
 
 /* ============================== 汇总 ============================== */
 

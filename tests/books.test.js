@@ -71,8 +71,6 @@ for (const marker of ['js/core/money.js', 'js/core/dates.js', 'js/core/schema.js
   vm.runInContext(code, sandbox, { filename: 'inline:' + marker });
 }
 const schema = sandbox.XZB.Core.schema;
-const dates = sandbox.XZB.Core.dates;
-
 /* books.js 以 window 收尾；ui/dom/sheet 用桩，core 走真实实现 */
 sandbox.window = sandbox;
 sandbox.XZB.screens = { register: function () {} };

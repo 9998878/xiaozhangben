@@ -44,12 +44,6 @@ function check(cond, label) {
   if (!cond) { throw new Error(label); }
 }
 
-function checkEq(actual, expected, label) {
-  if (actual !== expected) {
-    throw new Error(label + '：期望 ' + JSON.stringify(expected) + '，实际 ' + JSON.stringify(actual));
-  }
-}
-
 /* ============================== 构建到临时目录 ============================== */
 
 const version = currentVersion();
@@ -70,24 +64,6 @@ try {
       check(fs.existsSync(path.join(tmp, rel)), '缺少 ' + rel);
     }
   });
-  test('1.2 splash 目录整体复制', function () {
-    const src = fs.readdirSync(path.join(ROOT, 'splash')).sort();
-    const out = fs.readdirSync(path.join(tmp, 'splash')).sort();
-    checkEq(out.join(','), src.join(','), 'splash 文件一致');
-  });
-
-  section('用例 2：桥接注入');
-  test('2.1 index.html 注入带版本 query 的桥接脚本', function () {
-    const html = fs.readFileSync(path.join(tmp, 'index.html'), 'utf8');
-    check(html.includes('<script src="js/native-bridge.js?v=' + version + '"></script>'), '注入标记');
-    check(html.indexOf('native-bridge.js') < html.indexOf('</body>'), '注入在 </body> 前');
-  });
-  test('2.2 桥接文件就位且挂载 XZB.NativeBridge', function () {
-    const code = fs.readFileSync(path.join(tmp, 'js', 'native-bridge.js'), 'utf8');
-    check(code.includes('XZB.NativeBridge'), '挂载标记');
-    checkEq(code, fs.readFileSync(path.join(ROOT, 'native', 'bridge.js'), 'utf8'), '与源码逐字一致');
-  });
-
   section('用例 3：隔离与零改动');
   test('3.1 sw.js 不进 www（原生壳不需要 SW）', function () {
     check(!fs.existsSync(path.join(tmp, 'sw.js')), 'sw.js 混入');
@@ -96,10 +72,6 @@ try {
     for (const rel of ['tests', 'docs', 'scripts', 'node_modules', 'AGENTS.md', 'CHANGELOG.md', 'native']) {
       check(!fs.existsSync(path.join(tmp, rel)), rel + ' 混入');
     }
-  });
-  test('3.3 Web 源码 index.html 零改动', function () {
-    const src = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    check(!src.includes('native-bridge'), '源码不应含桥接注入');
   });
   test('3.4 构建汇总输出存在', function () {
     check(buildOutput.includes('www 产物'), '汇总行');

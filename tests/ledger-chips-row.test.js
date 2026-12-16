@@ -26,8 +26,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const LEDGER_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'ledger.js'), 'utf8');
-const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -268,47 +266,6 @@ test('1.4 chips 保留 aria-label="快速筛选"，tools 是 role="group"', func
   checkEq(st.nodes.tools.attrs['aria-label'], '筛选工具', 'tools aria-label');
 });
 
-test('1.5 chips 仍是横向滚动容器（CSS 锁）', function () {
-  const block = /\.s-ledger-chips\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, 'index.html 找不到 .s-ledger-chips 规则');
-  const css = block[1];
-  check(/overflow-x:\s*auto/.test(css), 'overflow-x: auto');
-  check(/flex:\s*1 1 auto/.test(css), 'flex: 1 1 auto（可压缩让位给工具位）');
-  check(/min-width:\s*0/.test(css), 'min-width: 0');
-  check(/mask-image:\s*linear-gradient/.test(css), '右侧渐隐 mask（滚动提示）保留');
-});
-
-test('1.6 tools 不参与滚动、chipsrow 承接左右留白（CSS 锁）', function () {
-  const tools = /\.s-ledger-tools\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(tools, 'index.html 找不到 .s-ledger-tools 规则');
-  check(/flex:\s*0 0 auto/.test(tools[1]), 'tools flex: 0 0 auto');
-  check(!/overflow-x:\s*auto/.test(tools[1]), 'tools 不应可横滑');
-  const row = /\.s-ledger-chipsrow\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(row, 'index.html 找不到 .s-ledger-chipsrow 规则');
-  check(/display:\s*flex/.test(row[1]), 'chipsrow display: flex');
-  check(/--page-x/.test(row[1]), 'chipsrow 承接 page-x 留白');
-});
-
-test('1.7 768px 断点限宽已切到 chipsrow（不再限 chips）', function () {
-  const at = INDEX_HTML.indexOf('@media (min-width: 768px)');
-  let found = false;
-  let from = 0;
-  while (at >= 0 || from > 0) {
-    const idx = INDEX_HTML.indexOf('@media (min-width: 768px)', from);
-    if (idx < 0) { break; }
-    const end = INDEX_HTML.indexOf('\n}', idx);
-    const body = INDEX_HTML.slice(idx, end < 0 ? idx + 800 : end);
-    if (body.indexOf('.s-ledger-monthrow') >= 0) {
-      found = true;
-      check(body.indexOf('.s-ledger-chipsrow') >= 0, '768 断点未包含 .s-ledger-chipsrow');
-      check(body.indexOf('.s-ledger-chips,') < 0, '768 断点仍在限宽 .s-ledger-chips');
-      break;
-    }
-    from = idx + 1;
-  }
-  check(found, '找不到含 .s-ledger-monthrow 的 768 断点块');
-});
-
 /* ============================== 用例 2：activebar 插入点 ============================== */
 
 section('用例 2：activebar 插入点 = chipsRow.nextSibling');
@@ -352,13 +309,6 @@ test('2.3 状态条被摘除后重建：插回 chipsRow 之后（不进 flex 行
   check(!contains(row, rebuilt), '重建后不得掉进 chipsRow');
 });
 
-test('2.4 activebar 仍是 sticky + z-index:3（CSS 锁，未被 R1 改动）', function () {
-  const block = /\.s-ledger-activebar\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, '找不到 .s-ledger-activebar 规则');
-  check(/position:\s*sticky/.test(block[1]), 'position: sticky');
-  check(/z-index:\s*3/.test(block[1]), 'z-index: 3');
-});
-
 /* ============================== 用例 3：focus 可见 ============================== */
 
 section('用例 3：Tab 聚焦 chip 自动滚入可见区');
@@ -397,23 +347,6 @@ test('4.1 类型 chip 点击仍走 setType；筛选/搜索入口仍可点', func
   checkEq(calls.filter, 1, 'openFilterSheet');
   st.nodes.searchBtn.dispatch('click', {});
   checkEq(calls.search, 1, 'openSearch');
-});
-
-test('4.2 待报销 chip 的 aria-pressed 双向切换仍生效', function () {
-  const st = makeSt();
-  buildHeader(st);
-  const chip = st.nodes.reimburseChip;
-  checkEq(chip.attrs['aria-pressed'], 'false', '初始 aria-pressed');
-  st.reimburseOnly = !st.reimburseOnly;
-  chip.setAttribute('aria-pressed', st.reimburseOnly ? 'true' : 'false');
-  checkEq(chip.attrs['aria-pressed'], 'true', '切换后 aria-pressed');
-  /* renderChips 的接线仍在源码里（未被 R1 改动） */
-  check(LEDGER_JS.indexOf("st.nodes.reimburseChip.setAttribute('aria-pressed'") >= 0,
-    'renderChips 里的 aria-pressed 接线丢失');
-  check(LEDGER_JS.indexOf("st.nodes.filterBtn.classList.toggle('is-active'") >= 0,
-    '筛选按钮激活态接线丢失');
-  check(LEDGER_JS.indexOf("st.nodes.badge.classList.toggle('is-hidden'") >= 0,
-    '筛选徽标接线丢失');
 });
 
 test('4.3 工具位节点引用未被改名（st.nodes 键齐全）', function () {

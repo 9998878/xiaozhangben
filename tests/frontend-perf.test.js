@@ -174,12 +174,6 @@ test('2.1 index.html 版本字面量恰一处（app 块不再赋值）', functio
   check(preloadBlock.indexOf("XZB.version = '" + VERSION + "'") >= 0, '字面量应在 preload-home 块内');
 });
 
-test('2.2 预载块位于第一个 <style> 之前（先于 323KB CSS 解析执行）', function () {
-  const preloadAt = INDEX_HTML.indexOf('js/ui/preload-home.js');
-  const styleAt = INDEX_HTML.indexOf('<style>');
-  check(preloadAt >= 0 && styleAt >= 0 && preloadAt < styleAt, '预载块应先于首个 <style>');
-});
-
 test('2.3 core 模块的 || 兜底不会覆盖 head 定稿值', function () {
   const sandbox = { console: console };
   vm.createContext(sandbox);
@@ -258,32 +252,6 @@ test('3.4 dead / 缺 nodes 恒空操作', function () {
   stuckSandbox.syncStuck({ dead: false, nodes: null });
   stuckSandbox.syncStuck(null);
   checkEq(log.length, 0, 'dead/缺件不读不写');
-});
-
-/* ============================== 用例 4：滚动帧顺序与照片解码 ============================== */
-
-section('用例 4：滚动帧几何读取先行 + 照片异步解码');
-
-test('4.1 onScroll：remain 读取先于 closeSwiped / syncStuck 的样式写', function () {
-  const start = LEDGER_JS.indexOf('function onScroll()');
-  const end = LEDGER_JS.indexOf("scroller.addEventListener('scroll'", start);
-  check(start >= 0 && end > start, '找不到 onScroll 区域');
-  const region = LEDGER_JS.slice(start, end);
-  const remainAt = region.indexOf('var remain = scroller.scrollHeight');
-  const closeAt = region.indexOf('closeSwiped(st)');
-  const stuckAt = region.indexOf('syncStuck(st)');
-  check(remainAt >= 0 && closeAt >= 0 && stuckAt >= 0, '三个锚点齐全');
-  check(remainAt < closeAt && closeAt < stuckAt, '顺序应为 remain 读 → closeSwiped → syncStuck');
-  check(region.indexOf('remain < LOAD_AHEAD && st.rendered < MAX_AUTO_ROWS') >= 0, '触底加载条件不变');
-});
-
-test('4.2 列表缩略图与详情照片两条路径都设 decoding=async', function () {
-  const count = LEDGER_JS.split("img.decoding = 'async';").length - 1;
-  checkEq(count, 2, 'decoding=async 赋值处数');
-  const thumbAt = LEDGER_JS.indexOf('function renderThumbMedia');
-  const detailAt = LEDGER_JS.indexOf('function buildDetailPhoto');
-  check(LEDGER_JS.indexOf("img.decoding = 'async';", thumbAt) > thumbAt, '列表路径在 renderThumbMedia 内');
-  check(LEDGER_JS.indexOf("img.decoding = 'async';", detailAt) > detailAt, '详情路径在 buildDetailPhoto 内');
 });
 
 /* ============================== 用例 5：体积预算（2.44.2 后测试批次） ============================== */

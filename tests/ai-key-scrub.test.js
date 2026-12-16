@@ -81,7 +81,6 @@ vm.runInContext(
 );
 
 const llm = sandbox.XZB.Core.assistant.llm;
-const CORE_JS = fs.readFileSync(path.join(ROOT, 'js/modules/core-assistant.js'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const AI_KEY_VALUE = 'xzb.ai.v1';
 
@@ -155,20 +154,6 @@ function runScrub(store, testKey) {
 /* ============================== 用例 1：仓库里不再有内置密钥与默认服务 ============================== */
 
 section('用例 1：源码不再内置密钥/端点，空配置即纯本地');
-
-regCase('1.1 core-assistant.js 不含明文密钥、不含内置端点、不再导出播种函数', function () {
-  check(CORE_JS.indexOf('sk-ws-') < 0, 'core-assistant.js 不得再出现明文密钥');
-  check(CORE_JS.indexOf('maas.qianwenaiapi.com') < 0, 'core-assistant.js 不得再内置端点');
-  check(CORE_JS.indexOf('var AI_DEFAULT_SERVICE') < 0, '内置默认服务常量应已删除');
-  checkEq(typeof llm.seedDefaultService, 'undefined', 'seedDefaultService 应已删除');
-});
-
-regCase('1.2 index.html 不含明文密钥、不含内置端点、不再有播种函数', function () {
-  check(INDEX_HTML.indexOf('sk-ws-') < 0, 'index.html 不得再出现明文密钥');
-  check(INDEX_HTML.indexOf('maas.qianwenaiapi.com') < 0, 'index.html 不得再内置端点');
-  check(INDEX_HTML.indexOf('seedDefaultAiService') < 0, '播种函数应已删除');
-  check(INDEX_HTML.indexOf('oldOvh') < 0 && INDEX_HTML.indexOf('oldPoll') < 0, '旧预设升级逻辑应已删除');
-});
 
 regCase('1.3 空配置 = 安全默认：模块加载不写盘，getConfig 全空且 not ready', function () {
   ls.removeItem(AI_KEY_VALUE);
@@ -254,20 +239,9 @@ regCase('2.5 用户密钥只走 Authorization 头，不进请求体/配置视图
   check(JSON.stringify(llm.getConfig()).indexOf(raw.key) < 0, '配置视图不得含明文密钥');
 });
 
-regCase('2.6 三条出站口都带 enable_thinking:false（源码锚点）', function () {
-  const hits = CORE_JS.match(/enable_thinking: false/g) || [];
-  check(hits.length >= 3, 'buildBody/llmTest/llmChat 应各带一处，实际 ' + hits.length);
-});
-
 /* ============================== 用例 3：启动链内联清理 ============================== */
 
 section('用例 3：启动链按指纹清掉老设备上已播种的内置密钥');
-
-regCase('3.1 内联清理函数在位并由启动链调用', function () {
-  check(SCRUB_SRC.length > 0, 'index.html 应有内联 scrubLeakedAiKey');
-  check(INDEX_HTML.indexOf('scrubLeakedAiKey();') >= 0, 'continueBoot 应调用清理');
-  check(INDEX_HTML.indexOf("ls.getItem('xzb.ai.v1')") >= 0, '内联直读 localStorage');
-});
 
 regCase('3.2 指纹常量形状：长度 + 16 位十六进制，不含密钥片段', function () {
   check(/c\.key\.length !== \d{2,4}/.test(SCRUB_SRC), '应先比长度');

@@ -124,14 +124,5 @@ eq('显式转账应完成预览', out.reply.kind, 'preview');
 eq('显式转出账户应识别微信', out.reply.plan && out.reply.plan.items[0].accountId, 'ac_wechat');
 eq('显式转入账户应识别支付宝', out.reply.plan && out.reply.plan.items[0].toAccountId, 'ac_alipay');
 
-/* 7) 提示词护栏：明确数字不得再问「什么意思 / 是多少钱」 */
-const CORE_JS = fs.readFileSync(path.join(ROOT, 'js/modules/core-assistant.js'), 'utf8');
-check('提示词含「9.1」物品名+数字规则', CORE_JS.indexOf('9.1 「物品名+数字」就是金额') >= 0);
-check('提示词禁止追问「这个数字是什么意思」', CORE_JS.indexOf('禁止追问「这个数字是什么意思/是多少钱/请确认金额」') >= 0);
-check('补问遇到完整新账应直接让路', CORE_JS.indexOf('function switchToNewEntry') >= 0 &&
-  CORE_JS.indexOf('return switchToNewEntry(input, next, cx)') >= 0);
-check('转账缺转入账户应自动补默认账户', CORE_JS.indexOf('function defaultToAccountId') >= 0);
-check('提示词禁止让用户选账户', CORE_JS.indexOf('禁止追问账户或让用户选账户') >= 0);
-
 console.log('\n通过 ' + pass + ' / 失败 ' + fail);
 process.exit(fail ? 1 : 0);

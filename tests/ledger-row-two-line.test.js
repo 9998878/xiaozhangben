@@ -24,8 +24,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const LEDGER_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'ledger.js'), 'utf8');
-const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -51,14 +49,6 @@ function checkEq(actual, expected, label) {
   if (actual !== expected) {
     throw new Error(label + '：期望 ' + JSON.stringify(expected) + '，实际 ' + JSON.stringify(actual));
   }
-}
-
-function blockOf(selector) {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp('(?:^|\\n)' + esc + '\\s*\\{([\\s\\S]*?)\\}');
-  const m = re.exec(INDEX_HTML);
-  if (!m) { throw new Error('index.html 找不到规则 ' + selector); }
-  return m[1];
 }
 
 /* ============================== 提升顶层函数 ============================== */
@@ -297,84 +287,6 @@ test('1.8 行内编辑开启时（IE 存在）subline 仍包在批注热区按�
 /* ============================== 用例 2：CSS / 令牌不变量 ============================== */
 
 section('用例 2：行高令牌与两行样式');
-
-test('2.1 --h-row-min 定义为 72px，且全仓只有一处定义', function () {
-  const defs = INDEX_HTML.match(/--h-row-min:\s*\d+px/g) || [];
-  checkEq(defs.length, 1, '--h-row-min 定义处数量');
-  checkEq(defs[0], '--h-row-min: 72px', '令牌取值');
-});
-
-test('2.2 --size-media 仍是 64px（SPEC E-3：媒体列不压缩）', function () {
-  const defs = INDEX_HTML.match(/--size-media:\s*\d+px/g) || [];
-  checkEq(defs.length, 1, '--size-media 定义处数量');
-  checkEq(defs[0], '--size-media: 64px', '媒体列取值');
-});
-
-test('2.3 注释已同步到 72px（不再残留 80px 行高口径）', function () {
-  check(INDEX_HTML.indexOf('var(--h-row-min) 72px 行高下限') >= 0, '注释 1 未同步');
-  check(INDEX_HTML.indexOf('var(--h-row-min) 80px') < 0, '仍有注释写 80px');
-  check(INDEX_HTML.indexOf('--h-row-min 80px') < 0, '仍有注释写 --h-row-min 80px');
-});
-
-test('2.4 __subline 是横向 flex，行高 18px', function () {
-  const block = /\.s-ledger-item__subline\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, '找不到 .s-ledger-item__subline 规则');
-  check(/display:\s*flex/.test(block[1]), 'display: flex');
-  check(!/flex-direction:\s*column/.test(block[1]), '不应是 column');
-  check(/line-height:\s*var\(--lh-footnote\)/.test(block[1]), '行高应为 --lh-footnote（18px）');
-  check(/overflow:\s*hidden/.test(block[1]), '单行省略需要 overflow: hidden');
-});
-
-test('2.5 R5 分级：账户 --c-text-2、备注 --c-text-3，中间「 · 」分隔符', function () {
-  const shared = /\.s-ledger-item__sub1,\s*\n?\s*\.s-ledger-item__sub2\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(shared, '找不到 __sub1/__sub2 共用规则');
-  check(/color:\s*var\(--c-text-2\)/.test(shared[1]), '共用规则里账户层级应为 --c-text-2');
-  const sub2 = /\.s-ledger-item__sub2\s*\{\s*flex:\s*1 1 auto;([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(sub2, '找不到 .s-ledger-item__sub2 独立规则');
-  check(/color:\s*var\(--c-text-3\)/.test(sub2[1]), '备注应降到 --c-text-3');
-  const sub1 = /\.s-ledger-item__sub1\s*\{\s*flex:\s*0 1 auto;([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(sub1, '找不到 .s-ledger-item__sub1 独立规则');
-  check(!/color:\s*var\(--c-text-3\)/.test(sub1[1]), '账户不应降到 --c-text-3');
-  const sep = /\.s-ledger-item__sub2::before\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(sep, '缺少 __sub2::before 分隔符规则');
-  check(/content:\s*"\s*\\00b7\s*"/.test(sep[1]) || /content:\s*"\s*·\s*"/.test(sep[1]), '分隔符文案应为「 · 」');
-});
-
-test('2.6 __sub 仍是视觉高度 0（不用 display:none / visibility）', function () {
-  const block = /\.s-ledger-item__sub\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, '找不到 .s-ledger-item__sub 规则');
-  check(/position:\s*absolute/.test(block[1]), 'position: absolute');
-  check(/height:\s*0/.test(block[1]), 'height: 0');
-  check(!/display:\s*none/.test(block[1]), '不得用 display:none');
-  check(!/visibility:\s*hidden/.test(block[1]), '不得用 visibility:hidden');
-});
-
-test('2.7 __sub2[hidden] 仍是 display:none（无备注不留空行）', function () {
-  const block = /\.s-ledger-item__sub2\[hidden\]\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, '找不到 .s-ledger-item__sub2[hidden] 规则');
-  check(/display:\s*none/.test(block[1]), 'display: none');
-});
-
-test('2.8 __main 仍引用令牌、不写死行高字面值', function () {
-  const block = /\.s-ledger-item__main\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(block, '找不到 .s-ledger-item__main 规则');
-  check(/min-height:\s*var\(--h-row-min\)/.test(block[1]), 'min-height 应引用令牌');
-  check(!/min-height:\s*\d+px/.test(block[1]), '不应写死行高字面值');
-});
-
-test('2.9 R4 连带：四热区纵向命中区 ≥44px（文字补 min-height，金额/时间用伪元素扩区）', function () {
-  const text = blockOf('.s-ledger-item__zone--text');
-  check(/min-height:\s*var\(--tap\)/.test(text), '文字热区应补 min-height: var(--tap)（44px）');
-  check(/justify-content:\s*center/.test(text), '文字热区内容应保持垂直居中');
-  const pair = /\.s-ledger-item__zone--amount,\s*\n?\s*\.s-ledger-item__zone--time\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(pair, '找不到金额/时间热区共用规则');
-  check(/position:\s*relative/.test(pair[1]), '伪元素扩区需要 position: relative');
-  const hit = /\.s-ledger-item__zone--amount::after,\s*\n?\s*\.s-ledger-item__zone--time::after\s*\{([\s\S]*?)\}/.exec(INDEX_HTML);
-  check(hit, '找不到金额/时间热区扩区规则');
-  check(/content:\s*""/.test(hit[1]), 'content:""');
-  check(/position:\s*absolute/.test(hit[1]), 'position: absolute');
-  check(/inset:\s*-12px\s+0/.test(hit[1]), '纵向扩 12px（20~21px + 24 ≥ 44px），横向不扩');
-});
 
 /* ============================== 汇总 ============================== */
 

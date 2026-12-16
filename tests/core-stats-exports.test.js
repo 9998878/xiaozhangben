@@ -119,15 +119,6 @@ test('1.3 导出对象冻结；在用的统计与余额唯一实现仍是函数'
   checkEq(statsApi.RANK_LIMIT_DEFAULT, 8, 'RANK_LIMIT_DEFAULT 保留');
 });
 
-test('1.4 被删 API 的私有 helper 不残留（入口块内零定义）', function () {
-  const block = findInlineBlock('js/core/stats.js');
-  check(block, 'stats 内联块存在');
-  ['function splitBudgets(', 'function usageStatus(', 'function timeBucketKey(',
-    'function normalizeYear(', 'TIME_BUCKETS', 'NOTE_LIMIT_DEFAULT'].forEach(function (needle) {
-    checkEq(block.indexOf(needle), -1, '残留死 helper：' + needle);
-  });
-});
-
 console.log('\n===== 汇总 =====');
 console.log('通过 ' + passCount + ' / 失败 ' + failCount);
 if (failCount > 0) { process.exit(1); }

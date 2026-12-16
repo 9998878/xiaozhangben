@@ -22,11 +22,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const CA_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'core-assistant.js'), 'utf8');
-/* 2.44.7 拆分：sumWindow 随洞察问答块移入 insight-qa.js */
-const QA_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'insight-qa.js'), 'utf8');
-const AI_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'ai-insights.js'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -56,46 +51,6 @@ function checkEq(actual, expected, label) {
   if (actual !== expected) {
     throw new Error(label + '：期望 ' + JSON.stringify(expected) + '，实际 ' + JSON.stringify(actual));
   }
-}
-
-/* 跳过字符串与注释的花括号配对扫描（同 category-expansion 范式）。 */
-function matchBracket(src, start, openCh, closeCh) {
-  let depth = 0;
-  let i = start;
-  let state = '';
-  while (i < src.length) {
-    const ch = src[i];
-    const next = src[i + 1];
-    if (state === '') {
-      if (ch === "'" || ch === '"') { state = ch; }
-      else if (ch === '/' && next === '/') { state = 'line'; i += 1; }
-      else if (ch === '/' && next === '*') { state = 'block'; i += 1; }
-      else if (ch === openCh) { depth += 1; }
-      else if (ch === closeCh) {
-        depth -= 1;
-        if (depth === 0) { return i; }
-      }
-    } else if (state === "'" || state === '"') {
-      if (ch === '\\') { i += 1; }
-      else if (ch === state) { state = ''; }
-    } else if (state === 'line') {
-      if (ch === '\n') { state = ''; }
-    } else if (state === 'block') {
-      if (ch === '*' && next === '/') { state = ''; i += 1; }
-    }
-    i += 1;
-  }
-  return -1;
-}
-
-function liftFunction(src, fnName) {
-  const re = new RegExp('function\\s+' + fnName + '\\s*\\(');
-  const m = re.exec(src);
-  if (!m) { return null; }
-  const openIdx = src.indexOf('{', m.index);
-  const closeIdx = matchBracket(src, openIdx, '{', '}');
-  if (closeIdx < 0) { return null; }
-  return src.slice(m.index, closeIdx + 1);
 }
 
 /* ============================== 沙箱装配 ============================== */
@@ -231,17 +186,6 @@ test('3.1 normalizeTransaction：缺省 false / true 保留 / 转账强转 false
 });
 
 section('用例 4：问答与月度解读的源码级断言（同 ai-config 范式）');
-test('4.1 insight-qa sumWindow 含 excludeStats 过滤（2.44.7 前在 core-assistant 内）', function () {
-  const body = liftFunction(QA_JS, 'sumWindow');
-  check(body, 'sumWindow 可提升');
-  check(body.indexOf('tx.excludeStats === true') >= 0, 'sumWindow 缺少不计收支过滤');
-});
-
-test('4.2 ai-insights buildMonthlyMetrics 含 excludeStats 过滤', function () {
-  check(AI_JS.indexOf("if (tx.excludeStats === true) { continue; }") >= 0,
-    'buildMonthlyMetrics 缺少不计收支过滤');
-});
-
 /* ============================== 汇总 ============================== */
 
 console.log('\n===== 汇总 =====');

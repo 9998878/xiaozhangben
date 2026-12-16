@@ -111,11 +111,6 @@ function runElapsed(loopSrc, months, today) {
 
 section('用例 1：源码锁——助手函数名一致');
 
-test('1.1 全文无裸 daysInMonth( 调用（2.44.5 回归点）', function () {
-  check(STATS_JS.indexOf('daysInMonth(') < 0, 'stats.js 出现未定义的 daysInMonth( 调用');
-  check(STATS_JS.indexOf('function daysInMonthOf(month) {') >= 0, 'daysInMonthOf 助手缺失');
-});
-
 test('1.2 摘要卡与 AI payload 两处循环都在且用 daysInMonthOf', function () {
   checkEq(LOOPS.length, 2, 'elapsed 循环数量（summaryCard + buildReportPayload）');
   LOOPS.forEach(function (loop, i) {

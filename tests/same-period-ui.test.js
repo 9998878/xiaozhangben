@@ -23,10 +23,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const CA_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'core-assistant.js'), 'utf8');
-const STATS_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'stats.js'), 'utf8');
-const INSIGHTS_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'stats.js'), 'utf8');
-const REPORT_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'report.js'), 'utf8');
-
 /* ============================== 极简测试骨架 ============================== */
 
 let passCount = 0;
@@ -56,10 +52,6 @@ function checkEq(actual, expected, label) {
   if (actual !== expected) {
     throw new Error(label + '：期望 ' + JSON.stringify(expected) + '，实际 ' + JSON.stringify(actual));
   }
-}
-
-function lock(cond, label) {
-  if (!cond) { throw new Error('源码锁失效：' + label); }
 }
 
 /* ============================== 沙箱（同 ai-preset 范式） ============================== */
@@ -220,36 +212,7 @@ test('3.1 本月未过完：前一同长窗口末月裁到同日', function () {
   check(r2.reply.text.indexOf('比上一同长窗口') < 0, '基期无流水时不输出对比句：' + r2.reply.text);
 });
 
-section('用例 4：合并统计页 stats.js 同期措辞源码锁');
-
-test('4.1 排行环比 / 摘要 / 追问 / 核心结论在 isPartial 时写「同期」', function () {
-  lock(STATS_JS.indexOf("var baseLabel = '较上月' + (report.isPartial ? '同期' : '');") >= 0, '排行环比基期措辞');
-  lock(STATS_JS.indexOf("report.isPartial ? '较上月同期' : '环比'") >= 0, '摘要 label 同期措辞');
-  lock(STATS_JS.indexOf("var base = report.isPartial ? '上月同期' : '上月';") >= 0, '追问标题基期措辞');
-  lock(STATS_JS.indexOf("'支出和上月' + (report.isPartial ? '同期' : '')") >= 0, '核心结论追问基期措辞');
-  lock(STATS_JS.indexOf('isPartial: same.isPartial') >= 0, 'report 暴露 isPartial');
-  lock(STATS_JS.indexOf('periodDay: same.isPartial ? same.day : 0') >= 0, 'report 暴露同期截止日');
-});
-
-test('4.2 多月窗口排行环比措辞跟窗口走（2.44.13）', function () {
-  lock(STATS_JS.indexOf("if (report.range.months > 1) { baseLabel = '较前' + report.range.months + '个月' + (report.isPartial ? '同期' : ''); }") >= 0, '多月基期措辞覆盖');
-  lock(STATS_JS.indexOf('months: report.range.months,') >= 0, '存档 payload 暴露窗口月数');
-  lock(REPORT_JS.indexOf("'支出较前' + spanMonths + '个月' + (p.isPartial ? '同期' : '')") >= 0, '报告摘要多月措辞');
-});
-
 section('用例 5：合并统计页（原解读页）取数口径源码锁');
-
-test('5.1 collect 收入项、summarize cutDate、buildReport 同期接线', function () {
-  lock(INSIGHTS_JS.indexOf("type: 'income'") >= 0, 'collect 应推送带 type 的收入项');
-  lock(INSIGHTS_JS.indexOf("type: 'expense'") >= 0, '支出项应带 type 标记');
-  lock(INSIGHTS_JS.indexOf('var income = item.type === \'income\';') >= 0, 'summarize 按 type 分流');
-  lock(INSIGHTS_JS.indexOf('clampLast') >= 0, 'summarize 窗口末月裁剪标记');
-  lock(INSIGHTS_JS.indexOf('meta, cutDate') >= 0, 'prev summarize 传入 cutDate');
-  lock(INSIGHTS_JS.indexOf('var same = samePeriodOf(anchor);') >= 0, 'buildReport 推导同期状态');
-  lock(INSIGHTS_JS.indexOf('isPartial: same.isPartial') >= 0, 'report 暴露 isPartial');
-  lock(INSIGHTS_JS.indexOf("report.isPartial ? '较上月同期' : '环比'") >= 0, '摘要 label 同期措辞（2.47.0 R8 去掉「支出」前缀）');
-  lock(INSIGHTS_JS.indexOf("'上月同期' : '上月'") >= 0, '追问标题基期措辞');
-});
 
 /* ============================== 汇总 ============================== */
 

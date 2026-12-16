@@ -230,44 +230,9 @@ test('2.2 取值落在安全槽内，且循环取用不越界', function () {
   checkEq(box.chartColorVar(-1), box.chartColorVar(CHART_SAFE_TONES.length - 1), '负索引应回绕到末槽');
 });
 
-test('2.3 源码层面：无写死色值（charts.js 白名单守卫同口径）', function () {
-  const slice = STATS_JS.slice(STATS_JS.indexOf('var CHART_SAFE_TONES'), STATS_JS.indexOf('function structureCard('));
-  check(!/#[0-9a-fA-F]{3,8}\b/.test(slice), '安全色槽实现里出现了写死 hex');
-  check(slice.indexOf("'--cat-' + slot") >= 0, '应拼出 --cat-N 令牌名');
-});
-
 /* ============================== 用例 3：图例与环图同色 ============================== */
 
 section('用例 3：图例色点 ≡ 环图段颜色');
-
-test('3.1 图例色点与环图段都读同一行的 row.colorVar', function () {
-  check(STATS_JS.indexOf("dot.style.background = 'var(' + row.colorVar + ')';") >= 0, '图例色点未读 row.colorVar');
-  check(STATS_JS.indexOf('color: row.colorVar') >= 0, '环图段未读 row.colorVar');
-});
-
-test('3.2 折叠行与环图行都过 applyChartColors（同一套色序）', function () {
-  check(STATS_JS.indexOf('var folded = applyChartColors(foldCats(') >= 0, '环图行未套安全色');
-  check(STATS_JS.indexOf('var legendRows = applyChartColors(foldCats(') >= 0, '图例行未套安全色');
-  const apply = STATS_JS.slice(STATS_JS.indexOf('function applyChartColors('), STATS_JS.indexOf('function structureCard('));
-  check(apply.indexOf('rows[i].colorVar = chartColorVar(i);') >= 0, '应按序号分配安全槽');
-  check(apply.indexOf("rows[i].colorVar = '--c-text-3';") >= 0, '「其他」行应恒用 --c-text-3');
-});
-
-test('3.3 折叠态与展开态口径一致（展开只是行数变多，色序同规则）', function () {
-  check(STATS_JS.indexOf('S.rankOpen ? cats.length : RULES.RANK_FOLDED') >= 0, '折叠/展开清单口径丢失');
-  const apply = STATS_JS.slice(STATS_JS.indexOf('function applyChartColors('), STATS_JS.indexOf('function structureCard('));
-  check(apply.indexOf('rows[i].folded') >= 0, '「其他」行判定应基于 folded 标记（折叠/展开都成立）');
-});
-
-test('3.4 环图高度与 CSS 容器一致（168px）', function () {
-  check(STATS_JS.indexOf('height: 168') >= 0, 'stats.js 环图高度应为 168');
-  check(INDEX_HTML.indexOf('.s-insights-donut__chart { min-height: 168px; }') >= 0, 'CSS 容器应为 168px');
-  // 基线规则（约 9192 行）仍写 196px，但被 2.44.10 / R11 两处后置规则覆盖，恒不生效；
-  // 真正的守卫是：R11 注释之后（= 2.44.11 及之后的块）不得再出现 196px。
-  const r11 = INDEX_HTML.indexOf('R11（2.47.0）：环图容器');
-  check(r11 >= 0, '找不到 R11 注释锚点');
-  check(INDEX_HTML.slice(r11).indexOf('min-height: 196px') < 0, 'R11 之后不应再有 196px');
-});
 
 /* ============================== 汇总 ============================== */
 

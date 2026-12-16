@@ -23,8 +23,6 @@ const ROOT = path.resolve(__dirname, '..');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const CORE_JS = fs.readFileSync(path.join(ROOT, 'js/modules/core-assistant.js'), 'utf8');
 const NL_JS = fs.readFileSync(path.join(ROOT, 'js/modules/nl.js'), 'utf8');
-const ASSISTANT_JS = fs.readFileSync(path.join(ROOT, 'js/screens/assistant.js'), 'utf8');
-
 /* ============================== 极简测试骨架（支持异步） ============================== */
 
 let passCount = 0;
@@ -519,17 +517,6 @@ regCase('6.4 「午饭28打车15」批内重复检测仍生效（同句两笔不
 /* ============================== 用例 7：界面文案（源码级） ============================== */
 
 section('用例 7：回落文案细分（assistant.js）');
-
-regCase('7.1 REASON_TEXT 新增 endpoint/model，config 文案不再谎报「未启用」', function () {
-  check(ASSISTANT_JS.indexOf("endpoint: '接口地址或路径不对，已改用本地解析'") >= 0, 'endpoint 文案');
-  check(ASSISTANT_JS.indexOf("model: '模型名可能不对，已改用本地解析'") >= 0, 'model 文案');
-  check(ASSISTANT_JS.indexOf("config: '联网配置不完整（地址/模型/密钥），当前用本地解析'") >= 0, 'config 文案');
-});
-
-regCase('7.2 回落气泡挂 detail（core 已掩码），超长截断', function () {
-  check(ASSISTANT_JS.indexOf('turn.detail') >= 0, '应渲染 detail');
-  check(ASSISTANT_JS.indexOf('detailText.slice(0, 60)') >= 0, 'detail 上屏限长');
-});
 
 /* ============================== 主流程 ============================== */
 

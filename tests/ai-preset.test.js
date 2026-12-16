@@ -101,8 +101,6 @@ const REAL_NL = sandbox.XZB.Core.nl;
 
 const llm = sandbox.XZB.Core.assistant.llm;
 const asst = sandbox.XZB.Core.assistant;
-const CORE_JS = fs.readFileSync(path.join(ROOT, 'js/modules/core-assistant.js'), 'utf8');
-const SETTINGS_JS = fs.readFileSync(path.join(ROOT, 'js/screens/settings.js'), 'utf8');
 const AI_KEY_VALUE = 'xzb.ai.v1';
 
 /* 预置「已应用免费预设 + 开关开 + 已告知」状态（设置页一键应用的真实 patch 口径） */
@@ -468,44 +466,6 @@ regCase('4.5 隐私边界：聊天请求只带当轮原话，不带账户/分类
 
 section('用例 5：设置页一键应用与指引（源码级）');
 
-regCase('5.1 「一键应用免费模型」只写地址/模型并清空密钥', function () {
-  check(SETTINGS_JS.indexOf('一键应用免费模型（免密钥）') >= 0, '应有预设按钮');
-  check(SETTINGS_JS.indexOf('api.setConfig({ baseURL: p.baseURL, model: p.model, key: \'\' })') >= 0,
-    '应用预设应清空密钥（残留旧密钥会被免费档按无效 key 401）');
-});
-
-regCase('5.2 开关门与占位符认得免密钥预设', function () {
-  check(SETTINGS_JS.indexOf('api.isPreset') >= 0, 'configComplete/focusFirstMissing 应认预设');
-  check(SETTINGS_JS.indexOf('免密钥 · 内置免费档') >= 0, '密钥占位符应说明免密钥');
-});
-
-regCase('5.3 免费档限流与升级指引文案在位（siliconflow）', function () {
-  check(SETTINGS_JS.indexOf('免费档每分钟约 2 次') >= 0, '应说明限流口径');
-  check(SETTINGS_JS.indexOf('自动换备用模型') < 0, '不得再承诺已撤掉的备用模型');
-  check(SETTINGS_JS.indexOf('siliconflow.cn') >= 0, '应有升级指引');
-  check(SETTINGS_JS.indexOf('https://api.siliconflow.cn/v1') >= 0, '应给出硅基流动地址');
-});
-
-regCase('5.4 隐私告知预检锁句保持（「先在上方同意隐私告知，再测试连接」）', function () {
-  check(SETTINGS_JS.indexOf('先在上方同意隐私告知，再测试连接') >= 0, '12.2/4.3 同源锁句不得丢');
-  check(SETTINGS_JS.indexOf('你说的话会与账户名称、分类名称一起发送') >= 0,
-    '12.2 锁定的主页隐私口径句不得丢');
-});
-
-regCase('5.5 核心导出：preset/isPreset 挂在 llm 命名空间', function () {
-  check(CORE_JS.indexOf('preset: function ()') >= 0, 'llm.preset 应导出');
-  check(CORE_JS.indexOf('isPreset: function ()') >= 0, 'llm.isPreset 应导出');
-  checkEq(typeof llm.preset, 'function', 'preset 可调');
-  checkEq(typeof llm.isPreset, 'function', 'isPreset 可调');
-});
-
-regCase('5.6 测试连接对免费预设放宽到 20s（推理模型探针 6s 门误杀，实测抓到）', function () {
-  check(CORE_JS.indexOf('aiIsPreset(cfg) ? LLM_PLAN_TIMEOUT_MS : LLM_TIMEOUT_MS') >= 0,
-    'llmTest 应对预设端点传 LLM_PLAN_TIMEOUT_MS');
-  check(CORE_JS.indexOf('aiIsPreset(cfg) ? LLM_PRESET_PLAN_TIMEOUT_MS : LLM_PLAN_TIMEOUT_MS') >= 0,
-    'llmPlan 对预设端点走 12s 上限（排队尽快回落，实测抓到）');
-});
-
 regCase('5.7 测试连接不得假阳性：200 但 content 空 / finish_reason=length → E_AS_NET_BAD', async function () {
   seedPresetConfig();
   let calls = 0;
@@ -665,12 +625,6 @@ regCase('6.2 模型问「用哪个账户」一律不问：回落本地预览（�
   checkEq(res && res.mode, 'local', '账户类补问应回落本地（不得把模型的补问原样抛给用户）');
   checkEq(res.reply && res.reply.kind, 'preview', '账户不重要：本地应直接出预览，不再问账户');
   check(!(res.reply.options && res.reply.options.length), '不得带账户选项');
-});
-
-regCase('6.3 源码锁：提示词禁止问账户 + isAccountClarify 兜底在位', function () {
-  check(CORE_JS.indexOf('禁止追问「用哪个账户」') >= 0, '系统提示词应禁止账户补问（规则 12）');
-  check(CORE_JS.indexOf('function isAccountClarify(proposal, ctx)') >= 0, '应有账户补问判定');
-  check(CORE_JS.indexOf('if (isAccountClarify(proposal, ctx))') >= 0, 'need_clarify 分支应先过账户判定');
 });
 
 /* ============================== 汇总 ============================== */

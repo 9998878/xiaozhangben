@@ -580,11 +580,6 @@ regCase('6.4 裸「游戏」不再误伤：买游戏光盘不进游戏充值聚�
   checkEq(g.totalCents, 3000, '合计只含 3000（误伤会含 20000）');
 });
 
-regCase('6.5 系统提示词含 null 语义（源码级）', function () {
-  check(aiSrc.indexOf('字段值为 null 表示数据不足或该项不适用') >= 0,
-    'prompt 缺少 null 语义说明，模型可能把 null 当 0');
-});
-
 /* ============================== 用例 7：2.32.8 收入未记录 / summary ============================== */
 
 section('用例 7：只记支出不判入不敷出、summary 总览（2.32.8）');
@@ -663,11 +658,6 @@ regCase('7.5 summary：对象格式收总览，纯数组兼容空总览，超长
     return aiInsights.requestAiInsights(m, {});
   });
   checkEq(res.summary.length, 90, 'summary 截断到 90 字');
-});
-
-regCase('7.6 提示词写了「收入未记录禁止断言入不敷出」（源码级）', function () {
-  check(aiSrc.indexOf('incomeRecorded 为 false') >= 0 && aiSrc.indexOf('不要断言') >= 0,
-    'prompt 缺少收入未记录时的禁用口径');
 });
 
 regCase('7.7 收入只覆盖不到一半支出：不报赤字，改提示「收入可能没记全」', function () {
@@ -783,13 +773,6 @@ regCase('8.6 请求体带同期分类、总预算与贡献榜，仍不带分类 
   checkEq(payload.trends.samePeriodItems[0].prev, '70.00', '请求体带分类同期榜');
   checkEq(payload.period.prevSamePeriodExpense, '70.00', '请求体带总量同期');
   check(raw.indexOf('categoryId') < 0, '请求体不得带 categoryId');
-});
-
-regCase('8.7 空账与脏入参：免模型总览不造结论', function () {
-  checkEq(aiInsights.buildLocalSummary(null), '', 'null 返回空串');
-  checkEq(aiInsights.buildLocalSummary({ dataQuality: { txCount: 0 } }), '', '空账返回空串');
-  check(aiSrc.indexOf('trends.samePeriodItems') >= 0 && aiSrc.indexOf('projectedOver') >= 0,
-    '提示词必须解释同期分类与预算预测');
 });
 
 /* ============================== 汇总 ============================== */

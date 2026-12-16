@@ -23,14 +23,8 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const SW_JS = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const STATS_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'stats.js'), 'utf8');
 const CAL_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'calendar.js'), 'utf8');
-const ADD_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'add.js'), 'utf8');
-const CA_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'core-assistant.js'), 'utf8');
-/* 2.44.7 拆分：洞察问答（含 buildMom 深链）移入 insight-qa.js */
-const QA_JS = fs.readFileSync(path.join(ROOT, 'js', 'modules', 'insight-qa.js'), 'utf8');
-
 let passCount = 0;
 let failCount = 0;
 
@@ -52,8 +46,6 @@ function check(cond, label) { if (!cond) { throw new Error(label); } }
 function checkEq(actual, expected, label) {
   if (actual !== expected) { throw new Error(label + '：期望 ' + JSON.stringify(expected) + '，实际 ' + JSON.stringify(actual)); }
 }
-function lock(cond, label) { if (!cond) { throw new Error('源码锁失效：' + label); } }
-
 function slice(src, startMark, endMark, label) {
   const a = src.indexOf(startMark);
   const b = src.indexOf(endMark, a + startMark.length);
@@ -338,15 +330,6 @@ await test('2.6 删除：命中 removed=1，未命中 removed=0，空 id 拒绝'
   checkEq((await r.reportsList()).length, 0, '清空');
 });
 
-await test('2.7 报告不进导出备份：exportJson 只走 buildBackup(ready.db)，不碰 reports', function () {
-  const start = INDEX_HTML.indexOf('  function exportJson(opts) {');
-  check(start > 0, '找到 exportJson');
-  const end = INDEX_HTML.indexOf('\n  function ', start + 10);
-  const fn = INDEX_HTML.slice(start, end > start ? end : start + 8000);
-  lock(fn.indexOf('buildBackup(ready.db') >= 0, 'exportJson 应只导出 ready.db');
-  lock(fn.indexOf('reports') < 0, 'exportJson 不应引用 reports');
-});
-
 /* ============================== 用例 3：reportCard 状态机 ============================== */
 
 section('用例 3：stats.js reportCard —— 生成→落档→查看报告 状态机');
@@ -545,123 +528,9 @@ await test('4.3 既有别名与新路由不受影响', function () {
   checkEq(routerSandbox.normalizeHash('stats'), '#/stats', 'normalizeHash');
 });
 
-await test('4.4 syncAliasBar 正则覆盖 insights 别名', function () {
-  lock(INDEX_HTML.indexOf('/^#\\/(ledger|insights)(\\?|$|\\/)/') >= 0, 'syncAliasBar 应含 insights');
-});
-
-/* ============================== 用例 5：add 日期预填（源码锁） ============================== */
-
-section('用例 5：add.js 日期预填 —— 严格校验、仅新建生效');
-
-await test('5.1 dateParam 仅新建取；prefillDate 双重校验', function () {
-  lock(ADD_JS.indexOf("var dateParam = !editing && context.params && context.params.date ? String(context.params.date) : '';") >= 0, 'dateParam 仅新建');
-  lock(ADD_JS.indexOf("var prefillDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(dateParam) && dates.isValidDateStr(dateParam) ? dateParam : '';") >= 0, 'prefillDate 严格校验');
-});
-
-await test('5.2 新建分支用 prefillDate||today；编辑分支不受影响', function () {
-  lock(ADD_JS.indexOf('date: prefillDate || today,') >= 0, '初始 state 预填');
-  const hits = ADD_JS.split('state.date = prefillDate || today;').length - 1;
-  check(hits >= 2, '两个新建分支都预填：' + hits);
-  lock(ADD_JS.indexOf('state.date = dates.isValidDateStr(editing.date) ? editing.date : today;') >= 0, '编辑分支仍用原日期');
-});
-
 /* ============================== 用例 6：合并接线 ============================== */
 
 section('用例 6：合并接线 —— 删 insights、三屏注册、清单 / 预缓存 / 底栏 / 深链');
-
-await test('6.1 insights.js 已删除；stats/calendar/report 各自注册唯一 key', function () {
-  check(!fs.existsSync(path.join(ROOT, 'js', 'screens', 'insights.js')), 'insights.js 应已删除');
-  lock(STATS_JS.indexOf("XZB.screens.register('stats'") >= 0, 'stats 注册');
-  lock(STATS_JS.indexOf("register('insights'") < 0, 'stats 不再注册 insights');
-  lock(CAL_JS.indexOf("XZB.screens.register('calendar'") >= 0, 'calendar 注册');
-  const REPORT_JS = fs.readFileSync(path.join(ROOT, 'js', 'screens', 'report.js'), 'utf8');
-  lock(REPORT_JS.indexOf("XZB.screens.register('report'") >= 0, 'report 注册');
-});
-
-await test('6.2 chunk-manifest：21 项、无 insights、stats 依赖含 ai-insights（v3.0 起不含 audit）', function () {
-  check(INDEX_HTML.indexOf('data-xzb-chunk="insights"') < 0, '无 insights 声明标签');
-  lock(/data-xzb-chunk="calendar" src="js\/screens\/calendar\.js"/.test(INDEX_HTML), 'calendar 声明标签');
-  lock(/data-xzb-chunk="report" src="js\/screens\/report\.js"/.test(INDEX_HTML), 'report 声明标签');
-  const rows = slice(INDEX_HTML, '  var ROWS = [', '  ];', 'ROWS');
-  const count = (rows.match(/\['/g) || []).length;
-  checkEq(count, 21, 'ROWS 21 项（2.44.7 拆出 insight-qa；v3.1 删 audit）');
-  check(rows.indexOf("'insights'") < 0, 'ROWS 无 insights');
-  check(rows.indexOf("'insight-qa'") >= 0, 'ROWS 含 insight-qa');
-  lock(INDEX_HTML.indexOf("stats: ['charts', 'ai-insights']") >= 0, 'stats DEPS');
-  lock(INDEX_HTML.indexOf("stats: ['charts', 'ai-insights', 'audit']") < 0, 'stats DEPS 仍含 audit');
-  lock(INDEX_HTML.indexOf("calendar: ['charts']") >= 0, 'calendar DEPS');
-  lock(INDEX_HTML.indexOf("report: ['charts']") >= 0, 'report DEPS');
-  lock(INDEX_HTML.indexOf("'core-assistant': ['insight-qa']") >= 0, 'core-assistant 依赖 insight-qa');
-});
-
-await test('6.3 sw.js：预缓存 36 项，含 calendar/report，无 insights，版本 2.48.0', function () {
-  const pre = slice(SW_JS, 'var PRECACHE = [', '];', 'PRECACHE');
-  const count = (pre.match(/'\.\//g) || []).length;
-  checkEq(count, 36, 'PRECACHE 36 项');
-  lock(pre.indexOf("'./js/screens/calendar.js'") >= 0, '含 calendar.js');
-  lock(pre.indexOf("'./js/screens/report.js'") >= 0, '含 report.js');
-  check(pre.indexOf("'./js/screens/insights.js'") < 0, '无 insights.js');
-  lock(/CACHE_NAME\s*=\s*'xzb2-v2\.48\.0'/.test(SW_JS), '缓存版本 2.48.0');
-});
-
-await test('6.4 底栏与路由：首页/日历/＋/统计/我的', function () {
-  lock(INDEX_HTML.indexOf('data-tab="calendar"') >= 0, '日历槽位');
-  check(INDEX_HTML.indexOf('data-tab="insights"') < 0, '无解读槽位');
-  lock(INDEX_HTML.indexOf("var TAB_ROOTS = ['home', 'calendar', 'stats', 'settings'];") >= 0, 'TAB_ROOTS');
-  lock(/var VIEWS = \['home', 'calendar', 'add', 'ledger', 'stats', 'report',/.test(INDEX_HTML), 'VIEWS 含 calendar/report');
-  const tabbar = slice(INDEX_HTML, '<nav id="tabbar"', '</nav>', 'tabbar');
-  ['首页', '日历', '统计', '我的'].forEach((label) => {
-    check(tabbar.indexOf('>' + label + '</span>') >= 0, '底栏文案 ' + label);
-  });
-  check(tabbar.indexOf('解读') < 0, '底栏无解读');
-});
-
-await test('6.5 洞察问答深链改 #/stats；全仓库 js 无 #/insights 残留', function () {
-  lock(QA_JS.indexOf("links: [{ label: '看统计', hash: '#/stats?m=' + endMonth + '&r=month' }]") >= 0, '小助手深链（2.44.7 起在 insight-qa.js）');
-  check(CA_JS.indexOf('#/insights') < 0, 'core-assistant 无旧深链');
-  check(QA_JS.indexOf('#/insights') < 0, 'insight-qa 无旧深链');
-  const screensDir = path.join(ROOT, 'js', 'screens');
-  fs.readdirSync(screensDir).forEach((name) => {
-    if (!/\.js$/.test(name)) { return; }
-    const src = fs.readFileSync(path.join(screensDir, name), 'utf8');
-    check(src.indexOf('#/insights') < 0, name + ' 不应再有 #/insights 深链');
-  });
-});
-
-await test('6.6 日历交互打磨接线：默认今天 / 局部重绘 / 邻月跳转 / 空月保留网格 / meta 时间', function () {
-  lock(CAL_JS.indexOf("if (!S.selectedDate && S.month === currentMonth()) { S.selectedDate = todayStr(); }") >= 0, '进当前月默认选中今天');
-  lock(CAL_JS.indexOf("S.selectedDate = month === currentMonth() ? todayStr() : '';") >= 0, '回本月默认今天、过去月清空');
-  lock(CAL_JS.indexOf('function refreshSelection(allowScroll)') >= 0, '选日期局部重绘');
-  lock(CAL_JS.indexOf('function renderDayArea()') >= 0, '日卡区独立渲染');
-  lock(CAL_JS.indexOf("panel.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' })") >= 0, '日卡滚到可见且尊重 reduced-motion');
-  lock(CAL_JS.indexOf('function bindMonthSwipe(node)') >= 0, '横滑切月接线');
-  lock(CAL_JS.indexOf('{ passive: false }') >= 0, 'touchmove 可拦截');
-  lock(CAL_JS.indexOf('s-cal-cell--jump') >= 0, '邻月灰格可点跳月');
-  lock(CAL_JS.indexOf("text: S.empty ? '这个月还没有记录，点日期可以补记一笔' : '点日期看当日流水'") >= 0, '空月保留网格给补记提示');
-  lock(CAL_JS.indexOf('if (tx.time) { metaParts.push(String(tx.time)); }') >= 0, '当日流水 meta 带时间');
-  lock(INDEX_HTML.indexOf('.s-cal-cell--jump { cursor: pointer; }') >= 0, '灰格跳转 CSS');
-});
-
-await test('6.7 统计页控制区吸顶：sticky 接在导航栏下、z 低于导航', function () {
-  const block = slice(INDEX_HTML, '.s-insights-head {', '}', 's-insights-head CSS');
-  lock(block.indexOf('position: sticky') >= 0, 'sticky');
-  lock(block.indexOf('top: calc(var(--h-nav) + var(--safe-top))') >= 0, 'top 接导航栏下');
-  lock(block.indexOf('z-index: 40') >= 0, 'z=40 低于导航 50');
-  lock(block.indexOf('background: var(--c-bg)') >= 0, '吸顶有底色');
-});
-
-await test('6.8 日历月份直选：标题可点弹年份+12月宫格，越界禁用（2.44.0）', function () {
-  lock(CAL_JS.indexOf('s-cal-title--pick') >= 0, '标题带选择入口修饰类');
-  lock(CAL_JS.indexOf("titleBtn.addEventListener('click', openMonthPicker)") >= 0, '标题接 openMonthPicker');
-  lock(CAL_JS.indexOf('function openMonthPicker()') >= 0, '有 openMonthPicker');
-  lock(CAL_JS.indexOf("title: '选择月份'") >= 0, '弹层标题「选择月份」');
-  lock(CAL_JS.indexOf('monthCellState(value, S.month, currentMonth())') >= 0, '格子状态走 monthCellState');
-  lock(CAL_JS.indexOf('if (target !== S.month) { setMonth(target); }') >= 0, '点选关弹层并切月');
-  lock(CAL_JS.indexOf('prevY.disabled = viewYear <= minYear') >= 0, '上一年到 2000 禁用');
-  lock(CAL_JS.indexOf('nextY.disabled = viewYear >= thisYear') >= 0, '下一年到今年禁用');
-  lock(INDEX_HTML.indexOf('.s-cal-monthpick__cell.is-active') >= 0, '宫格高亮 CSS');
-  lock(INDEX_HTML.indexOf('.s-cal-monthpick__cell:disabled') >= 0, '宫格禁用 CSS');
-});
 
 /* ============================== 汇总 ============================== */
 

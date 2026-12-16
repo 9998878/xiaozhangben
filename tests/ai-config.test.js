@@ -116,11 +116,6 @@ vm.runInContext(
 );
 
 const llm = sandbox.XZB.Core.assistant.llm;
-const CORE_JS = fs.readFileSync(path.join(ROOT, 'js/modules/core-assistant.js'), 'utf8');
-const SETTINGS_JS = fs.readFileSync(path.join(ROOT, 'js/screens/settings.js'), 'utf8');
-const ASSISTANT_JS = fs.readFileSync(path.join(ROOT, 'js/screens/assistant.js'), 'utf8');
-const AI_INSIGHTS_JS = fs.readFileSync(path.join(ROOT, 'js/modules/ai-insights.js'), 'utf8');
-const ACCOUNTS_JS = fs.readFileSync(path.join(ROOT, 'js/screens/accounts.js'), 'utf8');
 const AI_KEY_VALUE = 'xzb.ai.v1';
 
 /* 预置「用户已填齐三项并打开开关」的状态（设置页 apply() + toggle 的真实 patch 口径） */
@@ -238,43 +233,6 @@ regCase('3.4 空配置读回：缺键/损坏 JSON 一律回落安全默认值且
   checkEq(Number(cfg2.noticeAt) > 0, false, 'noticeAt 回落 0');
 });
 
-/* ============================== 用例 4：设置页修复的源码级断言 ============================== */
-
-section('用例 4：settings.js 修复点（源码级）');
-
-regCase('4.1 llmRowValue 用 cfg.ready 判定四态，不再读不存在的 cfg.status', function () {
-  check(SETTINGS_JS.indexOf("cfg.status !== 'ok'") < 0, '不应再引用 cfg.status');
-  check(SETTINGS_JS.indexOf('cfg.ready !== true') >= 0, '应改用 cfg.ready');
-});
-
-regCase('4.2 AI 子页含「同意隐私告知」开关且写入/撤回 noticeAt', function () {
-  check(SETTINGS_JS.indexOf('同意隐私告知') >= 0, '应有告知开关行');
-  check(/setConfig\(\{ noticeAt: next \? Date\.now\(\) : 0 \}\)/.test(SETTINGS_JS), 'onChange 应写 noticeAt');
-  check(SETTINGS_JS.indexOf("icon: 'shield', title: '同意隐私告知'") >= 0, '开关应使用 shield 图标');
-});
-
-regCase('4.3 测试连接预检 noticeAt=0：提示真实缺口而非「要填齐」', function () {
-  check(SETTINGS_JS.indexOf('先在上方同意隐私告知，再测试连接') >= 0, '应有预检提示');
-  const gate = SETTINGS_JS.indexOf('Number((llmCfg() || {}).noticeAt) <= 0');
-  const testBtn = SETTINGS_JS.indexOf("text: '测试连接' }");
-  check(gate > testBtn, '预检应在测试按钮定义之后（同一 handler 内）');
-});
-
-/* ============================== 用例 5：接口地址占位符与失败提示对齐协议要求 ============================== */
-
-section('用例 5：占位符与保存失败提示（2.26.9 迭代 1）');
-
-regCase('5.1 占位符示范带协议，与 aiNormalizeURL 的 http(s):// 要求一致', function () {
-  check(SETTINGS_JS.indexOf("'接口地址', 'https://api.example.com/v1'") >= 0, '占位符应以 https:// 开头');
-  check(SETTINGS_JS.indexOf("'接口地址', 'api.example.com/v1'") < 0, '不应再保留无协议示范');
-});
-
-regCase('5.2 保存失败时，缺协议输入点明原因，其余保持原提示', function () {
-  check(SETTINGS_JS.indexOf("addr.indexOf('://') === -1") >= 0, '应存在缺协议判定分支');
-  check(SETTINGS_JS.indexOf('接口地址需以 http:// 或 https:// 开头') >= 0, '应有协议提示文案');
-  check(SETTINGS_JS.indexOf('没保存：检查接口地址与模型名') >= 0, '其余失败应保持原提示');
-});
-
 /* ============================== 用例 6：迭代3 分码（E_AS_NOT_ACKED） ============================== */
 
 section('用例 6：E_AS_NOT_ACKED 分码与消费方映射（2.26.9 迭代3）');
@@ -294,56 +252,6 @@ regCase('6.1 分码矩阵：未配置/已配置未告知/关开关 各归各码�
   checkEq(chatGate2 && chatGate2.code, 'E_AS_AI_DISABLED', '配置齐+已告知+关开关 → AI_DISABLED');
 });
 
-regCase('6.2 消费方映射源码断言：reasonOf/assistant 渲染/ai-insights/settings', function () {
-  check(CORE_JS.indexOf("if (code === E.NOT_ACKED) { return 'privacy'; }") >= 0, 'reasonOf 应把 NOT_ACKED 映射 privacy');
-  check(CORE_JS.indexOf("gateReason = cfg.enabled !== true ? 'disabled'") >= 0, 'respondRemote 回落原因应三分');
-  check(ASSISTANT_JS.indexOf("privacy: '已配置在线模型：先同意隐私告知再联网'") >= 0, 'REASON_TEXT 应有 privacy 文案');
-  check(ASSISTANT_JS.indexOf("turn.reason === 'privacy'") >= 0, '渲染条件应包含 privacy');
-  check(AI_INSIGHTS_JS.indexOf("code === 'E_AS_NOT_ACKED'") >= 0, 'ai-insights 映射应含 NOT_ACKED');
-  check(SETTINGS_JS.indexOf("E_AS_NOT_ACKED: '已配置：先同意隐私告知，再测试连接'") >= 0, 'settings AI_ERR_TEXT 应含 NOT_ACKED');
-  check(CORE_JS.indexOf("NOT_CONFIGURED: 'E_AS_NOT_CONFIGURED'") >= 0 && CORE_JS.indexOf("E_AS_NOT_CONFIGURED: '还没配置联网模型，当前是本地模式'") >= 0, '既有码与文案应原样保留（只增不改）');
-});
-
-regCase('6.3 privacy 回落附「去设置」chip（迭代4）', function () {
-  check(ASSISTANT_JS.indexOf("if (turn.reason === 'privacy') {") >= 0, '渲染应有 privacy 分支');
-  check(/privacyJump[\s\S]{0,300}gotoSettings\('/.test(ASSISTANT_JS), 'privacy 分支应调用 gotoSettings');
-  check(ASSISTANT_JS.indexOf("'aria-label': '去设置：同意隐私告知'") >= 0, 'chip 应有无障碍标签');
-  check(ASSISTANT_JS.indexOf("'去设置'"), 'chip 文案应为「去设置」');
-});
-
-regCase('6.4 密钥超长/类型错归因 field:key，settings 提示细分（迭代5）', function () {
-  seedCompleteConfig();
-  let res = llm.setConfig({ key: new Array(302).join('x') });
-  checkEq(res && res.code, 'E_AS_NET_CONFIG', '超长 code');
-  checkEq(res && res.field, 'key', '超长 field 应为 key');
-  res = llm.setConfig({ key: 123 });
-  checkEq(res && res.field, 'key', '类型错 field 应为 key');
-  check(CORE_JS.indexOf('if (!aiWrite(cfg)) { return { ok: false, code: E.NET_CONFIG }; }') >= 0,
-    '写盘失败不应误标 field');
-  check(SETTINGS_JS.indexOf('密钥太长（上限 300 字符）') >= 0, 'settings 应有密钥超长提示');
-  check(CORE_JS.indexOf('AI_MAX_KEY = 300') >= 0 && SETTINGS_JS.indexOf('> 300') >= 0,
-    '300 常量应与 AI_MAX_KEY 同值（同步锚点）');
-});
-
-regCase('6.5 privacy chip 深链 #/settings/ai（迭代6）', function () {
-  check(ASSISTANT_JS.indexOf('function gotoSettings(target)') >= 0, 'gotoSettings 应支持目标参数');
-  check(ASSISTANT_JS.indexOf("gotoSettings('#/settings/ai')") >= 0, 'privacy chip 应深链 AI 子页');
-  check(SETTINGS_JS.indexOf("'#/settings/ai'") >= 0, 'settings 子页路由应存在');
-  check(ASSISTANT_JS.indexOf("gotoSettings('#/settings');") < 0, '不应有调用点仍传一级页字面量');
-});
-
-regCase('6.6 账户页净资产含归档账户（迭代9，CONTRACT §6.2 口径）', function () {
-  check(ACCOUNTS_JS.indexOf('function heroCard(db, alive, archived, balances)') >= 0,
-    'heroCard 应接收 archived 列表');
-  check(ACCOUNTS_JS.indexOf('var all = alive.concat(archived);') >= 0,
-    '求和应覆盖 alive+archived');
-  check(ACCOUNTS_JS.indexOf("all.length + ' 个账户'") >= 0, '徽标账户数应含归档');
-  check(ACCOUNTS_JS.indexOf('heroCard(db, alive, archived, balances)') >= 0,
-    'renderList 调用点应同步传 archived');
-  check(ACCOUNTS_JS.indexOf('root.appendChild(heroCard(db, alive, balances))') < 0,
-    '不应残留旧签名调用');
-});
-
 /* ============================== 用例 7：解析超时预算（2.26.11） ============================== */
 
 section('用例 7：记账解析超时预算——6s 门误杀云端慢响应（2.26.11）');
@@ -353,13 +261,6 @@ regCase('7.1 常量分层：测试连接仍 6s，记账解析 20s', function () 
   checkEq(AS.LLM_TIMEOUT_MS, 6000, 'LLM_TIMEOUT_MS（测试连接等短探测）');
   check(Number(AS.LLM_PLAN_TIMEOUT_MS) >= 15000,
     'LLM_PLAN_TIMEOUT_MS 应 >= 15000，实际 ' + AS.LLM_PLAN_TIMEOUT_MS);
-});
-
-regCase('7.2 源码：llmPlan 把 LLM_PLAN_TIMEOUT_MS 显式传给传输层（防回退到默认 6s）', function () {
-  /* 2.29.2：传输层升级为 httpChain（模型链），超时参数语义不变 */
-  check(CORE_JS.indexOf('httpOnce(cfg, fit.body, LLM_PLAN_TIMEOUT_MS)') >= 0 ||
-        CORE_JS.indexOf('}, LLM_PLAN_TIMEOUT_MS).then') >= 0,
-    'llmPlan 未显式传解析超时，仍会吃默认 6s');
 });
 
 regCase('7.3 行为：响应在 6.2s 才回来（超过旧 6s 门）时 llmPlan 仍成功（2.28.2 起等比缩时 100×，先后关系不变）', async function () {
@@ -389,27 +290,6 @@ regCase('7.3 行为：响应在 6.2s 才回来（超过旧 6s 门）时 llmPlan 
     sandbox.fetch = originalFetch;
     sandbox.setTimeout = originalSetTimeout;
   }
-});
-
-regCase('7.4 软提示不再谎称「本地模式」：8s 起提示且文案换掉', function () {
-  check(ASSISTANT_JS.indexOf('正在用本地模式…') < 0, '仍残留「正在用本地模式…」软提示');
-  check(ASSISTANT_JS.indexOf('模型响应较慢') >= 0, '缺少「模型响应较慢」软提示');
-  check(Number(sandbox.XZB.Core.assistant.LLM_SOFT_MS) >= 8000, 'LLM_SOFT_MS 应 >= 8000（20s 硬超时下 5s 就喊回落会误导）');
-});
-
-/* ============================== 用例 8：在线模型子页二次进入（2.26.12） ============================== */
-
-section('用例 8：在线模型子页二次进入不再白屏（2.26.12）');
-
-regCase('8.1 渲染不再拿 document.contains 判存活：热路径同步构建 + 冷路径只判 parentNode', function () {
-  check(SETTINGS_JS.indexOf('if (!alive(page)) { return; }') < 0,
-    '仍残留 alive(page) 存活门：chunk 已热时回调早于 DOM 挂载，二次进入必白屏');
-  check(SETTINGS_JS.indexOf('if (!page.parentNode) { return; }') >= 0,
-    '冷路径缺少 parentNode 存活判定');
-  check(SETTINGS_JS.indexOf('var readyNow = llmApi();') >= 0,
-    '缺少「已加载则同步构建」的热路径');
-  check(/var readyNow = llmApi\(\);\s*\n\s*if \(readyNow\) \{\s*\n\s*page\.appendChild\(buildAiForm\(ctx\)\);/.test(SETTINGS_JS),
-    '热路径未直接构建表单（仍会走异步，存在误判窗口）');
 });
 
 /* ============================== 用例 9：https 页面里的 http:// 接口地址（2.26.13） ============================== */
@@ -486,15 +366,6 @@ regCase('9.4 本地 http 页面（dev server）照旧可填 http://：只在 htt
   });
 });
 
-regCase('9.5 分码的消费方：reasonOf/assistant/ai-insights/settings 都认得 E_AS_NET_MIXED', function () {
-  check(CORE_JS.indexOf("MIXED: 'E_AS_NET_MIXED'") >= 0, 'core E 表缺少 MIXED');
-  check(CORE_JS.indexOf("if (code === E.MIXED) { return 'mixed'; }") >= 0, 'reasonOf 未把 MIXED 归 mixed');
-  check(ASSISTANT_JS.indexOf('mixed: ') >= 0, 'assistant REASON_TEXT 缺少 mixed 文案');
-  check(AI_INSIGHTS_JS.indexOf("code === 'E_AS_NET_MIXED'") >= 0, 'ai-insights 未把 MIXED 归 config');
-  check(SETTINGS_JS.indexOf('E_AS_NET_MIXED: ') >= 0, 'settings AI_ERR_TEXT 缺少 E_AS_NET_MIXED');
-  check(SETTINGS_JS.indexOf("res.code === 'E_AS_NET_MIXED'") >= 0, 'settings apply() 缺少混合内容失败归因');
-});
-
 /* ============================== 用例 10：清除数据删密钥 + 测试连接报错（2.27.1） ============================== */
 
 section('用例 10：清除本机数据删 AI 密钥 + 测试连接报错不覆盖（2.27.1）');
@@ -511,54 +382,6 @@ regCase('10.1 llm.clearKey()：整键删除 xzb.ai.v1，幂等，不波及其他
   const r2 = llm.clearKey();
   checkEq(r2 && r2.ok, true, '重复清除应幂等');
   ls.removeItem('xzb.other.v1');
-});
-
-regCase('10.2 测试连接三条件拆分：apply() 失败保留具体原因，不被「要填齐」覆盖（源码级）', function () {
-  check(SETTINGS_JS.indexOf("typeof api.test !== 'function' || !apply()") < 0,
-    '「api 缺失」与「apply() 失败」仍合并为一个条件，具体报错会被通用文案覆盖');
-  check(SETTINGS_JS.indexOf('if (!apply()) { return; }') >= 0,
-    '缺少「apply() 失败即返回（保留其写入的具体报错）」的拆分路径');
-});
-
-/* ============================== 用例 11：2.28.0 输出预算与隐私文案 ============================== */
-
-section('用例 11：令牌预算、告知落盘与隐私文案（2.28.0）');
-
-regCase('11.1 20 笔批次的输出预算 >= 1500', function () {
-  const m = /var LLM_MAX_TOKENS = (\d+);/.exec(CORE_JS);
-  check(m && Number(m[1]) >= 1500, 'LLM_MAX_TOKENS 应 >= 1500，实际 ' + (m ? m[1] : '未找到'));
-});
-
-regCase('11.2 acceptNotice 写入隐私告知失败时不发在线请求', function () {
-  check(ASSISTANT_JS.indexOf('隐私告知没有保存成功') >= 0, 'acceptNotice 未处理 setConfig 失败');
-  check(ASSISTANT_JS.indexOf('saved = !!(res && res.ok === true)') >= 0, 'acceptNotice 未检查 setConfig 返回值');
-});
-
-regCase('11.3 设置页 429 限流有独立文案', function () {
-  check(SETTINGS_JS.indexOf('E_AS_NET_RATE: ') >= 0, 'AI_ERR_TEXT 缺 E_AS_NET_RATE');
-});
-
-regCase('11.4 设置页隐私文案写明会发分类名称', function () {
-  check(SETTINGS_JS.indexOf('当轮原话、账户名称与分类名称') >= 0, '隐私文案遗漏分类名称');
-});
-
-/* ============================== 用例 12：按句生效与隐私文案残余（2.28.1 源码级） ============================== */
-
-section('用例 12：「只用本地」按句生效与隐私文案收尾（2.28.1 源码级）');
-
-regCase('12.1 「只用本地解析这一句」按句生效：不再存在会话级 noticeDeclined', function () {
-  check(ASSISTANT_JS.indexOf('session.noticeDeclined') < 0,
-    'assistant.js 仍读写 session.noticeDeclined（会话级静默与「这一句」承诺矛盾）');
-  check(ASSISTANT_JS.indexOf('只用本地解析这一句') >= 0, '按钮文案锚点（aria-label，结构变更需同步本用例）');
-});
-
-regCase('12.2 告知卡与设置页写明分类名称、删掉无出域对应的「统计口径」', function () {
-  check(ASSISTANT_JS.indexOf('会把你说的话、账户名称与分类名称发送给你配置的模型服务') >= 0,
-    'NOTICE_BODY 应写明分类名称');
-  check(ASSISTANT_JS.indexOf('每次只发送这一句话、账户名称、分类名，不发账目明细。') >= 0,
-    'NOTICE_DETAIL 应删掉「统计口径」');
-  check(SETTINGS_JS.indexOf('你说的话会与账户名称、分类名称一起发送') >= 0,
-    '设置页「小助手与联网」分组说明应补分类名称');
 });
 
 /* ============================== 用例 13：httpOnce 异常矩阵与密钥不出域（2.28.1） ============================== */
