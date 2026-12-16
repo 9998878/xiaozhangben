@@ -180,7 +180,7 @@ const JS_CHUNKS = [
   'js/screens/plan.js', 'js/screens/settings.js', 'js/screens/assistant.js',
   'js/modules/keypad.js', 'js/modules/icon-picker.js', 'js/modules/charts.js', 'js/modules/nl.js',
   'js/modules/core-assistant.js', 'js/modules/insight-qa.js', 'js/modules/ai-insights.js', 'js/modules/habit.js',
-  'js/modules/bill-import.js', 'js/modules/audit.js', 'js/modules/inline-edit.js'
+  'js/modules/bill-import.js', 'js/modules/inline-edit.js'
 ];
 
 /* ============================== 用例 ============================== */
@@ -188,16 +188,16 @@ const JS_CHUNKS = [
 (async function main() {
   section('1 install 预缓存：写入键带当前版本');
 
-  await test('1.1 install 真跑完成，37 项全部入缓存', async () => {
+  await test('1.1 install 真跑完成，36 项全部入缓存', async () => {
     const p = fire('install', {});
     check(p && typeof p.then === 'function', 'install 应 waitUntil');
     await p;
     const cache = stores.get(CACHE_NAME);
     check(cache, '当前版本缓存应存在');
-    checkEq(cache.map.size, 37, '预缓存条目数');
+    checkEq(cache.map.size, 36, '预缓存条目数');
   });
 
-  await test('1.2 22 个 js 分块写入键 === 运行时查找键（?v= 当前版本，r 被剥）', async () => {
+  await test('1.2 21 个 js 分块写入键 === 运行时查找键（?v= 当前版本，r 被剥）', async () => {
     const cache = stores.get(CACHE_NAME);
     for (const chunk of JS_CHUNKS) {
       const writeKey = abs(chunk + '?v=' + VERSION);

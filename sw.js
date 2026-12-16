@@ -50,7 +50,6 @@
     './js/modules/ai-insights.js',
     './js/modules/habit.js',
     './js/modules/bill-import.js',
-    './js/modules/audit.js',
     './js/modules/inline-edit.js'
   ];
 
