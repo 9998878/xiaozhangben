@@ -1,42 +1,18 @@
-/* 小账本 2.0 · js/screens/add.js · owner: 前端#1（T11 记一笔）
- * 契约锚点：UI.md §6.4（:945-1001 线框与逐项规格）、SPEC A4/A5/A6/A7/A10/A12/A14/A15、
- *           INTERFACE-FREEZE §3（类名归属）§8（十二条红线）、DECISIONS D06/D08/D14/D16。
- *
- * 形状：路由二级页 #/add[?id=<txId>]；root 已是 .app-screen__body.s-add（已清空）。
- * 能力：
- *   1. 三态分段 支出/收入/转账（编辑模式锁定，改类型走 E_TX_TYPE 文案）。
- *   2. 金额区点击唤起 XZB.ui.keypad（复用组件：删/小数点/长按连删/完成全由组件负责），
- *      键盘固定底部 bottom:var(--kb)，页面高度用 --vvh 计算，键盘收起回落。
- *   3. 分类宫格 4 列（按 type 过滤、12 色槽 data-tone）：全量分类拉通铺开，常用置顶、
- *      自建分类排在最后；「现成种类」「管理」两格收在宫格尾。
- *   4. 账户不在本页让用户选（2.32.7 起）：内部用默认账户落库，转账自动配一个不同的默认账户；
- *      账户管理页与余额保留，缺账户时提示去账户页添加。
- *   5. 日期：今天/昨天/前天 chip + 自绘月历浮层（不引日历库）。
- *   6. 备注 ≤80 字（LIMITS.txNote）；标签 ≤5 个、每个 ≤10 字（LIMITS.tags/tagLen），退格删。
- *   7. 保存：schema.createTransaction → schema.validateTransaction → XZB.app.commit，
- *      成功 toast「已记一笔」并 back()；?id= 为编辑模式（预填、标题「编辑」、删除按钮）。
- *
- * 2.17.0：原来的「一句话」输入区已移除——它整块搬进了独立的小助手屏（#/assistant），
- * 一句话解析、改账、删账、查账都在那里；本屏只保留手动记账与编辑。
- *
- * 硬约束：持久化只经 XZB.app.commit 与 XZB.app.prefs（屏幕层不自行落库）；不写 innerHTML
- * 拼用户数据（一律 textContent）；金额只用整数分；日期只用本地字符串。
- */
+/* 小账本 2.0 · js/screens/add.js · owner: 前端#1（T11 记一笔） */
 (function (global) {
   'use strict';
 
   var XZB = global.XZB = global.XZB || {};
 
-  /* ---------------- 常量 ---------------- */
   var TYPES = [
     { key: 'expense', label: '支出' },
     { key: 'income', label: '收入' },
     { key: 'transfer', label: '转账' }
   ];
   var TYPE_KEYS = ['expense', 'income', 'transfer'];
-  var NOTE_MAX = 80;          /* schema.LIMITS.txNote 的兜底值 */
-  var TAG_MAX = 5;            /* schema.LIMITS.tags */
-  var TAG_LEN = 10;           /* schema.LIMITS.tagLen */
+  var NOTE_MAX = 80;
+  var TAG_MAX = 5;
+  var TAG_LEN = 10;
   var RECENT_MAX = 6;
   var WEEKDAY_CN = ['日', '一', '二', '三', '四', '五', '六'];
   var CAT_ICON = {
@@ -45,21 +21,20 @@
     ca_social: 'gift', ca_other_expense: 'dots', ca_salary: 'salary',
     ca_bonus: 'bonus', ca_invest: 'invest', ca_parttime: 'briefcase',
     ca_redpacket: 'redpacket', ca_other_income: 'coins',
-    /* 2.5 扩充分类（与 schema 种子一一对应；旧库分类 icon 字段优先于此表） */
+
     ca_daily: 'daily', ca_veggie: 'carrot', ca_fruit: 'fruit', ca_snack: 'snack',
     ca_sports: 'sport', ca_clothes: 'shirt', ca_beauty: 'beauty', ca_household: 'sofa',
     ca_kids: 'baby', ca_elder: 'elder', ca_socialize: 'chat', ca_travel: 'plane',
     ca_smoke: 'glass', ca_digital: 'plug', ca_auto: 'car', ca_pet: 'pet',
     ca_office: 'briefcase', ca_repair: 'hammer', ca_donate: 'heart', ca_lottery: 'ticket',
     ca_game: 'gamepad', ca_tools: 'wrench', ca_appliance: 'washer', ca_family: 'family',
-    /* 2.26.9 扩充分类（与 schema 种子一一对应；旧库分类 icon 字段优先于此表） */
+
     ca_books: 'book', ca_gift_money: 'envelope', ca_gift: 'gift',
     ca_express: 'package', ca_topup: 'recharge', ca_laundry: 'washer',
     ca_bathing: 'shower', ca_haircut: 'scissors', ca_electricity: 'bolt',
     ca_aifee: 'ai', ca_documents: 'file', ca_settings: 'settings'
   };
 
-  /* ---------------- 依赖取用（都做存在性判断，缺件不白屏） ---------------- */
   function core(name) {
     var group = XZB.core || XZB.Core || null;
     return group ? group[name] || null : null;
@@ -72,7 +47,6 @@
     return XZB.app || XZB.App || null;
   }
 
-  /* 本轮 R3：连续补记的类型与地址。转账需要两个账户，不连续记，回落支出。 */
   function repeatType(value) {
     return String(value || '') === 'income' ? 'income' : 'expense';
   }
@@ -96,7 +70,7 @@
       global.console.warn('[小账本] ' + message);
     }
   }
-  /* 错误码 → 中文：一律复用 store.js 的 MESSAGES，不自编一套 */
+
   function messageOf(code, fallback) {
     var store = core('store');
     var table = store && store.MESSAGES ? store.MESSAGES : null;
@@ -104,13 +78,7 @@
     if (fallback) return fallback;
     return '操作失败，请重试';
   }
-  /* -------------- 照片待重试（PLAN §5 quota.enforcement / PLAN §9.4-10）纯函数 --------------
-     文案真源唯一 = store.js 的 MESSAGES；表里没有「N 张待重试」的码，按契约不新写文案，
-     复用 E_PHOTO_WRITE 并把 pending 张数作为数字拼在前面（不产生任何孤立数字）。
-     pendingRetryOutcome 只读 app.js:1530 photosRetryPending 的真实返回结构：
-       全部成功 → {ok:true, ids:[…]}；任一失败（含部分成功）→ photoFail 的
-       {ok:false, code, message, retryable:true}（没有 partial 字段，剩余张数只能靠
-       photosPendingCount 的 {ok:true, count} 复核）。 */
+
   function pendingRetryText(count) {
     var n = typeof count === 'number' && count > 0 ? Math.round(count) : 0;
     var base = messageOf('E_PHOTO_WRITE');
@@ -146,12 +114,8 @@
     return target;
   }
 
-  /* ---------------- 照片：纯函数接缝 ----------------
-   * PLAN §1.5 裁决 14（编辑态合并）+ §3 数据流 7/9/10/14（保存顺序与补偿决策）。
-   * 无 DOM、无存储、无副作用：Node 自检（tools/_t19_selfcheck.cjs）经 XZB.screenAdd.__test 直调，
-   * 与 XZB.Core.photos.__test 同一范式。 */
-  var PHOTO_LIMIT = 999;                  /* schema.LIMITS.txPhotos 的兜底值（2.13.0 起不限张数） */
-  var PHOTO_ID_RE = /^ph_[a-z0-9_]{3,20}$/;  /* schema.js:29 前缀表 + PLAN §2 pattern 同值 */
+  var PHOTO_LIMIT = 999;
+  var PHOTO_ID_RE = /^ph_[a-z0-9_]{3,20}$/;
   var PHOTO_UA_WECHAT = /MicroMessenger/i;
 
   function photoLimit() {
@@ -162,7 +126,7 @@
   function isPhotoId(value) {
     return typeof value === 'string' && PHOTO_ID_RE.test(value);
   }
-  /* 非法项剔除、去重、保持原序 */
+
   function cleanPhotoIds(list) {
     var out = [];
     if (!list || typeof list.length !== 'number') return out;
@@ -173,8 +137,7 @@
     }
     return out;
   }
-  /* 裁决 14：最终 photoIds = 既有未移除项（原序在前）∪ 新增项（选择顺序在后），去重、截断到 3。
-   * 新建场景 existingIds/removedIds 均为空 ⇒ 结果即新增项原序。 */
+
   function mergePhotoIds(input) {
     var o = input || {};
     var limit = typeof o.limit === 'number' && o.limit > 0 ? o.limit : photoLimit();
@@ -196,7 +159,7 @@
     }
     return out.slice(0, limit);
   }
-  /* 被移除的既有项 = 既有引用 −（仍在草稿里的既有项），保持既有原序 */
+
   function removedExistingIds(existingIds, keptExistingIds) {
     var kept = cleanPhotoIds(keptExistingIds);
     var all = cleanPhotoIds(existingIds);
@@ -206,14 +169,13 @@
     }
     return out;
   }
-  /* 补偿决策（数据流 10）：commit 未成功 ⇒ 二进制写在其后、一张都没写（本次写入集合恒为空）
-   * ⇒ 需要清理的孤儿集合 = 实际写入集合；commit 成功 ⇒ 无孤儿可清。 */
+
   function orphanPurgeOfSave(input) {
     var o = input || {};
     if (o.commitOk) return [];
     return cleanPhotoIds(o.writtenIds);
   }
-  /* 保存三段决策（顺序不可颠倒：数据流 7 写引用 → 8 写二进制 → 9 失败补偿 → 14 commit 成功后才物理删被移除项） */
+
   function photoSavePlan(input) {
     var o = input || {};
     var prev = cleanPhotoIds(o.prevIds);
@@ -231,7 +193,7 @@
       phase: 'ok', writeBinaries: true, restoreIds: null, purgeIds: cleanPhotoIds(o.removedIds), keepPending: false
     };
   }
-  /* 安卓微信里带 capture 的 input 会退化成文件系统入口（连相机都进不去）⇒ 引导「从相册选择」 */
+
   function isCameraRisky(input) {
     var o = input || {};
     var ua = typeof o.ua === 'string' ? o.ua : '';
@@ -239,13 +201,11 @@
     return /Android/i.test(ua);
   }
 
-  /* 载荷里的既有引用（原序、去重、截断到上限）—— 纯函数，屏内与 Node 自检共用 */
   function payloadPhotoIds(tx) {
     if (!tx) return [];
     return cleanPhotoIds(arr(tx.photoIds)).slice(0, photoLimit());
   }
-  /* 确认悬空的既有引用（photoGetMany 的 null 位、已落定）：SPEC A30 要求保存侧自愈剔除。
-     注意「读取整体失败」不算悬空 —— 那时无法断定记录是否存在，照旧保留引用。 */
+
   function danglingExistingIds(items) {
     var list = items || [];
     var out = [];
@@ -255,7 +215,7 @@
     }
     return cleanPhotoIds(out);
   }
-  /* 原序引用里剔除悬空项（自愈），供 commit / attach 两处取同一口径 */
+
   function selfHealedExistingIds(tx, items) {
     var dangling = danglingExistingIds(items);
     var src = payloadPhotoIds(tx);
@@ -266,8 +226,6 @@
     return out;
   }
 
-  /* 只读测试接缝（纯函数、无副作用）：Node 自检 tools/_t19_selfcheck.cjs 经 XZB.screenAdd.__test 直调
-     （与 XZB.Core.photos.__test 同一范式）。业务代码不得依赖。 */
   var __test = Object.freeze({
     photoLimit: photoLimit,
     isPhotoId: isPhotoId,
@@ -286,7 +244,6 @@
     parsePrefill: parsePrefill
   });
 
-  /* ---------------- DOM 小工具 ---------------- */
   function make(tag, className, text) {
     var node = global.document.createElement(tag);
     if (className) node.className = className;
@@ -303,9 +260,9 @@
     if (icons && typeof icons.node === 'function') {
       try {
         var node = icons.node(name, { size: px });
-        /* XML 解析缺失 xmlns 的 svg 会落进 null 命名空间，尺寸为 0、描边丢失 */
+
         if (node && node.namespaceURI === 'http://www.w3.org/2000/svg') return node;
-      } catch (error) { /* 图标缺失不阻断渲染 */ }
+      } catch (error) {  }
     }
     if (icons && typeof icons.icon === 'function' && global.DOMParser && global.document) {
       try {
@@ -316,7 +273,7 @@
         if (svg && svg.namespaceURI === 'http://www.w3.org/2000/svg') {
           return global.document.importNode(svg, true);
         }
-      } catch (error2) { /* 同上，回落到占位符 */ }
+      } catch (error2) {  }
     }
     return make('span', 's-add-glyph', '');
   }
@@ -326,8 +283,7 @@
     if (ariaLabel) node.setAttribute('aria-label', ariaLabel);
     return node;
   }
-  /* 分类着色：与首页、明细、统计共用 kit.categoryTone —— 同一分类在哪都是同一个色槽。
-   * kit 缺失时退化成「按 id 稳定哈希」，绝不再用列表下标。 */
+
   function toneOf(category) {
     var kit = ui('kit');
     if (kit && typeof kit.categoryTone === 'function') {
@@ -351,8 +307,7 @@
   function amountOf(text) {
     var money = core('money');
     if (!money) return 0;
-    /* 键盘加减法（2.28.5）：支持 128.5+30-8.5 算式，切段解析后左结合；
-     * 单段时与旧逻辑等价。解析失败的段整体记 0（宁可不记，不记错账）。 */
+
     var raw = String(text === null || text === undefined ? '' : text).trim();
     if (!raw) return 0;
     var parts = raw.split(/([+\-])/);
@@ -378,9 +333,6 @@
     return (n / 100).toFixed(2);
   }
 
-  /* ============================================================
-     渲染主体
-     ============================================================ */
   function render(root, ctx) {
     var dates = core('dates');
     var money = core('money');
@@ -399,7 +351,6 @@
       return;
     }
 
-    /* ---------- 基础数据 ---------- */
     var books = arr(db.books);
     var allAccounts = arr(db.accounts);
     var allCategories = arr(db.categories);
@@ -408,36 +359,31 @@
     var bookId = pickBookId(books, app);
     var editId = context.params && context.params.id ? String(context.params.id) : '';
     var editing = editId ? findTransaction(db, editId) : null;
-    /* 换种类直选模式（2.42.2，学鲨鱼记账「选分类即完成」）：#/add?id=…&pick=cat，
-       仅编辑模式生效；点新分类立即保存并返回上一页，不再多按一次保存。 */
+
     var pickCat = !!editing && !!context.params && String(context.params.pick || '') === 'cat';
     var pickSaveName = '';
     var limitedTags = tagLimit();
     var noteMax = noteLimit();
-    /* 习惯建议/外部唤起预填（2.28.10）：解析 #/add?pre=<JSON>，白名单校验，只在新建生效 */
+
     var prefill = !editing && context.params && context.params.pre ?
       parsePrefill(String(context.params.pre), {
         accounts: allAccounts,
         categories: allCategories,
         noteMax: noteMax
       }) : null;
-    /* 日历补记（2.40.0）：#/add?date=YYYY-MM-DD 只预填日期，严格校验，编辑模式不生效。
-       本轮 R3：仅 toast「再记一笔」会带 again=1 + date + type 沿用本条日期与收支类型，
-       其余入口（首页加号、tab、日历补记）一律不读 type、仍取今天与支出默认。 */
+
     var dateParam = !editing && context.params && context.params.date ? String(context.params.date) : '';
     var prefillDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dates.isValidDateStr(dateParam) ? dateParam : '';
     var again = !editing && !!context.params && String(context.params.again || '') === '1' && !!prefillDate;
     var againType = repeatType(context.params && context.params.type);
 
-    /* ---------- 会话状态（每次渲染重建） ---------- */
     var state = {
       type: 'expense',
       amountText: '',
       accountId: '',
       toAccountId: '',
       categoryId: '',
-      /* 历史智能默认（2.28.9）：用户手动选过分类（宫格/现成种类/全部面板）后置 true，
-         之后账户切换不再覆盖用户选择；编辑模式直接置 true。 */
+
       categoryTouched: false,
       date: prefillDate || today,
       note: '',
@@ -445,18 +391,15 @@
       keypadOpen: false,
       busy: false,
       reimburse: false,
-      /* 不计收支（2.28.10）：只影响统计口径，余额照常；转账不适用（UI 隐藏 + schema 强转 false） */
+
       excludeStats: false,
-      /* 照片：屏内草稿（数据流 5）。既有项与新增项同放这里，既有在前、新增在后（裁决 14）。
-         唯一实现名 pendingPhotos（PLAN 裁决 11/13；UI.md 旧文的 state.photos 是笔误）。 */
+
       pendingPhotos: []
     };
 
-    /* ---------- 可选集合 ---------- */
     var accounts = liveAccounts(allAccounts);
     var categoriesAll = liveCategories(allCategories);
 
-    /* ---------- 初值：编辑模式预填，否则用默认/上次 ---------- */
     if (editing) {
       state.type = TYPE_KEYS.indexOf(editing.type) >= 0 ? editing.type : 'expense';
       state.amountText = centsToText(editing.amountCents);
@@ -470,10 +413,10 @@
       state.tags = arr(editing.tags).slice(0, limitedTags.count);
       state.reimburse = editing.reimburse === 'pending' || editing.reimburse === 'done';
       state.excludeStats = editing.excludeStats === true;
-      /* 编辑模式不改默认：历史智能建议只服务新建（2.28.9） */
+
       state.categoryTouched = true;
     } else if (prefill) {
-      /* 外部预填（2.28.10）：视同用户手动设置（categoryTouched=true），账户切换不再覆盖 */
+
       state.type = prefill.type;
       state.accountId = prefill.accountId || defaultAccountId(accounts, app, settings);
       state.categoryId = prefill.categoryId || defaultCategoryId(state.type, categoriesAll, settings);
@@ -484,8 +427,7 @@
     } else {
       state.type = again ? againType : 'expense';
       state.accountId = defaultAccountId(accounts, app, settings);
-      /* 历史智能默认（2.28.9，源自 MMEX「收款方记住上次分类」/一木「同商家沿用上次分类」）：
-         当前账户+类型最近 3 笔分类一致则直接带出，否则回落设置里的默认分类。 */
+
       state.categoryId = suggestCategoryByAccount(db, state.accountId, state.type) ||
         defaultCategoryId(state.type, categoriesAll, settings);
       state.date = prefillDate || today;
@@ -495,14 +437,11 @@
       state.toAccountId = defaultToAccountId(accounts, state.accountId);
     }
 
-    /* ---------- 照片预载（数据流 5b：重入编辑页先重置为空，再按 tx.photoIds 原序预载） ---------- */
     preloadExistingPhotos();
 
-    /* ---------- DOM 骨架 ---------- */
     var wrap = make('div', 's-add-inner');
     root.appendChild(wrap);
 
-    /* 分段控件（组件 c-segmented，只包布局）；编辑模式右侧给「删除」 */
     var segWrap = make('div', 's-add-seg');
     var segRow = make('div', 's-add-seg-row');
     var seg = make('div', 'c-segmented');
@@ -523,7 +462,6 @@
     segWrap.appendChild(segRow);
     wrap.appendChild(segWrap);
 
-    /* 摘要条：当前分类 + 金额大数字右对齐（键盘常驻，金额是页面主角） */
     var draftBar = make('div', 's-add-draft');
     var draftCat = button('s-add-draft__cat', '', '打开全部分类');
     var draftIcon = make('span', 's-add-draft__ico');
@@ -536,7 +474,6 @@
     draftBar.appendChild(draftAmt);
     wrap.appendChild(draftBar);
 
-    /* 分类宫格（分组拉通容器：各组自带 s-add-grid 行，容器本身不参与网格布局） */
     var gridBlock = make('div', 's-add-grid-wrap');
     var grid = make('div', '');
     grid.setAttribute('role', 'group');
@@ -544,8 +481,6 @@
     gridBlock.appendChild(grid);
     wrap.appendChild(gridBlock);
 
-    /* 报销标记：只对支出有意义。参照钱迹/一木的做法——记账时勾一下，
-       后面在明细里按「待报销」筛出来；入账流水这一轮不生成。 */
     var reimburseBlock = make('div', 's-add-reimburse');
     var reimburseLabel = make('span', 's-add-reimburse__label', '报销');
     var reimburseHint = make('span', 's-add-reimburse__hint', '垫付的钱，之后要报回来');
@@ -558,8 +493,6 @@
     reimburseBlock.appendChild(reimburseSwitch);
     wrap.appendChild(reimburseBlock);
 
-    /* 不计收支（2.28.10，吸收 BeeCount excludeFromStats）：还贷/代付/大额一次性支出
-       照常记余额与流水，但不进预算、统计、月度解读；转账不适用（隐藏 + schema 强转 false） */
     var excludeBlock = make('div', 's-add-exclude');
     var excludeLabel = make('span', 's-add-exclude__label', '不计收支');
     var excludeHint = make('span', 's-add-exclude__hint', '只记余额，不进统计与预算');
@@ -572,7 +505,6 @@
     excludeBlock.appendChild(excludeSwitch);
     wrap.appendChild(excludeBlock);
 
-    /* 标签 */
     var tagBlock = make('div', 's-add-tags');
     var tagLabel = make('label', 's-add-tags__label', '标签');
     tagLabel.setAttribute('for', 's-add-tag-input');
@@ -589,10 +521,6 @@
     tagBlock.appendChild(tagLabel);
     tagBlock.appendChild(tagWrap);
 
-    /* ---------- 照片块（数据流 1：两个入口 + 预览条） ----------
-       两个取照 input 都必须常驻 DOM：①带 capture 的拍照入口 ②同形状但无 capture 的相册入口
-       （安卓微信里带 capture 会退化成文件系统、连相机都进不去，相册入口是兼容性必需）。
-       一律 <input type="file">，禁用 getUserMedia（阶段 4 才做）。 */
     var photoBlock = make('div', 's-add-photos');
     photoBlock.setAttribute('data-count', '0');
     var photoHead = button('s-add-photos__head', '', '添加照片');
@@ -604,13 +532,12 @@
     var photoCameraInput = make('input', 's-add-photos__file');
     photoCameraInput.type = 'file';
     photoCameraInput.setAttribute('accept', 'image/*');
-    photoCameraInput.setAttribute('capture', 'environment');   /* 拍照入口：capture="environment" */
+    photoCameraInput.setAttribute('capture', 'environment');
     photoCameraInput.id = 'xzb-photo-camera';
-    /* iOS/WebKit 实测：带 hidden / display:none 的 file input 用 .click() 打不开系统相机。
-       必须留在渲染树里（1px、opacity:0），由 <label for> 原生激活。 */
+
     photoCameraInput.setAttribute('aria-hidden', 'true');
     photoCameraInput.setAttribute('tabindex', '-1');
-    /* label 是隐藏 input 的受支持触发面（§3 数据流 1 的形状），js 触发放同一入口上 */
+
     var photoCameraLabel = make('label', 's-add-photos__pick');
     photoCameraLabel.appendChild(photoCameraInput);
     photoBlock.appendChild(photoCameraLabel);
@@ -622,7 +549,7 @@
     photoAlbumInput.id = 'xzb-photo-album';
     photoAlbumInput.setAttribute('aria-hidden', 'true');
     photoAlbumInput.setAttribute('tabindex', '-1');
-    /* 无 capture 的相册入口：与上面同形状，但绝不带 capture */
+
     var photoAlbumLabel = make('label', 's-add-photos__pick');
     photoAlbumLabel.appendChild(photoAlbumInput);
     photoBlock.appendChild(photoAlbumLabel);
@@ -643,10 +570,6 @@
     photoBlock.appendChild(photoGroupEl);
     photoGroupEl.hidden = true;
 
-    /* 照片写失败（PLAN §5 quota.enforcement）时的「重试」入口：整行可点（命中≥44 由既有样式保证），
-       样式全部复用既有类名（s-add-photos__empty / __empty-main / __empty-sub + 既有 warning 图标），
-       不新增任何 CSS 类。默认隐藏，只有本屏 attach 失败或内存里还留着 pending 时由
-       paintPendingRetryRow() 显示；不带 .s-add-photos__cell / .s-add-photos__del，故不干扰格子交互。 */
     var photoRetryRow = button('s-add-photos__empty', '', '重试保存照片');
     photoRetryRow.setAttribute('data-act', 'retry-pending');
     photoRetryRow.setAttribute('data-role', 'photo-retry');
@@ -661,13 +584,11 @@
     photoAddCell.setAttribute('data-act', 'add');
     photoAddCell.appendChild(iconNode('camera', 24));
     photoAddCell.appendChild(make('span', '', '添加'));
-    /* 第 4 格由 paintPhotoStrip 追加进宫格（clear 后重挂，不产生副本） */
 
     var photoMetaEl = make('div', 's-add-photos__meta');
     photoMetaEl.setAttribute('aria-live', 'polite');
     photoBlock.appendChild(photoMetaEl);
 
-    /* 补充信息：备注 / 报销 / 标签收进折叠区，不抢主流程 */
     var extrasBlock = make('div', 's-add-extras');
     extrasBlock.setAttribute('data-open', '0');
     var extrasHead = button('s-add-extras__head', '');
@@ -681,24 +602,19 @@
     extrasBlock.appendChild(extrasHead);
     extrasBlock.appendChild(extrasBody);
 
-    /* 版式：分段 → 摘要条 → 宫格 → 补充信息。日期/备注收进键盘上方属性横滑栏；
-       账户不在此页选择。appendChild 对已挂载节点是移动，不产生副本。 */
     wrap.appendChild(segWrap);
     wrap.appendChild(draftBar);
     wrap.appendChild(gridBlock);
-    /* 照片入口并入「备注」弹层（2026-10-27 用户要求：把拍照放进备注里面）。
-       photoBlock 只在构建期创建一次，打开备注时 appendChild 移动进去（移动不产生副本），
-       关闭后节点仍留在弹层 DOM 里，下次打开被重新移动复用。 */
+
     extrasBody.appendChild(reimburseBlock);
     extrasBody.appendChild(excludeBlock);
     extrasBody.appendChild(tagBlock);
     wrap.appendChild(extrasBlock);
 
-    /* 固定键盘区（常驻）：上下文行 → 属性横滑栏 → 数字键盘 */
     var dock = make('div', 's-add-dock');
     dock.setAttribute('data-open', '1');
     var keypadSlot = make('div', 's-add-keypad');
-    /* 键盘上下文（M3）：告诉用户正在记哪个分类/类型，并提供收起入口 */
+
     var kctx = make('div', 's-add-dock__ctx');
     var kctxText = make('span', 's-add-dock__ctx-text', '');
     kctxText.setAttribute('aria-live', 'polite');
@@ -707,8 +623,6 @@
     kctx.appendChild(kctxCollapse);
     dock.appendChild(kctx);
 
-    /* 属性横滑栏：日期 / 备注。账户不再让用户选，默认账户在内部自动落库。
-       （2.32.7：账户选择从手动记账里删掉，账户管理页和余额保留） */
     var propsRow = make('div', 's-add-props');
     propsRow.setAttribute('role', 'toolbar');
     propsRow.setAttribute('aria-label', '日期与备注');
@@ -726,15 +640,13 @@
     dock.appendChild(keypadSlot);
     root.appendChild(dock);
 
-    /* ---------- 键盘 / 视口 ---------- */
     var keypadHandle = null;
     var syncingKeypad = false;
     var replaceOnType = false;
     var reasonTimer = 0;
     var disposed = false;
     var listeners = [];
-    /* 2.36.0 按键热路径缓存：确认键节点只查一次；上下文/确认键文案/照片忙态/标题/键盘标记
-       都是「变化才写」。showReason 直接改上下文文本，会把 lastCtxText 置空，恢复时必然重写。 */
+
     var confirmKeyEl = null;
     var lastCtxText = '';
     var lastConfirmLabel = '';
@@ -744,7 +656,7 @@
     function confirmKeyNode() {
       if (confirmKeyEl && confirmKeyEl.isConnected) return confirmKeyEl;
       confirmKeyEl = keypadSlot.querySelector('[data-key="confirm"]');
-      /* 节点换了（键盘重新挂载）：文案与忙态缓存作废，下次同步必然重写 */
+
       lastConfirmLabel = '';
       lastPhotoBusy = null;
       return confirmKeyEl;
@@ -761,18 +673,17 @@
       disposed = true;
       if (reasonTimer) { global.clearTimeout(reasonTimer); reasonTimer = 0; }
       if (photoMetaTimer) { global.clearTimeout(photoMetaTimer); photoMetaTimer = 0; }
-      /* 屏内草稿随屏销毁；二进制已落库的留给 photos store（未落库的随引用一起被 GC）。
-         blob URL 一律不在这里 revoke：唯一 revoke 时机是路由销毁 XZB.UI.bloburl.releaseAll（数据流 19）。 */
+
       photoQueue.length = 0;
       for (var i = 0; i < listeners.length; i += 1) {
         var item = listeners[i];
         try {
           item.target.removeEventListener(item.type, item.handler, item.options);
-        } catch (error) { /* 忽略 */ }
+        } catch (error) {  }
       }
       listeners.length = 0;
       if (keypadHandle && typeof keypadHandle.destroy === 'function') {
-        try { keypadHandle.destroy(); } catch (error) { /* 忽略 */ }
+        try { keypadHandle.destroy(); } catch (error) {  }
       }
       keypadHandle = null;
     }
@@ -787,7 +698,6 @@
       }
     }
 
-    /* 读主题恒定 token 的字符串值（分类色要写回 DB，必须是固定色值） */
     function readTokenText(name) {
       try {
         return String(global.getComputedStyle(global.document.documentElement).getPropertyValue(name) || '').trim();
@@ -796,8 +706,6 @@
       }
     }
 
-    /* 已有金额（如从编辑页带入 28.00）时，第一次按数字/小数点直接覆盖：
-       键盘组件在满 2 位小数后不再追加，这里拦在捕获阶段先清空。 */
     listen(keypadSlot, 'click', function (event) {
       if (!replaceOnType) return;
       var node = event.target;
@@ -820,8 +728,6 @@
       }
     }, true);
 
-    /* ⑩ 监听 --kb：系统键盘弹起收起时重算，页面跟着回落。
-       2.36.0：visualViewport 的 scroll/resize 高频触发，标记没变就不读不写。 */
     function onViewportChange() {
       if (!root.isConnected) { teardown(); return; }
       var kb = readVar('--kb');
@@ -839,7 +745,6 @@
       listen(global.visualViewport, 'scroll', onViewportChange);
     }
 
-    /* ---------- 账户 / 分类取用 ---------- */
     function accountById(id) {
       for (var i = 0; i < accounts.length; i += 1) {
         if (accounts[i].id === id) return accounts[i];
@@ -856,17 +761,13 @@
       if (type === 'transfer') return [];
       var out = [];
       for (var i = 0; i < categoriesAll.length; i += 1) {
-        /* 「其他」不进宫格与选择器：它是一句话识别/导入的兜底分类，避免什么都往里扔 */
+
         if (type === 'expense' && categoriesAll[i].id === 'ca_other_expense') { continue; }
         if (categoriesAll[i].kind === type) out.push(categoriesAll[i]);
       }
       return out;
     }
 
-    /* ---------- 同步：草稿条 / 金额 ----------
-       2.36.0：按键热路径去重。每按一键都会走 syncAmount → syncDraft，旧写法无条件
-       重建分类图标 SVG、重写金额/分类文本；图标只在真的换了分类时才重建，
-       文本只在变化时才写，连续输入数字时不再产生无谓的 DOM 开销。 */
     var lastDraftIcon = '';
     var lastDraftAmtText = '';
     var lastDraftCatName = '';
@@ -885,8 +786,7 @@
         lastDraftAmtText = amtText;
         draftAmt.textContent = amtText;
       }
-      /* R6（2.46.0）：金额 48px 起步，位数多了按字符数降档（≥10 → 34px，≥13 → 26px），
-         保证长金额不被裁切；右边界始终锚定，位数增长时不抖。 */
+
       if (amtText.length !== lastDraftAmtLen) {
         lastDraftAmtLen = amtText.length;
         draftAmt.classList.toggle('is-len-2', lastDraftAmtLen >= 10 && lastDraftAmtLen < 13);
@@ -910,7 +810,6 @@
       draftCat.classList.toggle('is-active', !!category || state.type === 'transfer');
     }
 
-    /* 键盘上下文与完成键文案（M3）；确认键节点与文案同样做变化才写（2.36.0） */
     function syncKeypadContext() {
       var parts = [];
       if (state.type === 'transfer') {
@@ -941,7 +840,6 @@
       syncSaveState();
     }
 
-    /* ---------- 同步：保存条件（保存走键盘「完成」键，不再有底栏按钮） ---------- */
     function canSave() {
       var cents = amountOf(state.amountText);
       if (!(cents > 0)) return { ok: false, reason: '输入金额' };
@@ -965,10 +863,9 @@
       paintPhotoConfirm();
     }
 
-    /* 不满足保存条件时，在键盘上下文行临时提示原因，2.4s 后恢复上下文 */
     function showReason(text) {
       kctxText.textContent = String(text || '');
-      /* 上下文被原因文案顶掉：缓存作废，定时恢复时 syncKeypadContext 必然重写 */
+
       lastCtxText = null;
       kctxText.classList.add('is-warn');
       if (reasonTimer) { global.clearTimeout(reasonTimer); }
@@ -980,7 +877,6 @@
       }, 2400);
     }
 
-    /* 标题：编辑 / 记一笔 / 还款（信用卡为转入方，UI.md §6.4） */
     function baseTitle() {
       if (pickCat) return '更换种类';
       if (editing) return '编辑';
@@ -990,9 +886,9 @@
 
     function syncTitle() {
       if (!context || typeof context.setTitle !== 'function') return;
-      /* 旧屏的延迟回调不能改到新屏的标题 */
+
       if (root && typeof root.isConnected === 'boolean' && !root.isConnected) return;
-      /* 2.36.0：标题没变不重复写（每按一键都会经过这里） */
+
       var title = baseTitle();
       if (title === lastTitle) return;
       lastTitle = title;
@@ -1001,7 +897,7 @@
 
     function pulseAmount() {
       draftAmt.classList.remove('is-pulse');
-      /* 强制重排后再加类，动画才会重播 */
+
       void draftAmt.offsetWidth;
       draftAmt.classList.add('is-pulse');
       global.setTimeout(function () {
@@ -1009,7 +905,6 @@
       }, 180);
     }
 
-    /* ---------- 同步：类型 ---------- */
     function syncType() {
       for (var i = 0; i < segButtons.length; i += 1) {
         var active = segButtons[i].getAttribute('data-type') === state.type;
@@ -1030,7 +925,6 @@
       renderGrid();
     }
 
-    /* ---------- 类型切换 ---------- */
     function setType(next) {
       if (TYPE_KEYS.indexOf(next) < 0 || next === state.type) return;
       if (editing) {
@@ -1052,7 +946,6 @@
       syncAmount();
     }
 
-    /* ---------- 同步：属性栏（只保留日期/备注；账户不再让用户选） ---------- */
     function setChipLabel(chip, text) {
       var label = chip.querySelector('.s-add-props__label');
       if (label) { label.textContent = String(text); }
@@ -1064,8 +957,7 @@
       var photoCount = livePhotoItems().length;
       var chipText;
       if (noteText) {
-        /* R14（2.47.0）：不再硬截断 6 字 + 「…」，直接给全文，
-           宽度交给 CSS（.s-add-props__chip--note .s-add-props__label max-width:16em + 省略号） */
+
         chipText = '备注 ' + noteText;
       } else if (photoCount > 0) {
         chipText = '照片 ' + photoCount + ' 张';
@@ -1080,10 +972,6 @@
         : '添加备注');
     }
 
-    /* ---------- 同步：分类宫格（分组拉通） ----------
-     * 全量分类直接上屏：常用（收藏）置顶，其余按库内顺序铺开——
-     * 自建分类（管理新建 / 现成种类点选）不单独分组，自然排在全部分类的最后面。
-     * 宫格末尾保留「现成种类」折叠区与「管理」格。 */
     function favoriteIds() {
       var prefs = prefApi();
       if (!prefs || typeof prefs.get !== 'function') return [];
@@ -1116,9 +1004,9 @@
     function gridCell(category, index) {
       var cell = button('s-add-cat');
       cell.setAttribute('data-category', category.id);
-      /* 颜色跟分类走，不跟位置走：同屏顺序变了也不会串色 */
+
       cell.setAttribute('data-tone', String(toneOf(category)));
-      /* 选分类是这一屏最重的动作，震动比普通按钮重一档 */
+
       cell.setAttribute('data-haptic', 'select');
       cell.setAttribute('aria-pressed', 'false');
       var ico = make('span', 's-add-cat__ico');
@@ -1138,7 +1026,7 @@
     function renderGrid() {
       clear(grid);
       if (state.type === 'transfer') return;
-      /* 分类拉通：三组全量上屏，不用再点「全部」 */
+
       var groups = mainCategoryGroups(state.type);
       for (var gi = 0; gi < groups.length; gi += 1) {
         var group = groups[gi];
@@ -1160,9 +1048,6 @@
       syncGridActive();
     }
 
-    /* ---------- 现成种类（两级：大类九宫格 → 锚定大类的细分弹层） ----------
-     * 点「现成种类」先出大类；点大类，细分弹层从该图标位置弹出（非底部弹层），
-     * 点一个立即建同名分类并选中（落库永久保存）。与已有分类同名的预设不再出现。 */
     var presetPopGroup = -1;
     var presetPopNode = null;
 
@@ -1241,8 +1126,6 @@
       if (rerender) { renderGrid(); }
     }
 
-    /* 锚定定位：弹层挂在 gridBlock（relative）内，默认从大类图标下方弹出、箭头指向图标；
-     * 视口放不下翻到上方。页面滚动时随内容一起走（absolute 随文档流）。 */
     function positionPresetPop(pop, anchorCell) {
       var gRect = gridBlock.getBoundingClientRect();
       var cRect = anchorCell.getBoundingClientRect();
@@ -1279,7 +1162,7 @@
         event.stopPropagation();
         commitNewCategory({ name: preset.name, icon: preset.key, kind: state.type, tone: 0 }).then(function (res) {
           if (!res || !res.ok) {
-            /* 同名竞态（连点/刚建过）：直接选中已有同名分类，不打断记账 */
+
             var poolNow = categoriesFor(state.type);
             for (var i = 0; i < poolNow.length; i += 1) {
               if (poolNow[i].name === preset.name) {
@@ -1299,7 +1182,7 @@
             state.categoryId = res.id;
             state.categoryTouched = true;
           }
-          /* 不整屏重绘（会拆掉弹层）：原地同步草稿条，关弹层时 renderGrid 统一去重 */
+
           syncAmount();
           cell.classList.add('is-added');
           cell.setAttribute('aria-disabled', 'true');
@@ -1309,7 +1192,6 @@
       return cell;
     }
 
-    /* 宫格末尾：「现成种类」折叠开关 + 「管理」格（纯定义入口） */
     function appendGridTail() {
       var tail = make('div', 's-add-grid');
       var presetBtn = button('s-add-cat s-add-cat--all', '');
@@ -1357,7 +1239,7 @@
       state.categoryTouched = true;
       renderGrid();
       syncAmount();
-      /* pick=cat：选中即保存（鲨鱼记账交互）；点当前种类视为取消，直接返回 */
+
       if (pickCat) {
         if (String(id) === String(editing.categoryId)) { goBack(); return; }
         pickSaveName = String(category.name || '');
@@ -1365,9 +1247,6 @@
       }
     }
 
-    /* ---------- 「全部」分类底部面板（N1） ----------
-     * 搜索 + 支出/收入过滤 + 常用/系统/自定义分组；选中即关面板、更新草稿条并弹键盘。
-     * 打开时先刷新一次分类快照，保证屏内新建/删除过的自定义分类立即看得到。 */
     function openAllCategories() {
       var sheet = ui('sheet');
       if (!sheet || typeof sheet.open !== 'function') {
@@ -1422,7 +1301,7 @@
           });
           listBox.appendChild(gridNode);
         }
-        /* 与主宫格同构：常用置顶，其余（系统在前、自建在后）不分组铺开 */
+
         section('常用', pool.filter(isFav));
         section('', pool.filter(function (c) { return !isFav(c); }));
         paintPresetGroups(pool);
@@ -1432,9 +1311,6 @@
         }
       }
 
-      /* ---------- 现成种类（图标库一键添加） ----------
-       * 把 XZB.ui.icons 里自带中文名的预设按组摆进面板；点一下即建成同名分类并选中记账，
-       * 与当前类型已有分类同名的自动隐藏（说明已经建过，去「自定义分类」组用它）。 */
       function paintPresetGroups(pool) {
         var iconsApi = ui('icons');
         if (!iconsApi || typeof iconsApi.groups !== 'function' || typeof iconsApi.labelOf !== 'function') { return; }
@@ -1477,7 +1353,7 @@
       function addPresetCategory(preset) {
         commitNewCategory({ name: preset.name, icon: preset.key, kind: panelKind, tone: 0 }).then(function (res) {
           if (!res || !res.ok) {
-            /* 同名竞态（连点/刚建过）：直接选中已有同名分类，不打断记账 */
+
             var poolNow = categoriesFor(panelKind);
             for (var i = 0; i < poolNow.length; i += 1) {
               if (poolNow[i].name === preset.name) {
@@ -1515,7 +1391,7 @@
           var target = categoryById(category.id);
           if (!target) return;
           if (target.kind !== state.type) {
-            if (editing) return; /* 编辑模式锁类型，跨类型分类不响应 */
+            if (editing) return;
             setType(target.kind);
           }
           setCategory(target.id);
@@ -1548,7 +1424,6 @@
       });
     }
 
-    /* ---------- 同步：日期（属性栏 chip 承载，今天/昨天快捷项进日历 sheet） ---------- */
     function syncDate() {
       setChipLabel(dateChip, dates.formatHuman(state.date));
     }
@@ -1575,7 +1450,6 @@
         return cursor.year + '-' + (cursor.month < 10 ? '0' + cursor.month : String(cursor.month)) + '-01';
       }
 
-      /* 日期快捷档位：今天/昨天/前天。sheet 页脚不再重复同样三个按钮，快捷入口只有一个 */
       var QUICK_DATES = [['今天', 0], ['昨天', -1], ['前天', -2]];
 
       function paint() {
@@ -1682,20 +1556,9 @@
       });
     }
 
-    /* ---------- 自定义分类（宫格「管理」格的面板，纯定义入口：新建/删除，不选分类记账） ----------
-     * 在这里新建的分类永久保存，排在「全部」分类的最后面（sort 仍按 maxSort+10），
-     * 主宫格不再展示自定义分类；选中一律去「全部」面板。
-     * 删除沿用设置页的 applyCategoryDelete：存量流水自动归到「其他」。
-     *
-     * 2.6：图标候选换成专属库（8 组 × 12 枚，与系统分类零交集），
-     * 选择器与设置页共用 XZB.ui.iconPicker；颜色也给用户自己选，不再自动轮换。
-     */
-    /* 分类色写回 DB 必须是固定值（读 --cat-N 会随主题翻转，深色下保存一次就漂色），
-       所以这里只列主题恒定 token 名，色值的单一真源在 tokens.css 的 --cat-raw-1..12 */
     var CAT_PALETTE = ['--cat-raw-1', '--cat-raw-2', '--cat-raw-3', '--cat-raw-4', '--cat-raw-5', '--cat-raw-6',
       '--cat-raw-7', '--cat-raw-8', '--cat-raw-9', '--cat-raw-10', '--cat-raw-11', '--cat-raw-12'];
-    /* 色板档位类名：与 add.css 的 .s-add-quick__swatch--N 一一对应，逐字列出，
-       便于「JS 用到的类都在 CSS 里定义」这条静态自检逐名核对 */
+
     var TONE_CLASSES = ['s-add-quick__swatch--1', 's-add-quick__swatch--2', 's-add-quick__swatch--3',
       's-add-quick__swatch--4', 's-add-quick__swatch--5', 's-add-quick__swatch--6',
       's-add-quick__swatch--7', 's-add-quick__swatch--8', 's-add-quick__swatch--9',
@@ -1723,7 +1586,6 @@
       prefs.set(RECENT_ICON_PREF, list.slice(0, 12));
     }
 
-    /* 屏幕层统一走 commit 兜底链（与 attemptSave 同款）：router ctx 可能不带 commit */
     function quickCommit(mutator, options) {
       var commit = context.commit || (app && app.commit ? app.commit : null);
       if (typeof commit !== 'function') {
@@ -1732,17 +1594,12 @@
       return commit(mutator, options);
     }
 
-    /* 屏内「管理」面板新建/删除分类后，进屏时的分类快照（categoriesAll）已过期——
-     * 「全部」面板、宫格与 categoryById 都吃这份快照，不刷新就会「管理里有、全部里没有」。
-     * 从 app.db() 取最新分类重建快照（与 openQuickItems 的 freshCategories 同源）。 */
     function refreshCategoriesFromDb() {
       var source = app && typeof app.db === 'function' ? app.db() : null;
       if (!source || !Array.isArray(source.categories)) return;
       categoriesAll = liveCategories(source.categories);
     }
 
-    /* 新建自定义分类的共享提交链：管理面板的表单与「全部」面板的「现成种类」都走这里。
-     * input: { name, icon, kind, tone }；成功时 res.id 为新分类 id（落库即永久保存）。 */
     function commitNewCategory(input) {
       var name = String(input.name || '').trim().slice(0, 8);
       var kind = input.kind === 'income' ? 'income' : 'expense';
@@ -1863,7 +1720,7 @@
             return;
           }
           refreshCategoriesFromDb();
-          /* 删掉的正好是当前选中的分类：回退到该类型的默认分类，草稿条同步 */
+
           if (String(state.categoryId) === String(category.id)) {
             state.categoryId = defaultCategoryId(state.type, categoriesAll, settings);
           }
@@ -1990,10 +1847,6 @@
       });
     }
 
-    /* ---------- 同步：最近使用 ----------
-     * 存「分类 + 账户」组合（A7：chip 显示「餐饮 · 微信」，点一下两者都回填）。
-     * 旧版只存分类 id 的 recentCategories 仍兼容读取。
-     */
     function prefApi() {
       return context.prefs || (app && app.prefs ? app.prefs : null);
     }
@@ -2022,7 +1875,6 @@
       return out;
     }
 
-    /* ---------- 备注（属性栏 chip + sheet 编辑，页面不再常驻输入框） ---------- */
     function syncNote() {
       syncProps();
     }
@@ -2059,12 +1911,10 @@
       });
       holder.appendChild(input);
       holder.appendChild(count);
-      /* 照片并入备注弹层：同一个 sheet 里既写备注也加图（用户 2026-10-27 要求）。
-         photoBlock 是构建期就建好的活节点，这里 appendChild 是移动，监听器与状态全部沿用。 */
+
       var photoSection = make('div', 's-add-notesheet__photos');
       photoSection.appendChild(make('span', 's-add-notesheet__photos-title', '照片 · 张数不限'));
-      /* 取照入口直接常驻在备注弹层里：只有 label[for] 才能真正触发 iOS 的系统选择器；
-         不再用「添加照片」二次浮层（第二个 sheet 会把当前备注弹层顶掉，真机上等于点不动）。 */
+
       photoBlock.classList.add('s-add-photos--embedded');
       var picks = make('div', 's-add-notesheet__picks');
       var camPick = make('label', 's-add-notesheet__pick');
@@ -2089,16 +1939,14 @@
           { label: '完成', kind: 'primary', onClick: commit }
         ]
       });
-      /* 2.36.0：打开即聚焦输入框，光标落在文末便于续写。focus 必须同步发生在
-         点击手势内（sheet.open 是同步挂载），iOS 才会顺势带起系统键盘，省一次点按。 */
+
       try {
         input.focus({ preventScroll: true });
         var caret = String(input.value || '').length;
         if (typeof input.setSelectionRange === 'function') input.setSelectionRange(caret, caret);
-      } catch (error) { /* 聚焦失败不影响手动点按输入 */ }
+      } catch (error) {  }
     }
 
-    /* ---------- 同步：标签 ---------- */
     function syncTags() {
       var chips = tagWrap.querySelectorAll('[data-tag]');
       for (var i = 0; i < chips.length; i += 1) tagWrap.removeChild(chips[i]);
@@ -2107,7 +1955,7 @@
         chip.setAttribute('data-tag', state.tags[t]);
         chip.appendChild(make('span', 's-add-tag__text', '#' + state.tags[t]));
         var close = button('s-add-tag__x', null, '删除标签 ' + state.tags[t]);
-        /* 2.47.1：× 字符换成注册表 close 图标——字形随系统字体漂移，图标与全站同一套线宽 */
+
         var closeIcon = iconNode('close', 14);
         if (closeIcon) { close.appendChild(closeIcon); } else { close.textContent = '×'; }
         close.setAttribute('data-remove', state.tags[t]);
@@ -2142,7 +1990,6 @@
       syncTags();
     }
 
-    /* ---------- 键盘 ---------- */
     function ensureKeypad() {
       if (keypadHandle) return keypadHandle;
       var keypad = ui('keypad');
@@ -2165,7 +2012,7 @@
               state.amountText = String(keypadHandle.value() || '');
             }
             syncAmount();
-            /* UI.md §6.4：键盘「完成」等同保存；条件不满足时留在键盘里给原因 */
+
             if (canSave().ok) {
               attemptSave();
             } else {
@@ -2194,7 +2041,7 @@
     }
 
     function openKeypad() {
-      if (pickCat) return; /* 直选模式不需要键盘：选分类即保存返回 */
+      if (pickCat) return;
       if (state.keypadOpen) return;
       var handle = ensureKeypad();
       if (!handle) {
@@ -2222,30 +2069,20 @@
       if (typeof keypadSlot.blur === 'function') keypadSlot.blur();
     }
 
-    /* ============================================================
-       照片块接线（PLAN §3 数据流 1/2/4/5/5b/6/7/8/9/10/14；UI.md §2.1–§2.3）
-       - 屏内暂存 state.pendingPhotos（既有项在前、新增项在后）；二进制只进 photos objectStore，
-         且只经 XZB.app.photos 门面读写（屏幕层不碰 XZB.Core.store.*，也不碰 indexedDB）。
-       - 保存顺序不可颠倒（§1.5 裁决 3）：commit 写引用 → attach 写二进制并追加引用 →
-         任一步失败由门面补偿（还原 photoIds / 物理回滚二进制），整笔记账照常成功。
-       - blob URL 只在 XZB.UI.bloburl 注册表创建；revoke 的唯一时机是路由销毁 releaseAll（数据流 19），
-         屏幕层不自行 revoke —— 组件卸载即 revoke 会让来回切页白图（§2.6 已否决）。
-       ============================================================ */
-    var photoSeq;                /* 只声明不赋值：:420 的 preloadExistingPhotos() 早于本行执行，在此赋 0 会重置已用序号；初始化见 nativePhotoId()（D-1417） */
-    var photoQueue = [];        /* 串行压缩队列：同刻只跑一张（PH-PERF-4） */
+    var photoSeq;
+    var photoQueue = [];
     var photoWorking = false;
     var photoMetaTimer = 0;
-    /* 照片待重试入口的状态：都是本屏闭包内的临时标记，不落库、不跨页（pending 本身只活在
-       XZB.app.photos 的内存里，见 app.js:1098） */
-    var pendingRetryCount = 0;      /* 文案里的数字：本屏失败批次张数，或 pendingCount() 的读数 */
-    var pendingRetryBusy = false;   /* 重试在途：连点不重复触发 */
-    var committedId = '';           /* 本屏已提交成功的流水 id（非编辑模式防重复建账的护栏） */
+
+    var pendingRetryCount = 0;
+    var pendingRetryBusy = false;
+    var committedId = '';
 
     function photoStore() {
       return core('photos');
     }
     function photoFacade() {
-      /* PLAN §9.4-3：屏幕层只经 XZB.app.photos 门面读写（不碰 XZB.Core.store.*、不碰 indexedDB） */
+
       var app = appApi();
       var api = app && app.photos ? app.photos : null;
       return api && typeof api.attach === 'function' ? api : null;
@@ -2269,7 +2106,7 @@
       }
       return null;
     }
-    /* 等待/处理中的格子不算可保存：commit 前必须让引用集合稳定（UI.md §2.3 面 2） */
+
     function photoBusy() {
       var list = livePhotoItems();
       for (var i = 0; i < list.length; i += 1) {
@@ -2296,8 +2133,7 @@
     function removedPhotoIds() {
       return removedExistingIds(payloadPhotoIds(editing), keptExistingIds());
     }
-    /* 写进交易的引用（裁决 14 前半段：既有未移除项，原序、去重、截断到上限；
-       SPEC A30：已确认悬空的引用在写入侧自愈剔除，不写回） */
+
     function mergedExistingIds() {
       return mergePhotoIds({
         existingIds: selfHealedExistingIds(editing, state.pendingPhotos),
@@ -2306,7 +2142,7 @@
         limit: photoLimit()
       });
     }
-    /* 本次保存后的最终引用（含新增项；attach 会把它们按序追加，同一口径可自检） */
+
     function finalPhotoIds() {
       return mergePhotoIds({
         existingIds: selfHealedExistingIds(editing, state.pendingPhotos),
@@ -2315,11 +2151,7 @@
         limit: photoLimit()
       });
     }
-    /* 预览条用**缩略图** URL。键必须是 `${photoId}:thumb`：同一张照片的「缩略图」与「原图」
-       是两个不同的 blob URL 键。若两者共用 item.id，bloburl 的「同一 id 恒返回同一 URL」
-       会让查看器拿到预览条先注册的那张 320px 缩略图 —— 点开大图就是糊的小图（真机实测的
-       「点击照片不是全屏打开 / 画质太低」根因）。add.js 从不单独 revoke，路由销毁 releaseAll 全清。 */
-    /* 键只由 ui/blob-url.js 的 thumbKey / fullKey 构造（本文件不定义后缀表，也不拿裸 id 当键）。 */
+
     function photoUrlOf(item) {
       var bloburl = ui('bloburl');
       if (!item || !isPhotoId(item.id)) return '';
@@ -2328,8 +2160,7 @@
       var blob = item.thumbBlob || item.fullBlob;
       return blob ? bloburl.urlOf(bloburl.thumbKey(item.id), blob) : '';
     }
-    /* 全屏查看器用**原图** URL（`${photoId}:full`）：keepOriginal 下 fullBlob === 手机相册原始文件，
-       零重编码 ⇒ 放到全屏也是相册原画质，绝不用缩略图放大冒充。 */
+
     function photoFullUrlOf(item) {
       var bloburl = ui('bloburl');
       if (!item || !isPhotoId(item.id)) return '';
@@ -2347,7 +2178,7 @@
       return (n / (1024 * 1024)).toFixed(1) + ' MB';
     }
     function nativePhotoId() {
-      if (typeof photoSeq !== 'number' || !isFinite(photoSeq) || photoSeq < 0) photoSeq = 0;  /* 自初始化，见 DECISIONS D-1417 */
+      if (typeof photoSeq !== 'number' || !isFinite(photoSeq) || photoSeq < 0) photoSeq = 0;
       photoSeq += 1;
       return 'p' + photoSeq;
     }
@@ -2370,7 +2201,6 @@
       };
     }
 
-    /* 数据流 5b：重入编辑页先重置为空，再按 tx.photoIds 原序预载（读回失败按 MESSAGES 文案提示） */
     function preloadExistingPhotos() {
       state.pendingPhotos = [];
       var ids = payloadPhotoIds(editing);
@@ -2406,8 +2236,7 @@
           var rec = records[j] || null;
           if (!target) continue;
           if (!rec) {
-            /* 确认悬空的引用（快照/回滚后记录已被物理删除）：读取侧按「无图」降级渲染；
-               写入侧由 danglingExistingIds() 在保存时自愈剔除（SPEC A30），不写回引用、不报错 */
+
             target.phase = 'error';
             target.missing = true;
             target.error = '照片读取失败，请重试';
@@ -2427,7 +2256,6 @@
       });
     }
 
-    /* 串行压缩：一次一张（PH-PERF-4） */
     function enqueuePhotos(items) {
       var i;
       for (i = 0; i < items.length; i += 1) {
@@ -2499,7 +2327,7 @@
     function retryPhotoItem(item) {
       if (!item) return;
       if (item.existing) {
-        /* 既有项没有二进制在手：重走读回（数据流 5b） */
+
         var facade = photoFacade();
         if (!facade || typeof facade.get !== 'function') return;
         item.phase = 'wait';
@@ -2535,7 +2363,7 @@
     function removePhotoItem(item) {
       if (!item) return;
       if (item.existing) {
-        item.removed = true;      /* 只在屏内标记；commit 成功后才物理删（数据流 14） */
+        item.removed = true;
       } else {
         item.removed = true;
         var at = photoQueue.indexOf(item);
@@ -2545,7 +2373,6 @@
       pumpPhotoQueue();
     }
 
-    /* 数据流 1：两个入口（拍照带 capture / 相册不带）共用一次选择处理 */
     function pickPhotoFiles(files) {
       var list = [];
       var i;
@@ -2554,7 +2381,7 @@
         if (!file || typeof file.size !== 'number') continue;
         list.push(file);
       }
-      if (!list.length) return;            /* 取消选图：不产生任何提示（UI.md §6-11） */
+      if (!list.length) return;
       var room = photoLimit() - livePhotoItems().length;
       if (room <= 0) {
         showToast(messageOf('E_TX_PHOTO'), { type: 'warning' });
@@ -2565,14 +2392,14 @@
       var items = [];
       for (i = 0; i < accepted.length; i += 1) items.push(newPhotoItem(accepted[i]));
       for (i = 0; i < items.length; i += 1) state.pendingPhotos.push(items[i]);
-      setExtrasOpen(true);                 /* 刚加入的格子要看得见 */
+      setExtrasOpen(true);
       enqueuePhotos(items);
     }
     function openPhotoPicker(input) {
       if (!input || typeof input.click !== 'function') return;
       try {
         input.click();
-      } catch (error) { /* 用户代理拒绝程序化打开时静默（不弹二次入口） */ }
+      } catch (error) {  }
     }
     var activePhotoSheet = null;
     function closeActivePhotoSheet() {
@@ -2587,8 +2414,7 @@
         showToast('当前环境不支持选择照片', { type: 'warning' });
         return;
       }
-      /* 行内不加图标：U30 的 .s-add-photos-sheet__row 是「主文案 + 副文案」两行版式，
-         塞图标会破坏既定视觉（UI.md §2.1.3 的图标列由 U30 决定），故只做文案与命中区。 */
+
       var holder = make('div', 's-add-photos-sheet');
       var cameraRow = make('label', 's-add-photos-sheet__row');
       cameraRow.setAttribute('for', 'xzb-photo-camera');
@@ -2613,8 +2439,7 @@
         content: holder,
         dismissible: true
       });
-      /* 不在这里 close：label 的默认行为是「激活关联 input」，同步移除 label 节点
-         在 iOS 上会把这次激活一起打断。改由文件选择结束后（change）再关 sheet。 */
+
       handle = handle || null;
       activePhotoSheet = handle;
     }
@@ -2626,7 +2451,6 @@
       openAddPhotoSheet();
     }
 
-    /* ---------- 预览条渲染 ---------- */
     function photoCellNode(item, index, total) {
       var stateName = item.phase === 'done' || item.phase === 'busy' || item.phase === 'error'
         ? item.phase
@@ -2638,8 +2462,7 @@
         var img = make('img', 's-add-photos__img');
         img.alt = '';
         img.setAttribute('draggable', 'false');
-        /* 张数不限 ⇒ 预览条可能一次挂几十上百张缩略图：懒解码 + 异步解码，
-           只给视口内的格子分配位图，滚动时按需再解，避免一次选 100 张就白屏/OOM。 */
+
         img.setAttribute('loading', 'lazy');
         img.setAttribute('decoding', 'async');
         var url = photoUrlOf(item);
@@ -2656,7 +2479,7 @@
       if (text) {
         var stateEl = make('span', 's-add-photos__state', text);
         stateEl.setAttribute('aria-live', 'polite');
-        /* 圆环在正中，文案落在它正下方，不与圆环重叠（UI.md §2.8） */
+
         if (stateName === 'busy') stateEl.style.top = 'calc(50% + 16px)';
         cell.appendChild(stateEl);
       }
@@ -2705,9 +2528,7 @@
       }
       photoMetaEl.textContent = text;
     }
-    /* 保存键的「照片未就绪」禁用态：canSave() 判定逻辑一字不动（裁决 13），
-       只在渲染层表达「现在按不了」，并在按下时给原因。
-       2.36.0：复用缓存的确认键节点，忙态没变不重复写属性。 */
+
     function paintPhotoConfirm() {
       var confirmKey = confirmKeyNode();
       if (!confirmKey) return;
@@ -2734,22 +2555,13 @@
         photoGridEl.appendChild(photoCellNode(list[i], i + 1, list.length));
       }
       var full = list.length >= limit;
-      /* 用 aria-disabled 而非 disabled：满了还要能接住点击并提示（UI.md §2.3） */
+
       photoAddCell.setAttribute('aria-disabled', full ? 'true' : 'false');
       photoGridEl.appendChild(photoAddCell);
       renderPhotoMeta();
       paintPhotoConfirm();
     }
 
-    /* ---------- 照片写失败后的「重试」入口（PLAN §5 quota.enforcement / PLAN §9.4-10） ----------
-       契约：photoPut 失败不改动 state；若流水已提交（照片写在其后），界面走「照片未能保存，
-       这笔记账已保存」+ 预览条保留 + XZB.app.photos.retryPending()。这里只做界面侧接线：
-       1) 失败批次张数只用于文案里的数字，不参与任何写入决策；
-       2) pending 的保留/清除永远由门面（rememberPending/forgetPending）说了算；
-       3) 入口绝不 goBack，预览条（state.pendingPhotos 的实体）一个字不动。 */
-
-    /* 失败批次张数：与 finishPhotoWrites 交给 attach 的口径一致（新增项、未移除、有二进制、
-       且落在最终引用里） */
     function pendingBatchCount() {
       var wanted = finalPhotoIds();
       var n = 0;
@@ -2777,8 +2589,6 @@
       }
     }
 
-    /* pendingCount() → {ok:true, count}（app.js:1524/1691）。collapsed=false 时只在 count>0
-       才摆出入口；collapsed=true 时 count=0 会收起入口（重试成功/待重试已清空的收敛态）。 */
     function refreshPendingRetryRow(collapseWhenZero) {
       var app = appApi();
       var photos = app && app.photos ? app.photos : null;
@@ -2796,15 +2606,10 @@
           paintPendingRetryRow();
         }
       }, function () {
-        /* 计数拿不到就不摆入口：绝不因为一个只读查询影响记账主流程 */
+
       });
     }
 
-    /* 「重试」→ XZB.app.photos.retryPending()（PLAN §9.4-10 的唯一接线点）。
-       返回结构见 app.js:1530-1578：全部成功 {ok:true, ids:[…]}；任一失败（含部分成功，成功组
-       的 pending 已被 forgetPending 就地清掉）⇒ {ok:false, code, message, retryable:true}。
-       成功：清 pending 标记、预览条恢复正常态，这一笔（记账+照片）已全部落库 ⇒ 回列表；
-       失败/部分失败：预览条与入口保留，数字按 pendingCount() 复核后的剩余张数刷新。 */
     function retryPendingPhotos() {
       if (pendingRetryBusy || disposed) return;
       var app = appApi();
@@ -2834,7 +2639,6 @@
       });
     }
 
-    /* ---------- 预览条交互 ---------- */
     listen(photoBlock, 'click', function (event) {
       var target = event.target;
       if (!target || !target.closest) return;
@@ -2863,8 +2667,6 @@
       else if (kind === 'add') onPhotoAddTap();
     });
 
-    /* 数据流 6：查看器里的删除只改 state.pendingPhotos（不落库、不给撤销条；
-       移除的既有项在 commit 成功后才由 finishPhotoWrites 物理删） */
     function onViewerDelete(photoId) {
       var item = photoItemById(photoId);
       if (!item) {
@@ -2884,7 +2686,7 @@
         if (list[i].key === item.key) index = items.length;
         items.push({
           id: list[i].id,
-          url: photoFullUrlOf(list[i]),          /* 全屏看原图（不是 320px 缩略图） */
+          url: photoFullUrlOf(list[i]),
           compressed: list[i].compressed !== false,
           bytes: list[i].bytes || 0
         });
@@ -2898,8 +2700,6 @@
       });
     }
 
-    /* 数据流 8/9/10：二进制写在其后（attach = 写二进制 + 按序追加引用，任一步失败由门面补偿）；
-       照片失败不回滚记账（SPEC A13）。数据流 14：被移除的既有项在 commit 成功后才物理删。 */
     function finishPhotoWrites(entity) {
       var facade = photoFacade();
       var removedIds = removedPhotoIds();
@@ -2921,9 +2721,7 @@
       }
       return facade.attach({ txId: entity.id, records: records }).then(function (result) {
         if (!result || result.ok !== true) {
-          /* 数据流 9（PLAN §1.5 裁决 3）：attach 内部已把该 tx 的 photoIds 补偿回写为写前值
-             （app.js photosAttach 的 withoutIds 回退分支）⇒ 不产生悬空引用；这里只把失败态
-             结构化交给保存流程，由它给用户错误码文案，记账本身照常成功（SPEC A13 / A23）。 */
+
           return {
             ok: false,
             phase: 'attach-failed',
@@ -2939,11 +2737,10 @@
       });
     }
 
-    /* 预载已在 DOM 之前发起（数据流 5b，见「照片预载」）；这里只补首帧渲染与入口接线 */
     listen(photoCameraInput, 'change', function () {
       closeActivePhotoSheet();
       var picked = photoCameraInput.files ? Array.prototype.slice.call(photoCameraInput.files) : [];
-      photoCameraInput.value = '';        /* 先清空：同一张重选也能触发 change */
+      photoCameraInput.value = '';
       pickPhotoFiles(picked);
     });
     listen(photoAlbumInput, 'change', function () {
@@ -2953,11 +2750,9 @@
       pickPhotoFiles(picked);
     });
     paintPhotoStrip();
-    /* 数据流 10 / PLAN §9.4-10：本屏不是 attach 失败现场，但内存里可能还留着上次失败的 pending
-       （pending 只在 app.js 内存里、不落库）⇒ 按 pendingCount() 的数量把「重试」入口摆出来 */
+
     refreshPendingRetryRow(false);
 
-    /* ---------- 保存 ---------- */
     function buildEntity() {
       var amountCents = amountOf(state.amountText);
       var source = editing && editing.source ? editing.source : 'manual';
@@ -2981,7 +2776,7 @@
           : null,
         recurringId: editing && editing.recurringId ? editing.recurringId : null,
         periodKey: editing && editing.periodKey ? editing.periodKey : null,
-        /* 数据流 7：先提交引用（既有未移除项，原序）；新增项由 attach 在二进制写成功后按序追加 */
+
         photoIds: mergedExistingIds(),
         deleted: false
       };
@@ -3020,13 +2815,13 @@
           next.push(pairs[i]);
         }
         prefs.set('recentPairs', next);
-        /* 兼容旧读取方：同时维护只含分类 id 的列表 */
+
         var ids = [];
         for (var j = 0; j < next.length; j += 1) {
           if (ids.indexOf(next[j].categoryId) < 0) ids.push(next[j].categoryId);
         }
         prefs.set('recentCategories', ids);
-      } catch (error) { /* 偏好写入失败不影响记账 */ }
+      } catch (error) {  }
     }
 
     function goBack() {
@@ -3039,16 +2834,14 @@
 
     function attemptSave() {
       if (state.busy) return;
-      /* 本屏这一笔已经提交成功（照片写失败后留在本页的现场）：非编辑模式再走一次保存会用新 id
-         建出第二条一模一样的流水（buildEntity 的 create 分支）⇒ 挡住，唯一出口是「重试」或返回。
-         文案仍取 MESSAGES.E_PHOTO_WRITE（这笔记账确实已保存），数字即待重试张数。 */
+
       if (committedId && !editing) {
         showToast(pendingRetryCount > 0 ? pendingRetryText(pendingRetryCount) : '已记一笔',
           { type: pendingRetryCount > 0 ? 'danger' : 'success' });
         return;
       }
       if (photoBusy()) {
-        /* 引用集合未稳定（还在压缩/排队）：不 commit（UI.md §2.3 面 2 / 数据流 7） */
+
         showReason('照片处理中，稍候可保存');
         photoMetaEl.textContent = '照片处理中，稍候可保存';
         if (photoMetaTimer) global.clearTimeout(photoMetaTimer);
@@ -3097,23 +2890,17 @@
           return;
         }
         rememberPrefs(entity);
-        /* 记账已落库；照片二进制写在其后，失败不回滚记账（SPEC A13 / 数据流 8-10/14）。
-           同时记下「本屏这一笔已提交」：非编辑模式下 buildEntity 的 create 分支会用新 id 再建
-           一条，所以照片失败留在本页时必须靠它挡住重复提交。 */
+
         if (!editing) committedId = entity.id;
         Promise.resolve(finishPhotoWrites(entity)).then(function (photoDone) {
           if (disposed) return;
           if (!photoDone || photoDone.ok !== true) {
-            /* 数据流 9（§1.5 裁决 3）：attach 失败 ⇒ 引用侧由 attach 内部补偿回写为写前值，
-               记账照常成功、不产生悬空引用；失败批次留在 pending 可重试 */
+
             var retryable = !!(photoDone && (photoDone.phase === 'attach-failed'
               || photoDone.retryable === true));
             var failText = messageOf(photoDone && photoDone.code, messageOf('E_PHOTO_WRITE'));
             if (retryable) {
-              /* PLAN §5 quota.enforcement（PLAN.md:383）：流水已提交而照片写失败 ⇒
-                 留在记账页、不 goBack；屏内草稿 state.pendingPhotos 原样保留（预览条缩略图
-                 不消失、进 pending 的入口随之可见），只多一条「重试」入口；
-                 点它走 XZB.app.photos.retryPending()（PLAN §9.4-10 验收项 10）。 */
+
               pendingRetryCount = pendingBatchCount() || 1;
               paintPendingRetryRow();
               showToast(failText, { type: 'danger' });
@@ -3123,11 +2910,7 @@
             goBack();
             return;
           }
-          /* 俏皮点评（2.25.0 由 2.24.3 合并）：成功文案后追加一条 ≤40 字的场景调侃；
-             取不到就退回原文案，主流程零影响。
-             2.36.0：成功提示带「再记一笔」动作（toast action 窗口 5s）——默认仍回上一页，
-             连着记账时点一下直接进新的记一笔，不用回首页再点进来。 */
-          /* pick=cat：成功文案报新种类名，不带「再记一笔」动作 */
+
           if (pickSaveName) {
             showToast('种类已改为「' + pickSaveName + '」', { type: 'success' });
             goBack();
@@ -3138,15 +2921,14 @@
           if (XZB.router && typeof XZB.router.go === 'function') {
             successOpts.action = {
               label: '再记一笔',
-              /* 本轮 R3：沿用本条日期与收支类型；金额/备注/标签/照片/报销清空由新建页初值保证 */
+
               onClick: function () { XZB.router.go(repeatHash(entity)); }
             };
           }
           showToast(quip ? '已记一笔 · ' + quip : '已记一笔', successOpts);
           goBack();
         }, function () {
-          /* 门面自身不 reject（app.js 的 callPhotoStore 已兜底），这里是最后一道兜底：
-             同样按照片写失败处理 —— 留在页面、保留预览条与「重试」入口，草稿一个字不丢 */
+
           if (disposed) return;
           pendingRetryCount = pendingBatchCount() || 1;
           paintPendingRetryRow();
@@ -3159,7 +2941,6 @@
       });
     }
 
-    /* ---------- 删除（编辑模式） ---------- */
     function attemptDelete() {
       if (!editing || state.busy) return;
       var sheet = ui('sheet');
@@ -3223,10 +3004,6 @@
       });
     }
 
-    /* ============================================================
-       事件绑定
-       ============================================================ */
-    /* 分段 */
     for (var s = 0; s < segButtons.length; s += 1) {
       (function (node) {
         node.addEventListener('click', function () {
@@ -3235,7 +3012,6 @@
       }(segButtons[s]));
     }
 
-    /* 摘要条：金额展开键盘、分类开「全部」 */
     draftAmt.addEventListener('click', function () {
       openKeypad();
     });
@@ -3246,11 +3022,9 @@
       closeKeypad();
     });
 
-    /* 属性横滑栏：日期 / 备注 chip */
     dateChip.addEventListener('click', openCalendar);
     noteChip.addEventListener('click', openNoteSheet);
 
-    /* 补充信息折叠 */
     function setExtrasOpen(open) {
       extrasBlock.setAttribute('data-open', open ? '1' : '0');
       extrasHead.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -3259,8 +3033,6 @@
       setExtrasOpen(extrasBlock.getAttribute('data-open') !== '1');
     });
 
-    /* 分类宫格：点击选中。2.37.0 起长按不再跳分类管理（用户要求）——
-       长按后松开即正常选中；管理入口保留在宫格「管理」格与「全部」面板的「管理分类」按钮。 */
     grid.addEventListener('click', function (event) {
       var target = event.target;
       if (!target || !target.closest) return;
@@ -3275,7 +3047,6 @@
       openKeypad();
     });
 
-    /* 现成种类弹层：点弹层与大类格以外的空白即收起（listen 随屏销毁自动解绑） */
     listen(global.document, 'click', function (event) {
       if (presetPopGroup < 0 || !presetPopNode) { return; }
       var t = event.target;
@@ -3301,7 +3072,6 @@
       excludeSwitch.setAttribute('aria-checked', state.excludeStats ? 'true' : 'false');
     });
 
-    /* 标签 */
     tagInput.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' || event.key === ' ' || event.key === ',' || event.key === '，') {
         event.preventDefault();
@@ -3327,10 +3097,8 @@
       removeTag(close.getAttribute('data-remove'));
     });
 
-    /* 删除（编辑模式，段控行右侧）；保存由键盘「完成」键承担 */
     delBtn.addEventListener('click', attemptDelete);
 
-    /* 硬件键盘：数字/小数点/退格（与自绘键盘同一份状态） */
     function onKeyDown(event) {
       if (!root.isConnected) { teardown(); return; }
       var target = event.target;
@@ -3351,8 +3119,7 @@
         state.amountText = String(state.amountText || '').slice(0, -1);
         event.preventDefault();
       } else if (key === '+' || key === '-') {
-        /* 2.36.0：硬件键盘补上加减算式，与屏上 appendOperator 同规则：
-           空值不打头、连按换符号、悬挂小数点（5.）先收掉再接符号 */
+
         var base = String(state.amountText || '');
         if (!base) return;
         var lastCh = base.charAt(base.length - 1);
@@ -3360,8 +3127,7 @@
         state.amountText = base + key;
         event.preventDefault();
       } else if (key === 'Enter') {
-        /* 2.36.0：回车 = 键盘「完成」（保存）。焦点在按钮/链接/下拉上时交给原生
-           click，避免一次回车触发两件事；输入框已在函数开头放行给系统。 */
+
         if (tag === 'button' || tag === 'a' || tag === 'select' ||
             (target && target.isContentEditable)) return;
         event.preventDefault();
@@ -3373,7 +3139,7 @@
       } else {
         return;
       }
-      /* 交回组件做 sanitize，再读回真值，避免绕过组件规则 */
+
       if (keypadHandle && typeof keypadHandle.setValue === 'function') {
         syncingKeypad = true;
         keypadHandle.setValue(state.amountText);
@@ -3384,18 +3150,15 @@
     }
     listen(global.document, 'keydown', onKeyDown);
 
-    /* ============================================================
-       首次同步
-       ============================================================ */
     if (editing && typeof context.setTitle === 'function') context.setTitle(pickCat ? '更换种类' : '编辑');
     if (pickCat) showToast('点新分类即保存并返回');
-    /* 路由在 callScreen 之后才把新导航栏挂进 DOM，同步设置会被旧的 h1 吃掉 */
+
     if (typeof global.setTimeout === 'function') {
       global.setTimeout(function () { syncTitle(); }, 0);
     }
     root.setAttribute('data-keypad', '0');
     root.setAttribute('data-kb', '0');
-    /* 编辑已有内容（备注/标签/报销/照片）时默认展开补充信息，新建默认折叠 */
+
     setExtrasOpen(!!(editing && (state.note || state.tags.length || state.reimburse === true))
       || state.pendingPhotos.length > 0);
     syncType();
@@ -3404,20 +3167,15 @@
     syncTags();
     syncAmount();
     syncSaveState();
-    /* 进入页面不自动弹键盘（键盘收起时全量分类一目了然）；点金额或选分类后再展开 */
 
     listen(global.document, 'visibilitychange', onViewportChange);
   }
 
-  /* ============================================================
-     小工具
-     ============================================================ */
   function buildUnavailable(text) {
     var box = make('div', 's-add-fallback');
     box.appendChild(iconNode('warning', 32));
     box.appendChild(make('p', 's-add-fallback__text', text || '页面暂时不可用'));
-    /* 2.47.1：此处图标旁只有一段普通文字、无父级 aria 兜底，读屏拿不到「这是警告」。
-       补 role="alert" 让整块作为警告播报（图标本身仍 aria-hidden，不重复念）。 */
+
     box.setAttribute('role', 'alert');
     return box;
   }
@@ -3481,7 +3239,6 @@
     return accounts[0].id;
   }
 
-  /* 2.32.7：转账不再让用户选转入账户，内部取一个与转出不同的默认账户 */
   function defaultToAccountId(accounts, fromId) {
     for (var i = 0; i < accounts.length; i += 1) {
       if (accounts[i] && String(accounts[i].id) !== String(fromId)) return accounts[i].id;
@@ -3505,9 +3262,6 @@
     return '';
   }
 
-  /* 历史智能默认（2.28.9，吸收自 MMEX「收款方记住上次分类」TrxDialog.cpp 与一木「同商家沿用上次分类」）：
-     当前账户+类型最近 3 笔（跨账本、deleted 除外；转账天然无分类）分类全一致 → 返回该分类 id，
-     否则返回 ''（由调用方回落 defaultCategoryId）。纯函数：只读 db，不写任何状态。 */
   function suggestCategoryByAccount(db, accountId, type) {
     var txs = db && Array.isArray(db.transactions) ? db.transactions : [];
     if (!accountId || !txs.length) return '';
@@ -3527,9 +3281,6 @@
     return (pool[0].id === pool[1].id && pool[1].id === pool[2].id) ? pool[0].id : '';
   }
 
-  /* 习惯建议/外部唤起预填（2.28.10）：解析 #/add?pre=<JSON>。
-     白名单字段逐一校验，任何一项非法整体放弃（返回 null，静默按正常新建走）；
-     无 eval；总量 ≤300 字符防滥用。纯函数。 */
   function parsePrefill(raw, ctx) {
     if (typeof raw !== 'string' || !raw || raw.length > 300) { return null; }
     var data;
@@ -3555,9 +3306,6 @@
     return { type: type, amountCents: cents, accountId: accountId, categoryId: categoryId, note: note };
   }
 
-  /* ============================================================
-     注册
-     ============================================================ */
   function register() {
     if (!XZB.screens || typeof XZB.screens.register !== 'function') return false;
     return XZB.screens.register('add', {
@@ -3568,7 +3316,7 @@
   }
 
   if (!register()) {
-    /* 极端情况下 router.js 后加载：等 DOM 就绪再注册一次 */
+
     if (global.document && typeof global.document.addEventListener === 'function') {
       global.document.addEventListener('DOMContentLoaded', function () { register(); }, { once: true });
     }
@@ -3577,14 +3325,6 @@
   XZB.screenAdd = Object.freeze({ render: render, register: register, __test: __test });
 }(typeof window !== 'undefined' ? window : this));
 
-/* ================= 俏皮点评（2.25.0：从 2.24.3 产物反推合并） ================= */
-/* 小账本 2.0 · js/modules/quips.js（源：src/js/modules/quips.js）
- * 俏皮点评：记账成功后按「备注关键词 → 分类名 → 金额档 → 通用池」挑一条
- * 诙谐点评（≤40 字），善意调侃、绝不嘲讽收入与必要开支。
- * 公开：XZB.core.quips.for({type, amountCents, categoryId, categoryName, note}) → string
- *   返回 '' 表示这笔不适合点评（转账/数据不全/任何内部异常）——点评是锦上添花，
- *   任何情况下都不许影响记账主流程（本模块不抛错）。
- */
 (function (global) {
   'use strict';
 
@@ -3597,11 +3337,10 @@
     return;
   }
 
-  var MAX_LEN = 40;          /* 硬上限：超过即弃用该条，换兜底池 */
-  var BIG_AMOUNT = 50000;    /* ≥500 元（分）触发大额调侃 */
-  var lastIndex = -1;        /* 上一条在最终池里的序号，避免连着两条一样 */
+  var MAX_LEN = 40;
+  var BIG_AMOUNT = 50000;
+  var lastIndex = -1;
 
-  /* 关键词规则：keys 命中「备注 + 分类名」任一即取对应池（先声明先命中） */
   var RULES = [
     { keys: ['烟', '香烟', '电子烟'], pool: [
       '又抽烟？这钱买斤水果不香吗～',
@@ -3691,21 +3430,18 @@
     ] }
   ];
 
-  /* 大额支出（≥500 元）专用池，优先级低于关键词、高于通用池 */
   var BIG_POOL = [
     '大手笔！这单顶好几天饭钱了',
     '这一笔下去，预算都要抖三抖',
     '大额支出记下了，确定是必需品吗？'
   ];
 
-  /* 收入通用池 */
   var INCOME_POOL = [
     '进账啦，恭喜！记得先存一笔',
     '钱进口袋的声音，真好听',
     '收入 +1，离小目标又近一步'
   ];
 
-  /* 支出通用兜底池 */
   var GENERIC_POOL = [
     '记下了，每一分钱都有它的去向',
     '花钱容易记账难，坚持住！',
@@ -3724,7 +3460,6 @@
     return pool[index];
   }
 
-  /* 分类名没传时，尝试从库快照按 categoryId 反查；查不到就静默跳过 */
   function resolveCategoryName(input) {
     if (input.categoryName) { return String(input.categoryName); }
     if (!input.categoryId) { return ''; }
@@ -3735,14 +3470,10 @@
       for (var i = 0; i < list.length; i += 1) {
         if (list[i] && list[i].id === input.categoryId) { return String(list[i].name || ''); }
       }
-    } catch (error) { /* 查不到就用空名，点评降级到通用池 */ }
+    } catch (error) {  }
     return '';
   }
 
-  /**
-   * for(input) → 点评文案或 ''
-   * input: { type, amountCents, categoryId, categoryName, note }
-   */
   function quipFor(input) {
     try {
       if (!input || typeof input !== 'object') { return ''; }
@@ -3767,7 +3498,7 @@
         else { pool = GENERIC_POOL; }
       }
       var text2 = pick(pool);
-      /* 双保险：模板维护时超长的直接降级兜底，保证对外契约「≤40 字」 */
+
       if (!text2 || text2.length > MAX_LEN) { text2 = pick(GENERIC_POOL); }
       return text2.length <= MAX_LEN ? text2 : '';
     } catch (error) {

@@ -1,26 +1,10 @@
-/* ================= 本地洞察问答（2.25.0 并入 core-assistant；2.44.7 重新拆出独立 chunk） ================= */
-/* 2.44.7（验收 P3-3）：core-assistant 单块曾达 240KB 预算的 93.3%。本块本就是
-   独立 IIFE（纯计算、零网络、只读 cx.db），按现成接缝拆出后主块降到约 76%。
-   加载顺序由 chunk-manifest 保证：core-assistant 声明依赖 insight-qa。 */
-/* ============================================================================
-   小账本 2.0 · js/modules/insight-qa.js · 本地洞察问答（P0-2）
-   文件：src/js/core/insight-qa.js
-   路由：无（由 core-assistant 的 insight 意图调用）
-   契约锚点：
-     - 纯计算模块：只读 cx.db，绝不写库、不碰 DOM、不发网络请求；
-     - 所有金额、比例、日期、笔数都由本文件计算后经模板拼装，
-       不存在「模型自由生成数字」的路径（方案 §6.3 防幻觉）；
-     - 预算口径复用 XZB.core.stats.budgetProgress（存在时），其余聚合本地实现，
-       与解读页同口径：仅当前账本、支出不含转账、月窗口为自然月。
-   本模块不做的事：不改账目、不改预算、不做任何 UI 决策（渲染在 assistant 屏）。
-   ============================================================================ */
+/* 本地洞察问答（2.25.0 并入 core-assistant；2.44.7 重新拆出独立 chunk） ================= */
+
 (function (global) {
   'use strict';
 
   var XZB = global.XZB || (global.XZB = {});
   var core = XZB.core = XZB.core || {};
-
-  /* ============================== 基础工具 ============================== */
 
   function datesApi() { return core.dates || null; }
   function moneyApi() { return core.money || null; }
@@ -30,7 +14,7 @@
   function fmt(cents) {
     var m = moneyApi();
     if (m && typeof m.formatCents === 'function') {
-      try { return String(m.formatCents(cents)); } catch (error) { /* 回落 */ }
+      try { return String(m.formatCents(cents)); } catch (error) {  }
     }
     return '\u00a5' + (Math.round(Number(cents) || 0) / 100).toFixed(2);
   }
@@ -38,7 +22,7 @@
   function todayStr() {
     var d = datesApi();
     if (d && typeof d.todayStr === 'function') {
-      try { return String(d.todayStr()); } catch (error) { /* 回落 */ }
+      try { return String(d.todayStr()); } catch (error) {  }
     }
     var now = new Date();
     return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
@@ -46,7 +30,6 @@
 
   function currentMonth() { return todayStr().slice(0, 7); }
 
-  /* 2.44.9（F40）：参考今天/月按 cx.today 优先（测试与日期覆盖场景一致），缺省真实今天。 */
   function refToday(cx) {
     var t = cx && typeof cx.today === 'string' ? cx.today : '';
     return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : todayStr();
@@ -69,7 +52,6 @@
     return month + '-' + pad2(last);
   }
 
-  /* 月窗口：以 endMonth 结尾的 N 个自然月（含 endMonth） */
   function monthWindow(endMonth, months) {
     var n = Math.max(1, Number(months) || 1);
     var first = endMonth;
@@ -77,9 +59,6 @@
     return { from: first + '-01', to: monthEnd(endMonth), endMonth: endMonth, months: n };
   }
 
-  /* 2.33.0「上月同期」基期截止日（口径同 ai-insights / 统计页 / 解读页）：
-   * month 为今天所在月且未过完时，返回「上月同日」（夹到上月月末）；
-   * 过去月/未来月/月末当天返回 ''（整月口径）。today 缺省回落真实今天。 */
   function samePeriodEndOf(month, today) {
     var t = String(today || '');
     var day = Number(t.slice(8, 10)) || 0;
@@ -108,32 +87,28 @@
 
   function round1(v) { return Math.round(Number(v) * 10) / 10; }
 
-  /* ============================== 聚合（单遍历，口径与解读页一致） ============================== */
-
   function txList(cx) {
     return (cx && cx.db && Array.isArray(cx.db.transactions)) ? cx.db.transactions : [];
   }
 
-  /* 汇总一个日期窗口：支出按分类分桶 + 明细列表（证据用）。
-   * opts.withItems === false 时不拷贝明细（预算/趋势等只要聚合值的场景省分配）。 */
   function sumWindow(cx, from, to, opts) {
     var withItems = !(opts && opts.withItems === false);
     var out = {
       expenseCents: 0, incomeCents: 0, count: 0, transferCount: 0,
-      byCat: {},            /* catId → { amountCents, count } */
-      items: []             /* 支出明细 {id,date,type,categoryId,note,amountCents,time} */
+      byCat: {},
+      items: []
     };
     var list = txList(cx);
     for (var i = 0; i < list.length; i += 1) {
       var tx = list[i];
       if (!tx || tx.deleted === true) { continue; }
       if (cx.bookId && tx.bookId !== cx.bookId) { continue; }
-      if (tx.excludeStats === true) { continue; }  /* 不计收支（2.28.10）：问答口径与统计一致 */
+      if (tx.excludeStats === true) { continue; }
       var date = String(tx.date || '');
       if (date < from || date > to) { continue; }
       var cents = Math.round(Number(tx.amountCents) || 0);
       if (tx.type === 'transfer') { out.transferCount += 1; continue; }
-      if (tx.type === 'income') { out.incomeCents += cents; continue; } /* count 只统计支出笔数：所有洞察卡都是支出口径 */
+      if (tx.type === 'income') { out.incomeCents += cents; continue; }
       if (tx.type !== 'expense') { continue; }
       out.expenseCents += cents;
       out.count += 1;
@@ -172,7 +147,6 @@
     return picked.slice(0, Math.max(1, Number(n) || 3));
   }
 
-  /* 证据流水行：形状与 queryTotals 的 rows 一致，assistant 的 queryRows 可直接渲染 */
   function evidenceRow(cx, tx) {
     return {
       id: tx.id,
@@ -185,8 +159,6 @@
     };
   }
 
-  /* ============================== 问题解析 ============================== */
-
   var CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 
   function cnNumber(text) {
@@ -196,15 +168,11 @@
     for (var i = 0; i < text.length; i += 1) {
       var v = CN_NUM[text[i]];
       if (!v) { return NaN; }
-      total = total * 10 + v; /* 简化：只支持 1-99 的顺写（三=3、十二=12） */
+      total = total * 10 + v;
     }
     return total;
   }
 
-  /* 句中可能同时出现「这个月」和「上月」（比较句），以最早出现的为准：
-   * 「这个月支出和上月比差在哪」问的是这个月，而不是上月。
-   * 2.44.9（F40）：参考月 ref 由调用方按 cx.today 传入（测试/日期覆盖场景一致），
-   * 缺省回落真实当前月。 */
   function parseMonthIn(s, ref) {
     var base = isMonth(ref) ? ref : currentMonth();
     var candidates = [];
@@ -221,7 +189,7 @@
     }
     m = /(上个月|上月)/.exec(s);
     if (m) {
-      /* 「比上月/和上月/跟上月」里的上月是比较基期，不是问句主语——跳过当月份 */
+
       var prefix = s.slice(Math.max(0, m.index - 2), m.index);
       if (!/[比和与同较跟]$/.test(prefix)) {
         candidates.push({ at: m.index, month: addMonth(base, -1) });
@@ -242,7 +210,6 @@
     return Math.min(12, Math.round(n));
   }
 
-  /* 每天少花 X 元 → 分；没有数字返回 0（上层出补问） */
   function parseDailySaveCents(s) {
     var m = /(每天|一天|每日)[^0-9]{0,6}([0-9]+(?:\.[0-9]+)?)\s*(?:元|块)?/.exec(s);
     if (!m) { m = /(少花|省下?)[^0-9]{0,4}([0-9]+(?:\.[0-9]+)?)\s*(?:元|块)/.exec(s); }
@@ -250,7 +217,6 @@
     return Math.max(0, Math.round(Number(m[2]) * 100));
   }
 
-  /* 分类匹配：取「文本里出现的最长分类名」，别名不做（预填问题带真实分类名） */
   function matchCategory(cx, s) {
     var cats = (cx && cx.liveCategories) || [];
     var best = null;
@@ -271,21 +237,18 @@
     top: /(最大|最高|排行|最多|top).{0,6}(三笔|3笔|几笔|几条|哪些|一笔|一笔)|最大的三笔|最大三笔/,
     frequent: /(小钱|高频|容易忽略|零碎|零零碎碎|碎花)/,
     trend: /(趋势|走势|连续|一路)/,
-    /* 2.44.10：结构问句（统计页「问为什么」无环比基期时的预填问题）本地可答 */
+
     structure: /(结构|分布|构成|是什么样的|什么样|长什么样)/,
     followUpCat: /(?:呢|怎么样|如何|怎样|情况|如何看|多在哪|差在哪|为什么|明细|哪些)[?？!！。～~]*$/
   };
 
-  /* fromQuestion(text, cx, info) → 参数对象 | {type:'clarify-save'} | null
-   * info: { last: state.lastInsight, chip: 上下文 Chip }；继承顺序：明说 > Chip > 上一轮 > 当前月 */
   function fromQuestion(text, cx, info) {
     var s = String(text || '').trim();
     if (!s) { return null; }
     info = info || {};
 
     var cat = matchCategory(cx, s);
-    /* 2.44.9（F40）：默认月份按 cx.today 推导（测试/日期覆盖与 app 内一致），
-       不再一律用全局 currentMonth()（真实今天）。 */
+
     var refMonth = (cx && /^\d{4}-\d{2}-\d{2}$/.test(String(cx.today || ''))) ? cx.today.slice(0, 7) : currentMonth();
     var month = parseMonthIn(s, refMonth) ||
       (info.chip && info.chip.month) ||
@@ -324,22 +287,16 @@
     return null;
   }
 
-  /* ============================== 口径说明 ============================== */
-
   function scopeText(win) {
     return win.months > 1
       ? monthLabel(addMonth(win.endMonth, -(win.months - 1))) + ' 至 ' + monthLabel(win.endMonth)
       : monthLabel(win.endMonth);
   }
 
-  /* ============================== 答案构建 ============================== */
-
   function insufficient(message, win) {
     return { ok: false, message: message, scope: win ? scopeText(win) : '' };
   }
 
-  /* 环比原因：本期 vs 上期（或 N 月窗口 vs 前 N 月）。
-     2.33.0：本月未过完时基期改「上月同期」——基期窗口裁到上月同日，不再拿半个月对整月。 */
   function buildMom(cx, p) {
     var win = monthWindow(p.month, 1);
     var prevKey = addMonth(p.month, -1);
@@ -443,8 +400,6 @@
     };
   }
 
-  /* 分类下钻：金额 / 笔数 / 中位数 / 最大三笔 + 环比。
-     2.33.0：本月未过完时，对比基期（前一同长窗口）末月裁到同日，与本期窗末月自然至今对齐。 */
   function buildCategory(cx, p) {
     var win = monthWindow(p.month, p.months);
     var prevEnd = addMonth(p.month, -(p.months));
@@ -504,7 +459,6 @@
     };
   }
 
-  /* 预算状态与月底预测（口径走 XZB.core.stats.budgetProgress） */
   function buildBudget(cx, p) {
     var win = monthWindow(p.month, 1);
     var sum = sumWindow(cx, win.from, win.to, { withItems: false });
@@ -576,7 +530,6 @@
     };
   }
 
-  /* 节省模拟：纯计算，不改预算不改账 */
   function buildSave(cx, p) {
     var month = p.month || refMonth(cx);
     var win = monthWindow(month, 1);
@@ -584,7 +537,7 @@
     var isCurrent = month === refMonth(cx);
     var dim = daysInMonth(month);
     var todayDate = Number(refToday(cx).slice(8, 10));
-    var daysLeft = isCurrent ? Math.max(0, dim - todayDate + 1) : 0; /* 含今天，与首页同口径 */
+    var daysLeft = isCurrent ? Math.max(0, dim - todayDate + 1) : 0;
     var daysElapsed = isCurrent ? Math.min(Math.max(1, todayDate), dim) : dim;
     var dailyAvg = sum.expenseCents > 0 ? Math.round(sum.expenseCents / daysElapsed) : 0;
     var projected = isCurrent ? dailyAvg * dim : sum.expenseCents;
@@ -622,7 +575,6 @@
     };
   }
 
-  /* 趋势：近 N 月支出序列 + 连续走高分类 */
   function buildTrend(cx, p) {
     var n = Math.max(2, Math.min(12, p.months || 3));
     var endMonth = p.month || refMonth(cx);
@@ -647,7 +599,6 @@
       return insufficient('近 ' + n + ' 个月（' + monthLabel(months[0]) + ' 起）没有支出记录。', lastWin);
     }
 
-    /* 连续走高：复用逐月聚合结果（不重复扫全表） */
     var byCat = {};
     for (var t = 0; t < months.length; t += 1) {
       var sum2 = monthly[t];
@@ -700,7 +651,6 @@
     };
   }
 
-  /* 最大的三笔 */
   function buildTop(cx, p) {
     var win = monthWindow(p.month, p.months || 1);
     var sum = sumWindow(cx, win.from, win.to);
@@ -728,7 +678,6 @@
     };
   }
 
-  /* 高频小额：笔数多、单笔小、合计可观的分类（与解读页 frequent 规则同阈值思路） */
   function buildFrequent(cx, p) {
     var win = monthWindow(p.month, 1);
     var sum = sumWindow(cx, win.from, win.to);
@@ -751,7 +700,7 @@
       var mid = amounts.length % 2 ? amounts[(amounts.length - 1) / 2] : (amounts[amounts.length / 2 - 1] + amounts[amounts.length / 2]) / 2;
       return { id: cid, count: b.count, total: b.total, median: Math.round(mid), items: b.items };
     }).filter(function (c) {
-      return c.count >= 3 && c.median <= 10000; /* ≥3 笔且单笔中位数 ≤¥100；按合计排序取最值得看的 */
+      return c.count >= 3 && c.median <= 10000;
     }).sort(function (a, b) { return b.total - a.total; }).slice(0, 3);
     if (!candidates.length) {
       return insufficient(monthLabel(p.month) + '没有明显的高频小额类别（标准：≥3 笔且单笔中位数 ≤¥100）。', win);
@@ -785,8 +734,6 @@
     };
   }
 
-  /* 2.44.10：支出结构问答——总额 + 分类占比 Top5 + 最大三笔，全部本机计算。
-     承接统计页「问为什么」在无环比基期时的预填问句，不再掉进记账解析。 */
   function buildStructure(cx, p) {
     var win = monthWindow(p.month, p.months);
     var cur = sumWindow(cx, win.from, win.to);
@@ -825,7 +772,6 @@
     };
   }
 
-  /* build(parsed, cx) → { ok:true, reply } | { ok:false, message, scope } */
   function build(parsed, cx) {
     if (!cx || !cx.db) { return insufficient('数据还没准备好，稍等一下再试。'); }
     if (!parsed || !parsed.type) { return insufficient('这个问题我还没学会，先试试「为什么这个月支出比上月多？」'); }
@@ -841,8 +787,6 @@
       default: return insufficient('这个问题我还没学会。');
     }
   }
-
-  /* ============================== 导出 ============================== */
 
   var api = {
     fromQuestion: fromQuestion,

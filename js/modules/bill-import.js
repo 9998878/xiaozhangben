@@ -1,41 +1,21 @@
-/* 小账本 2.0 · js/modules/bill-import.js —— 微信/支付宝/通用 CSV 账单解析（2.29.0 起，2.32.0 加通用 CSV）
- * 来源：竞品吸收批次三 A。表头探测与列名归一算法吸收自 BeeCount generic_parser
- * （列数一致性找表头 + 中英同义词映射），金额定点与去重思路对齐 Actual/Firefly III。
- * 2.32.0：表头含「分类」列的 CSV 也认（source='generic'），分类/账户按名称归位，
- *          供「从 CSV 账单导入」把别家记账应用的账单带着分类搬进来。
- *
- * 公开（XZB.Core.billImport）：
- *   detectSource(text) → 'wechat' | 'alipay' | 'generic' | null
- *   parse(text, opts)  → { ok:true, source, rows, skipped, warnings }
- *                      | { ok:false, code }
- *     row:    { line, date, time, type:'expense'|'income', amountCents, note,
- *               accountHint, refNo, status, category, accountName }
- *     skipped:{ line, reason }
- *   pickCategoryId(name, kind, categories) → 分类 id 或 ''（2.32.0：通用 CSV 按名称/别名归分类）
- *   pickAccountId(name, accounts)          → 账户 id 或 ''
- *   仅解析，不落库、不发请求（隐私红线：全程本机）；编码（UTF-8/GBK）由调用方处理。
- * 纯函数：不改入参；解析失败/异常都返回结构化结果，不抛错。
- */
+/* 小账本 2.0 · js/modules/bill-import.js —— 微信/支付宝/通用 CSV 账单解析（2.29.0 起，2.32.0 加通用 CSV） */
 (function (global) {
   'use strict';
 
   var XZB = global.XZB || (global.XZB = {});
   var Core = XZB.Core || (XZB.Core = {});
 
-  var HEADER_WINDOW = 40;      /* 表头只在前 40 行里找 */
-  var HEADER_CONFIRM_ROWS = 5; /* 表头后连续 N 行列数一致才算确认 */
-  var MIN_COLS = 6;            /* 表头最少列数 */
-  var MAX_ROWS = 2000;         /* 单文件解析行数上限（超出截断并警告） */
-  var MAX_WARNINGS = 20;       /* 警告条数上限，超出合并 */
-  var NOTE_MAX = 80;           /* 与 schema LIMITS.txNote 一致 */
-
-  /* ---------------- 基础工具 ---------------- */
+  var HEADER_WINDOW = 40;
+  var HEADER_CONFIRM_ROWS = 5;
+  var MIN_COLS = 6;
+  var MAX_ROWS = 2000;
+  var MAX_WARNINGS = 20;
+  var NOTE_MAX = 80;
 
   function stripBom(text) {
     return String(text == null ? '' : text).replace(/^\uFEFF/, '');
   }
 
-  /* 引号内逗号不分割的 CSV 单行切分；"" 转义为字面引号 */
   function splitCsvLine(line) {
     var out = [];
     var cur = '';
@@ -74,10 +54,6 @@
     return trimCell(v).replace(/（/g, '(').replace(/）/g, ')');
   }
 
-  /* ¥1,234.56 → 123456（整数分）；非法/零以下返回 NaN。
-     2.44.2（P3-1）：剥符号后只认「可选负号 + 数字 + 至多两位小数」，
-     科学计数法（1e3）/十六进制（0x10）/超两位小数（1.005）一律拒绝，
-     防畸形单元格被 Number() 静默收成错误金额。 */
   function cleanAmount(raw) {
     var s = trimCell(raw).replace(/[¥￥\s,]/g, '');
     if (!s || s === '/') { return NaN; }
@@ -87,8 +63,6 @@
     return Math.round(v * 100);
   }
 
-  /* 2.44.3（P2-1）：与 core/dates 的 daysInMonth 同口径——2 月分闰年
-     （4 整除且 100 不整除，或 400 整除），4/6/9/11 月 30 天，其余 31 天。 */
   function daysInMonth(year, month) {
     if (month === 2) {
       return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
@@ -97,12 +71,6 @@
     return 31;
   }
 
-  /* '2023-01-01 12:00:36' / '2023/1/1 9:00' → {date:'YYYY-MM-DD', time:'HH:MM'}；不合法返回 null。
-     2.44.2（P3-4）：兼容斜杠分隔与单位数月/日/时（第三方记账应用常见导出格式），
-     统一补零归一；月/日超出真实范围（13 月、32 日）拒绝。
-     2.44.3（P2-1）：按真实月历（2 月 30/31、非闰年 2 月 29、小月 31 日）与
-     时间边界（时 0–23、分/秒 0–59）在解析阶段拒收进 skipped——此前这些畸形行
-     会进预览，commit 被 schema 拒绝后整批回滚，用户难以定位坏行。 */
   function parseDateTime(raw) {
     var s = trimCell(raw);
     var m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
@@ -135,12 +103,6 @@
     return out.join(' · ').slice(0, NOTE_MAX);
   }
 
-  /* ---------------- 来源识别 ---------------- */
-
-  /* 2.44.2（P2-1）：引号感知断行——引号内换行是字段内容（多行批注/商品说明），
-     并入当前逻辑行；"" 转义与 splitCsvLine 同口径。返回逻辑行 + 每行起始物理行号，
-     跳过/行号提示仍指向文件里的真实行。末尾引号未闭合时把残段整体保留并打标，
-     不再让残行冒充下一笔账单。 */
   function splitLogicalLines(text) {
     var raw = stripBom(text).replace(/\r\n?/g, '\n').split('\n');
     var lines = [];
@@ -172,12 +134,11 @@
     var t = String(text == null ? '' : text);
     if (t.indexOf('商家订单号') >= 0 || t.indexOf('交易创建时间') >= 0) { return 'alipay'; }
     if (t.indexOf('交易类型') >= 0 && t.indexOf('当前状态') >= 0 && t.indexOf('交易单号') >= 0) { return 'wechat'; }
-    /* 2.32.0：带「分类」列、表头能凑齐日期/金额/收支的通用 CSV（小账本自己导的、别家记账应用导的） */
+
     if (findGenericHeader(splitLines(t)) >= 0) { return 'generic'; }
     return null;
   }
 
-  /* 通用 CSV 表头：除必填三列外还必须能映射出「分类」，避免把随便一个 CSV 当账单 */
   function findGenericHeader(lines) {
     var end = Math.min(lines.length, HEADER_WINDOW + HEADER_CONFIRM_ROWS);
     for (var i = 0; i < end; i++) {
@@ -188,8 +149,6 @@
     }
     return -1;
   }
-
-  /* ---------------- 表头定位与列映射 ---------------- */
 
   function findHeaderRow(lines) {
     var limit = Math.min(HEADER_WINDOW, lines.length - HEADER_CONFIRM_ROWS - 1);
@@ -202,7 +161,7 @@
       }
       if (confirmed) { return i; }
     }
-    /* 退化：直接找含已知表头词的行 */
+
     for (var k = 0; k < Math.min(HEADER_WINDOW, lines.length); k++) {
       var cells = splitCsvLine(lines[k]);
       for (var c = 0; c < cells.length; c++) {
@@ -246,9 +205,6 @@
     return { ok: true, map: map };
   }
 
-  /* 2.44.1（P2-3）：小账本自身导出用「类型」列装收支（支出/收入/转账）。
-     支付宝也有「类型」列但装的是交易类型（即时到账交易等），且排在「收/支」之前，
-     所以只在没有「收/支」「收支」时才兜底认「类型」，避免把支付宝方向映射错。 */
   function mapDirectionFallback(headerCells, map) {
     if (map.direction !== undefined) { return; }
     for (var c = 0; c < headerCells.length; c++) {
@@ -256,9 +212,6 @@
     }
   }
 
-  /* ---------------- 分类/账户按名称归位（2.32.0） ---------------- */
-
-  /* 账单里的分类只有名字：先认正名，再认别名；只认同收支方向的分类，认不到返回 '' */
   function pickCategoryId(name, kind, categories) {
     var want = trimCell(name);
     if (!want || !Array.isArray(categories)) { return ''; }
@@ -281,7 +234,6 @@
     return '';
   }
 
-  /* 账单里的账户只有名字：按名称精确匹配现有账户，认不到返回 ''（调用方退回手选账户） */
   function pickAccountId(name, accounts) {
     var want = trimCell(name);
     if (!want || !Array.isArray(accounts)) { return ''; }
@@ -293,12 +245,9 @@
     return '';
   }
 
-  /* ---------------- 状态闸门 ---------------- */
-
-  /* 返回 null=通过；字符串=跳过原因 */
   function statusGate(source, status) {
     var s = trimCell(status);
-    if (!s || s === '/') { return null; }          /* 微信中性状态视作可用 */
+    if (!s || s === '/') { return null; }
     if (s.indexOf('退款') >= 0) { return '退款相关账单未导入'; }
     if (s.indexOf('关闭') >= 0) { return '交易关闭未导入'; }
     if (s.indexOf('成功') >= 0 || s.indexOf('已存入') >= 0 ||
@@ -310,10 +259,8 @@
     var s = trimCell(raw);
     if (s === '收入') { return 'income'; }
     if (s === '支出') { return 'expense'; }
-    return null;   /* '/'、'不计收支'、空 → 中性行 */
+    return null;
   }
-
-  /* ---------------- 主解析 ---------------- */
 
   function parse(text, opts) {
     try {

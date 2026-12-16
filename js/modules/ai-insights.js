@@ -1,43 +1,4 @@
-/* 小账本 2.0 · js/modules/ai-insights.js · owner: backend（AI 月度解读 · 第 1 轮：聚合层）
- * 契约锚点：AI 解读任务书第 1 轮（buildMonthlyMetrics 单月口径）。
- * 硬规则：纯函数、零网络、零 LLM、零 DOM、零存储读写；只接收 db 参数，不改传入对象；
- * 金额全程整数分（*Cents 字段原样输出分），比率/占比/月数在输出层才做除法取整，全程无 toFixed；
- * 口径与 core/stats.walk 完全一致（五道过滤：deleted / bookId / 合法 type / amount>0 / 合法日期）。
- *
- * 导出（XZB.core.aiInsights）：
- *   - buildMonthlyMetrics(db, month, bookId) -> metrics | null（单月聚合，纯函数零网络）；
- *   - requestAiInsights(metrics, opts) -> Promise（请求 LLM 生成解读，永不 reject）；
- *   - buildFallbackInsights(metrics) -> items（本地规则月报，零网络）；
- *   - buildLocalSummary(metrics) -> string（免模型月报总览，零网络）。
- *   - db：XZB.app.db() 内存真源（至少含 transactions 数组）；
- *   - month：'YYYY-MM'；bookId：当前账本 id；两者非法一律返回 null，不抛错。
- *   - 跨月信息（3 个月移动平均、连续超支月数、环比）在函数内部回溯 prev1/prev2，不靠外部传区间。
- *
- * 口径决策（与任务书字面的对应关系，验收时逐条可查）：
- * 1) cashflow.creditInflowCents：本月 credit 类账户上的「新增透支/借款额」＝记在 credit 账户上的
- *    expense 合计。理由：debt.monthlyRepaymentCents（流入 credit 的还款额）是独立字段，若
- *    creditInflow 也算流入则两字段恒等；且透支＝信用卡消费在余额公式里就是余额变负。
- * 2) debt.monthlyRepaymentCents：本月「流入 credit 账户」的金额合计（转入 credit ＋ 收入直接记在
- *    credit），即还款额；repaymentToIncomeRatio 以百分比输出，收入为 0 时给 null。
- * 3) structure/dataQuality 的 uncategorizedPct：ca_other_expense ＋「三桶都未映射的自定义分类」
- *    支出占比。自定义分类不映射时只能落回未分类，否则三桶占比＋uncategorizedPct 凑不齐 100%。
- *    settings.aiBuckets 可覆盖三桶（{necessary,development,enjoyment} 三个字符串数组），
- *    但 ca_other_expense 永远不进桶（未分类信号本身）。
- * 4) income.oneTime：分类 ∈ {ca_bonus, ca_redpacket, ca_other_income}，或该收入分类本月 ≥3 笔且
- *    单笔 > 该分类中位数 ×2（按分类各自求中位数，避免兼职小额拉低中位数误杀工资）。
- *    stableCents ＋ oneTimeCents 恒等于 incomeCents。
- * 5) trends.mom：支出分类环比（上月为 0 给 null），另附收入/支出/结余总量环比（除数取绝对值，
- *    与 stats.mom.deltaOf 同式）。
- * 6) trends.anomalies 的「日均支出」：已过去的天数（当月未过完按今天，整月按自然日数），
- *    而非整月天数，否则月中运行时阈值被低估。
- * 7) smallFrequent 关键词匹配：note 包含关键词，或「非 system 分类」的 aliases 包含关键词，或
- *    显式 pin 的分类（游戏充值→ca_game）。system 种子分类的 aliases 不参与匹配——种子把
- *    「外卖」挂在 ca_food、「打车」挂在 ca_transport、「奶茶」挂在 ca_snack 上，那些别名是给
- *    NL 解析做 note→分类用的，按字面匹配会把整个餐饮/交通/零食都误聚类。一笔只归第一组。
- * 8) buffer.availableCashCents：复用 XZB.core.stats.accountBalances（CONTRACT §6.2 冻结公式，
- *    跨账本全历史，账户维度本就不归属账本），只累计未归档的 cash/debit/savings。
- * 9) 所有 Rate/Ratio/Pct 字段统一为百分比数字（0-100，保留 1 位小数），分母 ≤0 时 null（占比类给 0）。
- */
+/* 小账本 2.0 · js/modules/ai-insights.js · owner: backend（AI 月度解读 · 第 1 轮：聚合层） */
 (function (global) {
   'use strict';
 
@@ -46,77 +7,66 @@
   var Core = XZB.Core || (XZB.Core = {});
   if (!XZB.core) { XZB.core = Core; }
 
-  /* ------------------------------------------------------------------ *
-   * 0. 常量（三桶映射照抄任务书，不自行增删）
-   * ------------------------------------------------------------------ */
-
   var UNCAT_ID = 'ca_other_expense';
 
-  /* 必要：断了会立刻影响生存/学习刚需 */
   var BUCKET_NECESSARY = [
-    'ca_food',      // 餐饮
-    'ca_home',      // 居住
-    'ca_transport', // 交通
-    'ca_health',    // 医疗
-    'ca_comm',      // 通讯
-    'ca_veggie',    // 蔬菜
-    'ca_fruit',     // 水果
-    'ca_daily',     // 日用
-    'ca_repair',    // 维修
-    'ca_elder',     // 长辈
-    'ca_kids',      // 孩子
-    'ca_auto',      // 汽车（通勤刚需）
-    /* 2.26.9 扩充分类 */
-    'ca_express',     // 快递
-    'ca_laundry',     // 洗衣服
-    'ca_bathing',     // 洗澡
-    'ca_haircut',     // 理发
-    'ca_electricity', // 电费
-    'ca_settings'     // 设置
+    'ca_food',
+    'ca_home',
+    'ca_transport',
+    'ca_health',
+    'ca_comm',
+    'ca_veggie',
+    'ca_fruit',
+    'ca_daily',
+    'ca_repair',
+    'ca_elder',
+    'ca_kids',
+    'ca_auto',
+
+    'ca_express',
+    'ca_laundry',
+    'ca_bathing',
+    'ca_haircut',
+    'ca_electricity',
+    'ca_settings'
   ];
 
-  /* 发展：服务长期目标 */
   var BUCKET_DEVELOPMENT = [
     'ca_study', 'ca_office', 'ca_sports', 'ca_tools',
-    /* 2.26.9 扩充分类 */
-    'ca_books',     // 书籍
-    'ca_aifee',     // AI
-    'ca_documents'  // 资料
+
+    'ca_books',
+    'ca_aifee',
+    'ca_documents'
   ];
 
-  /* 享受：可压缩 */
   var BUCKET_ENJOYMENT = [
     'ca_fun', 'ca_game', 'ca_snack', 'ca_shopping', 'ca_clothes', 'ca_beauty',
     'ca_socialize', 'ca_social', 'ca_travel', 'ca_smoke', 'ca_lottery',
     'ca_pet', 'ca_digital', 'ca_appliance', 'ca_household', 'ca_family', 'ca_donate',
-    /* 2.26.9 扩充分类 */
-    'ca_gift_money', // 礼金
-    'ca_gift',       // 礼物
-    'ca_topup'       // 充值
+
+    'ca_gift_money',
+    'ca_gift',
+    'ca_topup'
   ];
 
-  /* 一次性收入：分类命中即算 */
   var ONE_TIME_SET = { ca_bonus: 1, ca_redpacket: 1, ca_other_income: 1 };
-  /* 常态收入分类：中位数显著离群检测的候选 */
-  var STABLE_SET = { ca_salary: 1, ca_parttime: 1, ca_invest: 1 };
-  var ONE_TIME_MEDIAN_MULT = 2;   /* 显著高于＝> 中位数 ×2 */
-  var ONE_TIME_MEDIAN_MIN = 3;    /* 该分类本月 ≥3 笔才启用中位数规则 */
-  var ONE_TIME_MAX = 5;           /* oneTimeItems 最多 5 条 */
 
-  var BIG_TX_CENTS = 50000;       /* 异常大额兜底线：500 元 */
-  var ANOMALY_DAILY_MULT = 3;     /* 异常：单笔 > 日均支出 ×3 */
+  var STABLE_SET = { ca_salary: 1, ca_parttime: 1, ca_invest: 1 };
+  var ONE_TIME_MEDIAN_MULT = 2;
+  var ONE_TIME_MEDIAN_MIN = 3;
+  var ONE_TIME_MAX = 5;
+
+  var BIG_TX_CENTS = 50000;
+  var ANOMALY_DAILY_MULT = 3;
   var ANOMALY_MAX = 5;
 
-  var BUDGET_CHAIN_MONTHS = 2;    /* 除本月外再回溯的月数（共 3 个月窗口） */
+  var BUDGET_CHAIN_MONTHS = 2;
 
-  /* 小额高频关键词组：note 包含 / 非 system 分类别名包含 / pin 分类。
-   * 数组顺序即优先级，一笔只归第一组。 */
   var SMALL_GROUPS = [
     { key: 'milkTea', label: '奶茶', patterns: ['奶茶'] },
     { key: 'takeout', label: '外卖', patterns: ['外卖'] },
     { key: 'taxi', label: '打车', patterns: ['打车'] },
-    /* 2.28.2：删掉裸「游戏」——「买游戏光盘」会被误伤进充值聚类；ca_game 分类本身仍由
-       pinCategoryId 兜底命中 */
+
     { key: 'gameTopup', label: '游戏充值', patterns: ['游戏充值'], pinCategoryId: 'ca_game' },
     { key: 'live', label: '直播', patterns: ['直播'] },
     { key: 'blindbox', label: '盲盒', patterns: ['盲盒'] }
@@ -125,13 +75,8 @@
   var TYPE_INCOME = 'income';
   var TYPE_EXPENSE = 'expense';
   var TYPE_TRANSFER = 'transfer';
-  /* 可动用现金口径：含微信/支付宝（本项目默认账户就是这两个，学生现金基本都在里面），
-     只排除 credit（负债）。漏掉 wechat/alipay 会让「应急缓冲」常年显示 0 个月并触发假红旗。 */
-  var BUFFER_TYPES = { cash: 1, debit: 1, savings: 1, wechat: 1, alipay: 1 };
 
-  /* ------------------------------------------------------------------ *
-   * 1. 基础工具（ES5，无日期库依赖的月份算术；与 core/dates 同规则）
-   * ------------------------------------------------------------------ */
+  var BUFFER_TYPES = { cash: 1, debit: 1, savings: 1, wechat: 1, alipay: 1 };
 
   function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
@@ -154,11 +99,10 @@
     var y = Number(s.slice(0, 4));
     var mm = Number(s.slice(5, 7));
     var dd = Number(s.slice(8, 10));
-    /* 年份下限 1000 与 core/dates.isValidDateParts 同口径，脏数据与统计屏行为一致 */
+
     return y >= 1000 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= daysInMonthOf(y, mm);
   }
 
-  /* 'YYYY-MM' 平移 N 个月（纯算术，月末不存在截断问题——月键不含日） */
   function shiftMonth(mk, delta) {
     var y = Number(mk.slice(0, 4));
     var mm = Number(mk.slice(5, 7));
@@ -174,7 +118,6 @@
 
   function round1(x) { return Math.round(x * 10) / 10; }
 
-  /* 占比（百分比、1 位小数）；分母 ≤0 给 0（与 stats.pctOf 同规则） */
   function pctOf(part, total) {
     return total > 0 ? round1(part / total * 100) : 0;
   }
@@ -186,7 +129,6 @@
     return (n % 2 === 1) ? sortedAsc[mid] : (sortedAsc[mid - 1] + sortedAsc[mid]) / 2;
   }
 
-  /* 本地今天：优先 core/dates.todayStr（本地时区手工解析），缺库退化到系统时钟 */
   function todayInfo() {
     var D = XZB.core && XZB.core.dates;
     if (D && typeof D.todayStr === 'function') {
@@ -199,10 +141,6 @@
     return { month: now.getFullYear() + '-' + pad2(now.getMonth() + 1), day: now.getDate() };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 2. 索引构建（三桶映射 / 分类 / 账户）
-   * ------------------------------------------------------------------ */
-
   function pickBucketList(raw, fallback) {
     if (!Array.isArray(raw)) { return fallback.slice(); }
     var out = [];
@@ -212,7 +150,6 @@
     return out.length ? out : fallback.slice();
   }
 
-  /* settings.aiBuckets 覆盖点：{ necessary, development, enjoyment } 三个字符串数组 */
   function resolveBuckets(settings) {
     var override = (settings && typeof settings === 'object' && !Array.isArray(settings))
       ? settings.aiBuckets : null;
@@ -230,7 +167,7 @@
       var list = buckets[keys[k]];
       for (var i = 0; i < list.length; i++) {
         var id = list[i];
-        if (id === UNCAT_ID) { continue; } /* 未分类保留为信号，永不进桶 */
+        if (id === UNCAT_ID) { continue; }
         if (!idx[id]) { idx[id] = keys[k]; }
       }
     }
@@ -267,10 +204,6 @@
     return idx;
   }
 
-  /* ------------------------------------------------------------------ *
-   * 3. 小额高频匹配（见头部注释第 7 条决策）
-   * ------------------------------------------------------------------ */
-
   function matchSmallGroup(store, note, categoryId, amount, catIndex) {
     for (var g = 0; g < SMALL_GROUPS.length; g++) {
       var def = SMALL_GROUPS[g];
@@ -282,7 +215,7 @@
       }
       if (!hit && def.pinCategoryId && categoryId === def.pinCategoryId) { hit = true; }
       if (!hit) {
-        /* 仅非 system 分类启用别名匹配：种子别名是 NL 词表，不代表整类语义 */
+
         var c = catIndex[categoryId];
         if (c && c.system !== true && Array.isArray(c.aliases)) {
           for (var a = 0; a < c.aliases.length && !hit; a++) {
@@ -298,17 +231,13 @@
         if (!e) { store[def.key] = e = { count: 0, cents: 0 }; }
         e.count += 1;
         e.cents += amount;
-        return; /* 一笔只归第一组 */
+        return;
       }
     }
   }
 
-  /* ------------------------------------------------------------------ *
-   * 4. 唯一导出：buildMonthlyMetrics(db, month, bookId)
-   * ------------------------------------------------------------------ */
-
   function buildMonthlyMetrics(db, month, bookId) {
-    /* 入参守卫：非法一律 null，不抛错 */
+
     if (!db || typeof db !== 'object' || !Array.isArray(db.transactions)) { return null; }
     var mKey = isValidMonthKey(month) ? month : '';
     if (!mKey) { return null; }
@@ -322,8 +251,7 @@
     var prev1 = shiftMonth(mKey, -1);
     var prev2 = shiftMonth(mKey, -2);
     var today = todayInfo();
-    /* 2.32.9：月中复盘按「上月同期」而不是上月整月。过去月 elapsedDays=整月，
-       与旧口径一致；未来月没有实绩，日均/预测给 null。 */
+
     var dimCur = daysInMonthOf(Number(mKey.slice(0, 4)), Number(mKey.slice(5, 7)));
     var elapsedCur = mKey < today.month ? dimCur
       : (mKey === today.month ? Math.max(1, Math.min(dimCur, today.day)) : 0);
@@ -331,51 +259,46 @@
     var prevSameCats = Object.create(null);
     var dailyCur = Object.create(null);
 
-    /* ---- 月份桶：本月 / 上月 / 上上月，一次遍历分流 ---- */
     function newBucket() {
       return {
         incomeCents: 0,
         expenseCents: 0,
-        creditSpendCents: 0,  /* 记在 credit 账户上的 expense（新增透支） */
-        repaymentCents: 0,    /* 流入 credit 账户的金额（还款） */
-        cats: Object.create(null)  /* categoryId -> { cents, count }（仅 expense） */
+        creditSpendCents: 0,
+        repaymentCents: 0,
+        cats: Object.create(null)
       };
     }
     var cur = newBucket();
     var p1 = newBucket();
     var p2 = newBucket();
 
-    var incomeTxs = [];   /* 本月收入：{ categoryId, cents, date } */
-    var expenseTxs = [];  /* 本月支出（异常候选）：{ date, cents, note, categoryId } */
+    var incomeTxs = [];
+    var expenseTxs = [];
     var smallCur = Object.create(null);
     var smallPrev = Object.create(null);
-    var datesSeen = Object.create(null);  /* 本月有账的自然日 */
+    var datesSeen = Object.create(null);
     var pendingReimburseCount = 0;
     var txCount = 0;
-    var incomeRecordCount = 0;            /* 本月收入记录笔数（含「不计收支」，只判有没有记） */
-    var earliestMonth = '';               /* 该账本最早有账月份（ma3 有效性判据） */
+    var incomeRecordCount = 0;
+    var earliestMonth = '';
 
-    /* ---- 唯一一次遍历流水：五道过滤与 core/stats.walk 完全同口径 ---- */
     var txs = db.transactions;
     for (var i = 0; i < txs.length; i++) {
       var tx = txs[i];
-      if (!tx || tx.deleted === true) { continue; }                     /* 硬口径 1：过滤软删 */
+      if (!tx || tx.deleted === true) { continue; }
       var type = tx.type;
       if (type !== TYPE_INCOME && type !== TYPE_EXPENSE && type !== TYPE_TRANSFER) { continue; }
       var amount = intOf(tx.amountCents);
       if (amount <= 0) { continue; }
       var date = typeof tx.date === 'string' ? tx.date : '';
       if (!isValidDateStr(date)) { continue; }
-      if (tx.bookId !== bid) { continue; }                              /* 硬口径 3：按账本 */
+      if (tx.bookId !== bid) { continue; }
 
       var mk = date.slice(0, 7);
       var bucket = (mk === mKey) ? cur : (mk === prev1 ? p1 : (mk === prev2 ? p2 : null));
-      /* 2.28.2：txCount 不计 transfer——与屏级空账期门对齐。纯转账月 txCount=0，
-         requestAiInsights 的 'empty' 守卫才能挡住，不会对没有收支的月份发 LLM 请求 */
+
       if (mk === mKey && type !== TYPE_TRANSFER) { txCount += 1; }
-      /* 2.32.8：收入是否「记过」与收入金额无关。只记支出、不记收入的账本（学生记法常见），
-         结余必然是负的；解读层据此关掉「入不敷出」类结论，避免每个月都报一次假红旗。
-         放在 excludeStats 之前：标了「不计收支」的收入也算记过。 */
+
       if (mk === mKey && type === TYPE_INCOME) { incomeRecordCount += 1; }
       if (mk === mKey) { datesSeen[date] = 1; }
 
@@ -387,8 +310,6 @@
 
       if (mk === mKey && tx.reimburse === 'pending') { pendingReimburseCount += 1; }
 
-      /* 不计收支（2.28.10）：数值聚合跳过；txCount/报销计数/记账日已先行计入——
-         「记了账但不进消费统计」，空账期判定与报销提醒不受影响 */
       if (tx.excludeStats === true) { continue; }
 
       if (!bucket) { continue; }
@@ -427,20 +348,18 @@
         if (mk === mKey) {
           incomeTxs.push({ categoryId: categoryId, cents: amount, date: date });
         }
-        if (fromIsCredit) { bucket.repaymentCents += amount; } /* 收入直记信用卡＝还款 */
-      } else { /* transfer：硬口径 2，不计收支，只看还款流向 */
+        if (fromIsCredit) { bucket.repaymentCents += amount; }
+      } else {
         var toAcc = typeof tx.toAccountId === 'string' ? tx.toAccountId : '';
         if (accIndex[toAcc] && accIndex[toAcc].type === 'credit') {
           bucket.repaymentCents += amount;
         } else if (fromIsCredit) {
-          /* 2.28.2：信用卡取现（credit → 非 credit）是新增透支——「以贷养贷」的典型
-             动作，旧版既不算借款也不算还款，恰好被放过 */
+
           bucket.creditSpendCents += amount;
         }
       }
     }
 
-    /* ---- 收入稳定性分类（后处理，不再遍历流水） ---- */
     var stableByCat = Object.create(null);
     for (i = 0; i < incomeTxs.length; i++) {
       var cid = incomeTxs[i].categoryId;
@@ -449,7 +368,7 @@
         stableByCat[cid].push(incomeTxs[i].cents);
       }
     }
-    /* 按分类各自求中位数：n≥3 才启用，阈值＝中位数×2 */
+
     var medianThreshold = Object.create(null);
     for (var sc in stableByCat) {
       if (!Object.prototype.hasOwnProperty.call(stableByCat, sc)) { continue; }
@@ -479,7 +398,6 @@
     }
     var stableCents = cur.incomeCents - oneTimeCents;
 
-    /* ---- 三桶结构（未分类＝ca_other_expense＋未映射自定义分类） ---- */
     var necessaryCents = 0;
     var developmentCents = 0;
     var enjoymentCents = 0;
@@ -504,9 +422,8 @@
       necessaryByCat[i].pct = pctOf(necessaryByCat[i].cents, necessaryCents);
     }
 
-    /* ---- 分类预算超支（含 3 个月窗口连续超支链） ---- */
     var cbs = Array.isArray(db.categoryBudgets) ? db.categoryBudgets : [];
-    var cbLimit = Object.create(null); /* 'YYYY-MM|categoryId' -> limitCents（限本账本） */
+    var cbLimit = Object.create(null);
     for (i = 0; i < cbs.length; i++) {
       var cb = cbs[i];
       if (!cb || cb.bookId !== bid || typeof cb.month !== 'string' || !isValidMonthKey(cb.month)) { continue; }
@@ -548,7 +465,6 @@
     }
     overCategories.sort(function (a, b) { return b.overCents - a.overCents; });
 
-    /* ---- 分类环比（mom）---- */
     var seenCats = Object.create(null);
     for (var ck in cur.cats) { if (Object.prototype.hasOwnProperty.call(cur.cats, ck)) { seenCats[ck] = 1; } }
     for (ck in p1.cats) { if (Object.prototype.hasOwnProperty.call(p1.cats, ck)) { seenCats[ck] = 1; } }
@@ -570,7 +486,6 @@
       return (Math.abs(b.deltaCents) - Math.abs(a.deltaCents)) || (b.currentCents - a.currentCents);
     });
 
-    /* 月中分类同期榜：与 period.prevSamePeriodExpenseCents 使用完全相同的截止日 */
     var samePeriodItems = null;
     if (elapsedCur > 0 && elapsedCur < dimCur) {
       var sameSeen = Object.create(null);
@@ -605,7 +520,6 @@
       };
     }
 
-    /* ---- 3 个月移动平均（不足 3 个月数据给 null：以账本最早有账月为准） ---- */
     var ma3 = null;
     if (earliestMonth !== '' && earliestMonth <= prev2) {
       var inc3 = p2.incomeCents + p1.incomeCents + cur.incomeCents;
@@ -618,7 +532,6 @@
       };
     }
 
-    /* ---- 异常大额（日均支出 ×3 或 500 元兜底，降序取 5） ---- */
     var dailyAvgCents = cur.expenseCents / (elapsedCur > 0 ? elapsedCur : 1);
     var thrDaily = dailyAvgCents * ANOMALY_DAILY_MULT;
     var anomalyHits = [];
@@ -630,8 +543,7 @@
     anomalyHits.sort(function (a, b) { return b.cents - a.cents; });
     var anomalies = [];
     for (i = 0; i < anomalyHits.length && anomalies.length < ANOMALY_MAX; i++) {
-      /* 2.28.2：不再带 note——全程无消费方（出站层 toInsightPayload 也只留
-         date/amount/categoryName），聚合层多收一笔备注是多余的隐私面 */
+
       anomalies.push({
         date: anomalyHits[i].date,
         cents: anomalyHits[i].cents,
@@ -639,7 +551,6 @@
       });
     }
 
-    /* ---- 小额高频（本月有、或上月有而本月归零也报，用于「戒掉」叙事） ---- */
     var smallFrequent = [];
     for (i = 0; i < SMALL_GROUPS.length; i++) {
       var def2 = SMALL_GROUPS[i];
@@ -658,11 +569,9 @@
     }
     smallFrequent.sort(function (a, b) { return b.totalCents - a.totalCents; });
 
-    /* ---- 缓冲月数：复用 CONTRACT §6.2 冻结余额公式（账户维度跨账本） ---- */
     var availableCashCents = 0;
     var statsApi = XZB.core && XZB.core.stats;
-    /* stats API 缺失（如 Node standalone 只 require 本模块）时 monthsCovered 给 null，
-     * 不输出「0 个月缓冲」这种强假信号；cents 字段保持 0 以守住返回结构 */
+
     var statsMissing = !(statsApi && typeof statsApi.accountBalances === 'function');
     if (!statsMissing) {
       var balances = statsApi.accountBalances(db);
@@ -676,7 +585,6 @@
       }
     }
 
-    /* ---- dataQuality.missingDays：本月已过天数里没有任何交易的自然日 ---- */
     var dim = daysInMonthOf(Number(mKey.slice(0, 4)), Number(mKey.slice(5, 7)));
     var lastCheckedDay;
     if (mKey < today.month) { lastCheckedDay = dim; }
@@ -691,7 +599,6 @@
     var expenseCents = cur.expenseCents;
     var netCents = incomeCents - expenseCents;
 
-    /* 2.32.9：分类贡献榜——回答“钱主要花在哪”，不再让模型从三桶占比里猜 */
     var topCategories = [];
     for (var topId in cur.cats) {
       if (!Object.prototype.hasOwnProperty.call(cur.cats, topId)) { continue; }
@@ -729,7 +636,6 @@
         ? round1((expenseCents - prevSamePeriodCents) / prevSamePeriodCents * 100) : null
     };
 
-    /* 总预算执行与月底预测。预测只是“按当前日均外推”，不是承诺，也不外推收入。 */
     var totalBudget = null;
     var budgets = Array.isArray(db.budgets) ? db.budgets : [];
     for (i = 0; i < budgets.length; i++) {
@@ -748,7 +654,6 @@
       break;
     }
 
-    /* ---- 组装（键序与任务书返回结构一致） ---- */
     return {
       month: mKey,
       period: period,
@@ -801,9 +706,7 @@
       debt: {
         monthlyRepaymentCents: cur.repaymentCents,
         repaymentToIncomeRatio: incomeCents > 0 ? round1(cur.repaymentCents / incomeCents * 100) : null,
-        /* 以贷养贷 = 一边在还旧账、一边又在新增透支，且当月入不敷出。
-           只看「有信用卡消费 + 结余为负」会把「用花呗付日常的穷月」误判成借贷风险，
-           所以必须同时满足有还款（repaymentCents > 0）才置真。 */
+
         loanToLoanSuspect: cur.creditSpendCents > 0 && cur.repaymentCents > 0 && netCents < 0
       },
       buffer: {
@@ -816,46 +719,29 @@
         missingDays: missingDays,
         pendingReimburseCount: pendingReimburseCount,
         incomeRecorded: incomeRecordCount > 0,
-        /* 2.32.8：收入覆盖支出的比例（%）。真实账单里收入常常只记了一部分，
-           覆盖不足 50% 时结余为负多半是「没记全」而不是真赤字，解读层据此降级。 */
+
         incomeCoveragePct: pctOf(cur.incomeCents, expenseCents),
         txCount: txCount
       }
     };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 4.5 输出层（第 2 轮）：AI 月度解读
-   * 上游只喂本文件 buildMonthlyMetrics 的 metrics；本段负责：
-   *   - toInsightPayload：整数分 metrics → 「元 + 2 位小数」可读请求体，
-   *     剔除全部 *Id 字段与交易 note（隐私边界：请求体不含 id/note/照片）；
-   *   - requestAiInsights：走 XZB.core.assistant.llm.chat 发请求，状态机重试，
-   *     永不 throw / reject，结果恒为 {ok:true,items} | {ok:false,reason}；
-   *   - buildFallbackInsights：本地规则兜底（零网络），条目与 AI 条目同构。
-   * ------------------------------------------------------------------ */
-
-  var INSIGHT_TIMEOUT_MS = 45000;  /* 实测 13s，留 3 倍余量 */
+  var INSIGHT_TIMEOUT_MS = 45000;
   var INSIGHT_MAX_TOKENS = 1500;
-  /* 2.44.9（F49）：限流重试尊重 Retry-After（mapStatus 已算好 retryAfterMs），封顶 15s。
-     与 plan 侧 R-04（不重试）口径分叉是有意取舍：insights 非交互阻塞、可后台重试一次；
-     plan 是用户当面等结果，不重试。两 surface 策略见 docs/architecture.md。 */
+
   var INSIGHT_RETRY_AFTER_CAP = 15000;
   function insightDelay(ms) {
     var wait = Math.max(0, Number(ms) || 0);
-    /* 无等待或环境无定时器（测试沙箱）时立即继续，不引入额外宏任务 */
+
     if (!wait || typeof setTimeout !== 'function') { return Promise.resolve(); }
     return new Promise(function (resolve) { setTimeout(resolve, wait); });
   }
-  var INSIGHT_MAX_ITEMS = 5;       /* 全月最多 5 条 */
+  var INSIGHT_MAX_ITEMS = 5;
   var INSIGHT_EVIDENCE_MAX = 6;
   var AI_LEVELS = { red: 1, orange: 1, yellow: 1, info: 1 };
   var AI_CATEGORIES = { '结余与负债':1, '必要支出':1, '支出结构':1, '连续超支':1, '高频小额':1, '负债红旗':1, '应急缓冲':1, '一次性收支':1, '数据质量':1 };
   var AI_MOM_TOP = 8;
 
-  /* system prompt：2.32.8 重写——从「体检报告」改成「像朋友一样说明白」：
-   * ① 先给一句 summary 总览（旧版只有问题清单，读起来像机器巡检）；
-   * ② 收入没记过时不判「入不敷出」（学生账本普遍只记支出，旧版每月都报假红旗）；
-   * ③ 条数收到 2-4 条、允许一条肯定，证据必须带对比，建议必须带数字。 */
   var AI_SYSTEM_LINES = [
     '你是「小账本」的月度账务顾问。说话像朋友，不摆财务架子，面向不懂术语的普通用户，全程简体中文。',
     '用户消息是一个月的聚合账单 JSON。只输出一个 JSON 对象，形如 {"summary":"…","items":[…]}；禁止 markdown 围栏，禁止任何解释文字。',
@@ -873,13 +759,10 @@
     'level：red 当月必须处理；orange 需要调整；yellow 留意；info 一般说明或值得肯定。'
   ];
 
-  /* 输出层专用：分 → 元字符串（任务书 §3 要求元 + 2 位小数）。
-     聚合层的整数分约定不受影响——换算只发生在请求体与兜底文案里。 */
   function yuanText(cents) {
     return (Math.round(Number(cents) || 0) / 100).toFixed(2);
   }
 
-  /* mom 总量环比 {currentCents,prevCents,deltaCents,deltaPct} → 元口径，整体 null 透传 */
   function momDeltaToYuan(d) {
     if (!d || typeof d !== 'object') { return null; }
     return {
@@ -890,7 +773,6 @@
     };
   }
 
-  /* metrics → 请求体：剔除全部 *Id 字段与交易 note（验收 #10），金额全走 yuanText */
   function toInsightPayload(m) {
     var cash = m.cashflow && typeof m.cashflow === 'object' ? m.cashflow : {};
     var income = m.income && typeof m.income === 'object' ? m.income : {};
@@ -966,7 +848,7 @@
     var anomalies = [];
     var srcAnom = Array.isArray(trends.anomalies) ? trends.anomalies : [];
     for (var a = 0; a < srcAnom.length && anomalies.length < 5; a += 1) {
-      /* note 必须剥离：只留日期 / 金额 / 分类名 */
+
       anomalies.push({ date: srcAnom[a].date, amount: yuanText(srcAnom[a].cents), categoryName: srcAnom[a].categoryName });
     }
 
@@ -981,7 +863,6 @@
       });
     }
 
-    /* 2.32.9：把分类贡献、月中同期和预算节奏直接喂给模型，减少“自己再算一遍”的幻觉 */
     var momByCat = Object.create(null);
     var srcMomAll = Array.isArray(mom.items) ? mom.items : [];
     var useSamePeriod = m.period && m.period.isPartial === true && samePeriodPayload !== null;
@@ -1096,7 +977,6 @@
     };
   }
 
-  /* OpenAI 兼容响应 → 文本：message.content（字符串或分段数组拼接），退化 choices[0].text */
   function choiceTextOf(json) {
     if (!json || typeof json !== 'object') { return ''; }
     var choices = Array.isArray(json.choices) ? json.choices : [];
@@ -1118,8 +998,6 @@
     return typeof first.text === 'string' ? first.text : '';
   }
 
-  /* 解析结果 → {summary, items}：数组直接收；{items:[…]} 连 summary 一起收；其余 null。
-     2.32.8 起模型可以多给一句 summary；老格式（纯数组）仍然兼容，summary 为空。 */
   function insightFromValue(v) {
     if (Array.isArray(v)) { return { summary: '', items: v }; }
     if (v && typeof v === 'object' && Array.isArray(v.items)) {
@@ -1131,8 +1009,6 @@
     return null;
   }
 
-  /* 宽容解析：剥 ```json 围栏 → 直接 JSON.parse → 失败再按 {...} / [...] 切片各试一次。
-     切片顺序：先整体对象（新格式带 summary），对象切不出 items 时再试数组（老格式）。 */
   function parseInsightResult(text) {
     var raw = typeof text === 'string' ? text : '';
     if (!raw) { return null; }
@@ -1164,14 +1040,12 @@
     return value.length > max ? value.slice(0, max) : value;
   }
 
-  /* summary：压掉换行与多余空白，超长截断（模型偶尔会写成一段小作文） */
   function normalizeSummary(value) {
     var s = typeof value === 'string' ? value : '';
     s = s.replace(/\s+/g, ' ').trim();
     return s ? clipText(s, 90) : '';
   }
 
-  /* schema 校验：脏数据直接丢弃，字段越界降级/截断，最多 INSIGHT_MAX_ITEMS 条 */
   function normalizeInsightItems(arr) {
     var out = [];
     var list = Array.isArray(arr) ? arr : [];
@@ -1201,10 +1075,6 @@
     return out;
   }
 
-  /* 本地规则兜底（任务书 §6）：不联网，按红旗优先级产出 0-4 条，条目与 AI 条目同构。
-     2.32.8：收入没记过的月份跳过结余/必要/缓冲三条（必为假红旗），改给一条「只记支出」提示。
-     metrics 非法或缺 cashflow 返回 []；无命中也返回 []。 */
-  /* 本地月报的总览与比较口径。月中只看上月同期；过去月才看整月环比。 */
   function localExpenseCompare(m) {
     var p = m && m.period && typeof m.period === 'object' ? m.period : null;
     if (p && p.isPartial === true && typeof p.prevSamePeriodExpenseCents === 'number') {
@@ -1262,17 +1132,13 @@
     var incomeCents = Number(cash.incomeCents) || 0;
     var expenseCents = Number(cash.expenseCents) || 0;
     var netCents = Number(cash.netCents) || 0;
-    /* 2.32.8：收入没记过的月份（只记支出的学生账本）不判结余、必要支出、应急金——
-       这三项在「收入=0」时必然为负，旧版每月都报同一批红旗，解读会变成噪音。
-       字段缺省按「记过」处理，保持旧指标对象的行为不变。 */
+
     var incomeRecorded = !(m.dataQuality && m.dataQuality.incomeRecorded === false);
-    /* 收入记过但只覆盖不到一半支出（真实账单里很常见：生活费只记了零头）：
-       结余为负同样不能当赤字断言，只提示「可能没记全」。字段缺省按完整处理，旧行为不变。 */
+
     var coverage = (m.dataQuality && typeof m.dataQuality.incomeCoveragePct === 'number')
       ? m.dataQuality.incomeCoveragePct : null;
     var incomeSolid = incomeRecorded && (coverage === null || coverage >= 50);
 
-    /* 1. 结余为负（红旗） */
     if (netCents < 0 && incomeSolid) {
       var enjoyCents = m.structure && m.structure.enjoymentCents > 0 ? Number(m.structure.enjoymentCents) : 0;
       out.push({
@@ -1290,7 +1156,6 @@
       });
     }
 
-    /* 2. 疑似以贷养贷（红旗）——「当月结余为负」是判据之一，收入没记过时同样不成立 */
     if (incomeSolid && m.debt && typeof m.debt === 'object' && m.debt.loanToLoanSuspect === true) {
       out.push({
         level: 'red',
@@ -1305,12 +1170,11 @@
       });
     }
 
-    /* 3. 必要支出未被稳定收入覆盖（红旗） */
     if (incomeSolid && m.necessary && typeof m.necessary === 'object' && m.necessary.covered === false) {
       var necessary = m.necessary;
       var byCat = Array.isArray(necessary.byCategory) ? necessary.byCategory : [];
       var topName = byCat.length && byCat[0] && typeof byCat[0].name === 'string' && byCat[0].name ? byCat[0].name : '';
-      /* covered===false 的口径是稳定收入（income.stableCents）：不能拿含一次性收入的总营收冒充，否则缺口可为负（审查 P1-1） */
+
       var stableCents = m.income && typeof m.income === 'object' ? (Number(m.income.stableCents) || 0) : 0;
       out.push({
         level: 'red',
@@ -1327,7 +1191,6 @@
       });
     }
 
-    /* 4. 应急缓冲不足 1 个月（orange）——「可用现金」在只记支出时同样失真，跳过 */
     if (incomeSolid && m.buffer && typeof m.buffer === 'object' && typeof m.buffer.monthsCovered === 'number' && m.buffer.monthsCovered < 1) {
       out.push({
         level: 'orange',
@@ -1336,14 +1199,13 @@
         evidence: [
           '可用现金 ' + yuanText(m.buffer.availableCashCents) + ' 元',
           '本月必要支出 ' + yuanText(m.buffer.monthlyNecessaryCents) + ' 元',
-          /* 现金透支时 monthsCovered 为负，按 0 显示（审查 P2-6） */
+
           '现金只够覆盖 ' + (m.buffer.monthsCovered < 0 ? '0.0' : m.buffer.monthsCovered.toFixed(1)) + ' 个月'
         ],
         suggestion: '先攒出 1 个月必要支出（约 ' + yuanText(m.buffer.monthlyNecessaryCents) + ' 元）作为应急金，结余优先存这笔。'
       });
     }
 
-    /* 5. 收入口径不完整（info）：不吓人，只提醒补全口径，否则上面的结余/应急金永远算不准 */
     if (!incomeRecorded && expenseCents > 0) {
       out.push({
         level: 'info',
@@ -1368,7 +1230,6 @@
       });
     }
 
-    /* 6. 预算节奏：月中做同期/预测，过去月才说已经超支 */
     var bt = m.budget && m.budget.total && typeof m.budget.total === 'object' ? m.budget.total : null;
     var bp = m.period && typeof m.period === 'object' ? m.period : null;
     if (bt && bp && bp.isPartial === true && Number(bt.projectedOverCents) > 0) {
@@ -1399,7 +1260,6 @@
       });
     }
 
-    /* 7. 正向反馈：少花就是值得保留的结果，不把月报写成问题清单 */
     var cmp = localExpenseCompare(m);
     if (cmp && cmp.prevCents > 0 && cmp.deltaCents < 0) {
       out.push({
@@ -1414,7 +1274,6 @@
       });
     }
 
-    /* 8. 哪一类贡献了变化：取绝对金额变化最大的一类，不拿百分比小类凑数 */
     var trendBox = m.trends && typeof m.trends === 'object' ? m.trends : {};
     var momList = bp && bp.isPartial === true && Array.isArray(trendBox.samePeriodItems)
       ? trendBox.samePeriodItems
@@ -1454,7 +1313,6 @@
       }
     }
 
-    /* 9. 高频小额：笔数足够才提醒，避免把一两次消费说成习惯 */
     var smallList = Array.isArray(m.smallFrequent) ? m.smallFrequent : [];
     if (smallList.length && Number(smallList[0].count) >= 5 && Number(smallList[0].totalCents) > 0) {
       var sf = smallList[0];
@@ -1471,7 +1329,6 @@
       });
     }
 
-    /* 10. 单日高峰：作为复盘线索，不贴“冲动消费”标签 */
     var peak = m.peakDay && typeof m.peakDay === 'object' ? m.peakDay : null;
     if (peak && bp && Number(bp.avgDailyExpenseCents) > 0 && Number(peak.cents) >= Number(bp.avgDailyExpenseCents) * 2 && Number(peak.cents) >= 10000) {
       out.push({
@@ -1489,9 +1346,6 @@
     return out.slice(0, 4);
   }
 
-  /* 请求 AI 解读（永不 throw、永不 reject）：
-     守卫 → messages → 状态机（ok 出货 / 400 去字段重试一次 / 超时限流重试一次 / 其余按 code 映射）。
-     currentOpts 承接 400 后的「去 enable_thinking」状态：后续超时重试不得把它加回来。 */
   function requestAiInsights(metrics, opts) {
     return Promise.resolve().then(function () {
       var o = opts && typeof opts === 'object' ? opts : {};
@@ -1499,7 +1353,7 @@
       if (!m || !m.dataQuality || typeof m.dataQuality !== 'object' || typeof m.month !== 'string') {
         return { ok: false, reason: 'bad' };
       }
-      if (!(Number(m.dataQuality.txCount) > 0)) { return { ok: false, reason: 'empty' }; } /* 空账期/脏 txCount（undefined→NaN）一律不发请求 */
+      if (!(Number(m.dataQuality.txCount) > 0)) { return { ok: false, reason: 'empty' }; }
       var assistant = XZB.core && XZB.core.assistant ? XZB.core.assistant : null;
       var llm = assistant && assistant.llm && typeof assistant.llm.chat === 'function' ? assistant.llm : null;
       var cfgView = null;
@@ -1532,30 +1386,24 @@
           };
         }
         var code = res && typeof res.code === 'string' ? res.code : '';
-        /* 端点不认 enable_thinking 的 400：去掉自定义字段重试一次 */
+
         if (res && res.status === 400 && !noThinkingTried) {
           noThinkingTried = true;
           currentOpts.extraBody = {};
           return llm.chat(messages, currentOpts).then(step);
         }
-        /* 超时 / 限流：保留去字段状态重试一次。
-           2.44.9（F49）：限流先按 Retry-After 等待（封顶）再重试，不再立即撞第二次 429。 */
+
         if ((code === 'E_AS_NET_TIMEOUT' || code === 'E_AS_NET_RATE') && !retried) {
           retried = true;
           if (typeof o.onRetry === 'function') {
-            try { o.onRetry(); } catch (error) { /* 回调失败不影响重试 */ }
+            try { o.onRetry(); } catch (error) {  }
           }
           var wait = code === 'E_AS_NET_RATE' ? Math.min(Number(res && res.retryAfterMs) || 0, INSIGHT_RETRY_AFTER_CAP) : 0;
           return insightDelay(wait).then(function () { return llm.chat(messages, currentOpts); }).then(step);
         }
         if (code === 'E_AS_NET_TIMEOUT') { return { ok: false, reason: 'timeout' }; }
         if (code === 'E_AS_NET_RATE') { return { ok: false, reason: 'rate' }; }
-        /* E_AS_NOT_ACKED（已配置未告知）也归 config 兜底：insights 页有自己的隐私卡前置，不扩 UI。
-           E_AS_NET_MIXED（https 页面配了 http://）同属配置问题，归 config 而非 bad（2.26.13） */
-        /* E_AS_NOT_ACKED（已配置未告知）也归 config 兜底：insights 页有自己的隐私卡前置，不扩 UI。
-           E_AS_NET_MIXED（https 页面配了 http://）同属配置问题，归 config 而非 bad（2.26.13）。
-           E_AS_NET_CONFIG（401/403/404 等，mapStatus 归配置）与 E_AS_NET_OFFLINE（断网，2.28.1）
-           同理归 config——落 bad 会让用户以为「返回内容无法识别」（2.28.1 修复） */
+
         if (code === 'E_AS_NOT_CONFIGURED' || code === 'E_AS_AI_DISABLED' || code === 'E_AS_NOT_ACKED'
           || code === 'E_AS_NET_MIXED' || code === 'E_AS_NET_CONFIG' || code === 'E_AS_NET_OFFLINE') { return { ok: false, reason: 'config' }; }
         return { ok: false, reason: 'bad' };
@@ -1566,10 +1414,6 @@
       return { ok: false, reason: 'bad' };
     });
   }
-
-  /* ------------------------------------------------------------------ *
-   * 5. 导出（XZB.Core / XZB.core 双挂载，Node 下单测可 require）
-   * ------------------------------------------------------------------ */
 
   var api = {
     buildMonthlyMetrics: buildMonthlyMetrics,

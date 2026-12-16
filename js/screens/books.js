@@ -1,9 +1,4 @@
-/* ============================================================
-   小账本 2.0 — 屏幕：账本（books）
-   owner: 前端#1（T12）
-   依赖：XZB.core.{money,dates,schema,stats} / XZB.dom / XZB.ui.{icons,toast,sheet}
-   只读接口：XZB.app.db()；写入一律走 XZB.app.commit(mutator,{label})
-   ============================================================ */
+/* 小账本 2.0 — 屏幕：账本（books） */
 (function (global) {
   'use strict';
 
@@ -15,7 +10,6 @@
 
   var dom = (XZB.ui && XZB.ui.dom) || XZB.dom;
 
-  /* 账本类型（schema.BOOK_KINDS 的中文呈现） */
   var KIND_ORDER = ['daily', 'travel', 'business'];
 
   var KIND_LABEL = {
@@ -30,7 +24,6 @@
     business: 'briefcase'
   };
 
-  /* 类型 -> tokens.css 的 --acc-* 调色板键（JS 里不出现色值字面量） */
   var KIND_TONE = {
     daily: 'bank',
     travel: 'cash',
@@ -54,8 +47,6 @@
     E_INVALID_INPUT: '名称或参数不合适'
   };
 
-  /* ---------------- 模块访问 ---------------- */
-
   function coreMod(name) {
     return (XZB.core && XZB.core[name]) || null;
   }
@@ -66,9 +57,6 @@
   function schemaApi() { return coreMod('schema'); }
   function iconsApi() { return (XZB.ui && XZB.ui.icons) || null; }
   function sheetApi() { return (XZB.ui && XZB.ui.sheet) || null; }
-
-  /* ---------------- DOM 小工具 ---------------- */
-
 
   function t(tag, className, value) {
     return dom.el(tag, { className: className, text: value === undefined || value === null ? '' : String(value) });
@@ -82,9 +70,6 @@
     return out;
   }
 
-  /* icons.node() 走 DOMParser 的 image/svg+xml 分支时，图标字符串没有 xmlns，
-     拿到的节点不属于 SVG 命名空间，浏览器按 HTML 未知元素处理（0×0 不渲染）。
-     这里在 SVG 命名空间里重建一份，既不拼 HTML 字符串，也不依赖图标实现。 */
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
   function rebuildSvg(src) {
@@ -210,7 +195,6 @@
     return out;
   }
 
-  /* 每个账本的流水条数（一次遍历，5000 条也只是 5000 次） */
   function countByBook(db) {
     var map = {};
     var list = (db && db.transactions) || [];
@@ -251,8 +235,6 @@
     }
     return max + 10;
   }
-
-  /* ---------------- 列表视图 ---------------- */
 
   function render(root, ctx) {
     if (!root || !ctx) { return; }
@@ -352,12 +334,10 @@
     var current = options.current === true;
     var bookName = book.name || '账本';
 
-    /* 外层只做布局：不带 role / tabindex，行内是两个并列的真实按钮 */
     var row = dom.el('div', {
       className: 'c-row c-row--icon c-row--two-line c-row--tappable s-books-row' + (current ? ' is-current' : '')
     });
 
-    /* 主按钮：图标 + 名称 + 金额摘要，点击 = 原来的整行动作 */
     var switchBtn = dom.el('button', {
       className: 's-books-row__action',
       type: 'button',
@@ -454,8 +434,6 @@
     return box;
   }
 
-  /* ---------------- 每行管理浮层 ---------------- */
-
   function openManage(ctx, db, book) {
     var body = dom.el('div', { className: 's-books-manage' });
     var handle = null;
@@ -503,8 +481,6 @@
     });
     return row;
   }
-
-  /* ---------------- 新建 / 重命名 ---------------- */
 
   function inputNode(attrs) {
     var node = dom.el('input', attrs);
@@ -724,8 +700,6 @@
     });
   }
 
-  /* ---------------- 归档 / 恢复 ---------------- */
-
   function confirmArchive(ctx, db, book) {
     var alive = aliveBooks(allBooks(db));
     if (alive.length <= 1) {
@@ -818,8 +792,6 @@
       toast(ctx, message, { type: 'danger' });
     });
   }
-
-  /* 确认浮层统一走 XZB.ui.sheet.confirm —— 私有 confirmSheet 已按 DECISIONS R-05 删除。 */
 
   XZB.screens.register(KEY, {
     title: '账本',

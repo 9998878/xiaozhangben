@@ -1,22 +1,4 @@
-/* 小账本 2.0 · js/core/nl.js · owner: backend（T08）
- * 契约锚点：CONTRACT §6.5（一句话解析）、§8（E_NL_* 错误码）、D14（多候选）。
- * 硬规则：纯函数、零网络、零第三方分词、零 eval；金额一律换算成「分」整数；
- * 日期一律本地字符串；不读 DOM / 不写存储；不修改传入的 ctx。
- *
- * 对外主 API（任务书第 2 波）：
- *   XZB.core.nl.parse(text, ctx) -> {
- *     ok:true, candidates:[...], best,
- *     draft, matches, confidence, warnings          // CONTRACT §6.5 兼容字段
- *   } | { ok:false, code, message, partial, warnings }
- *   XZB.core.nl.parseAmount(text) -> { ok:true, cents, raw } | { ok:false, code }
- *
- * 设计取舍（与文档字面不一致处见 T08 汇报）：
- * 1) 契约只列 expense/income，但 UI 6.4 明确「还款=转账」，这里候选允许 transfer，
- *    并附带 toAccountId；draft.type 同样可能是 transfer。
- * 2) 契约正文说备注删除分类词，但 §6.5 十条逐字验收与 UI 示例都保留分类词
- *    （「昨天午饭28微信」备注必须是「午饭」），这里以验收示例为准。
- * 3) ctx.today 缺省时读本机今天；ctx.nowTime 可注入，便于单测。
- */
+/* 小账本 2.0 · js/core/nl.js · owner: backend（T08） */
 (function (global) {
   'use strict';
 
@@ -24,10 +6,6 @@
   XZB.version = XZB.version || '2.2.0';
   var Core = XZB.Core || (XZB.Core = {});
   if (!XZB.core) { XZB.core = Core; }
-
-  /* ------------------------------------------------------------------ *
-   * 0. 常量与错误码（CONTRACT §8 真实存在，不自造）
-   * ------------------------------------------------------------------ */
 
   var MAX_CENTS = 999999999999;
   var E_NO_AMOUNT = 'E_NL_NO_AMOUNT';
@@ -47,22 +25,15 @@
   var CN_DIGIT_CHARS = '零〇一二两三四五六七八九';
   var CN_NUM_CHARS = CN_DIGIT_CHARS + '十百千万亿';
 
-  /* 量词 / 日期单位：阿拉伯数字后面紧跟这些时，不当作金额 */
-  /* 注意：不要把「本 / 支 / 晚」等常见词首字放进单字量词表，
-   * 否则「28本月」「28支付宝」「28晚上」会被误判成「28 个量词」而丢掉金额。 */
   var QUANTIFIER_CHARS = '张个杯份次人斤克米岁天月日号点周楼层面件台瓶盒包袋只双套辆座间页节章门科名位颗粒片条根棵头匹';
   var QUANTIFIER_WORDS = ['公里', '公斤', '分钟', '小时', '星期', '礼拜', '毫升', '厘米', '毫米'];
 
-  /* 分类别名：CONTRACT §6.5 内置表，作为 system 分类的权威词表。
-   * 种子里的 aliases 也会合并，但过滤掉过于宽泛的单字「买」，
-   * 否则「买书」会被判成购物（种子 shopping 的 sort 比 study 小）。 */
   var CATEGORY_ALIASES = {
-    /* 2.29.2：品牌别名扩充（竞品口径）——连锁餐饮/出行/电商品牌词直接命中分类 */
+
     ca_food: ['吃饭', '早饭', '午饭', '晚饭', '夜宵', '外卖', '咖啡', '奶茶', '零食', '聚餐', '食堂',
       '麦当劳', '肯德基', '星巴克', '瑞幸', '喜茶', '奈雪', '烧烤', '火锅', '美团', '饿了么',
       '炒菜', '炒饭', '炒面', '米线', '米粉', '宵夜'],
-    /* 2.38.0：补「油费」——此前只有 core-assistant 的 EXTRA 表有，nl 主路径
-       「油费200」一直落其他；本表是 system 分类唯一权威词表，两侧共用 */
+
     ca_transport: ['打车', '地铁', '公交', '加油', '停车', '高铁', '机票', '共享单车',
       '滴滴', '曹操', '叫车', '网约车', '火车票', '油费'],
     ca_shopping: ['淘宝', '京东', '拼多多', '超市', '商场', '衣服', '鞋', '日用品',
@@ -80,8 +51,7 @@
     ca_parttime: ['兼职', '外快', '副业'],
     ca_redpacket: ['收红包', '红包收入'],
     ca_other_income: ['其他收入', '退款', '报销'],
-    /* 2.26.9 扩充分类：与种子 aliases 同步（书→书籍、理发→美容、礼物/随礼→人情
-     * 的旧归属已从本表与种子两侧摘除，避免最长匹配平手时 sort 小的旧分类抢走） */
+
     ca_books: ['书籍', '买书', '图书', '小说', '漫画', '纸质书', '电子书'],
     ca_gift_money: ['礼金', '随礼', '份子钱', '喜宴', '红包支出'],
     ca_gift: ['礼物', '礼品', '生日礼物', '节日礼物', '伴手礼'],
@@ -96,7 +66,6 @@
     ca_settings: ['设置', '系统设置', '软件设置', '配置服务']
   };
 
-  /* 类型词：只用于「显式类型」判定；分类别名本身也能反推类型 */
   var INCOME_WORDS = ['收入', '收到', '工资', '发工资', '退款', '报销', '奖金', '利息', '月薪', '薪水', '年终奖', '提成', '分红'];
   var EXPENSE_WORDS = ['支出', '花了', '花掉', '付了', '买了', '消费'];
   var TRANSFER_STRONG = ['转账', '转到', '转给', '还款'];
@@ -104,7 +73,6 @@
   var LEADING_FILLERS = ['买了', '付了', '花了', '用了', '给了', '一笔', '的', '了'];
   var TRAILING_FILLERS = ['了', '的', '一笔'];
 
-  /* 账户类型词（最长匹配；中文不分词，大小写不敏感对拉丁字母无实际影响） */
   var ACCOUNT_TYPE_WORDS = [
     { word: '微信支付', types: ['wechat'] },
     { word: '支付宝', types: ['alipay'] },
@@ -126,13 +94,8 @@
     { word: '定期', types: ['savings'] }
   ];
 
-  /* 银行简称：在账户 name 中找包含关系 */
   var BANK_WORDS = ['招商银行', '工商银行', '建设银行', '农业银行', '中国银行', '交通银行', '邮政储蓄',
     '招商', '招行', '工商', '工行', '建设', '建行', '农业', '农行', '中行', '交行', '邮储', '邮政'];
-
-  /* ------------------------------------------------------------------ *
-   * 1. 通用小工具（日期、空白、命名空间依赖）
-   * ------------------------------------------------------------------ */
 
   function datesApi() {
     return (Core && Core.dates) || (XZB.core && XZB.core.dates) || null;
@@ -204,7 +167,7 @@
   function weekdayOf(dateStr) {
     var p = parseYmd(dateStr);
     if (!p) { return 0; }
-    return makeLocalDate(p.y, p.m, p.d).getDay(); // 0=周日 … 6=周六（D16.3）
+    return makeLocalDate(p.y, p.m, p.d).getDay();
   }
 
   function localTodayStr() {
@@ -258,10 +221,6 @@
   function pushWarning(list, msg) {
     if (isStr(msg) && msg && list.indexOf(msg) < 0) { list.push(msg); }
   }
-
-  /* ------------------------------------------------------------------ *
-   * 2. 预处理（CONTRACT §6.5 预处理 1–4）
-   * ------------------------------------------------------------------ */
 
   function toHalfWidth(text) {
     var s = String(text);
@@ -319,10 +278,6 @@
     };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 3. 中文数字 → 整数（覆盖万/亿，支持「一百二」「一万二」口语省位）
-   * ------------------------------------------------------------------ */
-
   function cnDigit(ch) {
     return hasOwn(CN_DIGITS, ch) ? CN_DIGITS[ch] : -1;
   }
@@ -331,11 +286,6 @@
     return hasOwn(CN_UNITS, ch) ? CN_UNITS[ch] : 0;
   }
 
-  /* 规则：
-   * - 十/百/千：number * unit 累加到 section；
-   * - 万/亿：先结算 section，再整体进到总位；
-   * - 口语省位：末尾数字紧跟在 百/千/万/亿 后（如一百二、一千五、一万二），
-   *   该数字代表 unit/10，而不是 unit；十 不适用（十二 就是 12）。 */
   function cnToInt(s) {
     if (!isStr(s) || s === '') { return 0; }
     var total = 0;
@@ -393,10 +343,6 @@
     return NaN;
   }
 
-  /* ------------------------------------------------------------------ *
-   * 4. 金额解析：阿拉伯数字、中文数字、元/块/毛/角/分与口语尾数
-   * ------------------------------------------------------------------ */
-
   function isBlocked(mask, start, end) {
     for (var i = start; i < end; i++) {
       if (mask[i]) { return true; }
@@ -416,7 +362,6 @@
     return p;
   }
 
-  /* 数字后是否是量词/日期单位，避免「2张」「3天」「5号」被当金额 */
   function isQuantifierAhead(work, pos) {
     var p = skipSpacesOne(work, pos);
     var ch = work.charAt(p);
@@ -436,7 +381,6 @@
     return false;
   }
 
-  /* 元/块 后面的口语尾数：12块5、三块五、三块五毛五、三块零五分 */
   function readTailDigit(work, p) {
     var ch = work.charAt(p);
     if (isArabicDigit(ch)) {
@@ -547,8 +491,7 @@
         error = 'precision';
       }
       if (core.indexOf(',') >= 0) {
-        /* 2.28.2：坏千分位（如 1,2345）不再按 1234 元静默收下——合法分组后紧跟更多数字
-           一律判 invalid，宁可让用户重说也不记错账 */
+
         if (!/^\d{1,3}(,\d{3})+$/.test(core) || /\d/.test(String(work.charAt(coreEnd)))) {
           error = 'invalid';
         }
@@ -570,7 +513,7 @@
         hasUnit = true;
         unitName = unit;
         if (!error) {
-          /* 毛/角是 1/10 元：先按元算成分，再除以 10；3毛5 = 35 分 */
+
           var yuanCents = arabicCents(core, frac);
           if (isFinite(yuanCents) && yuanCents % 10 === 0) {
             cents = yuanCents / 10;
@@ -597,7 +540,7 @@
         hasUnit = true;
         unitName = unit;
         if (!error) {
-          /* 分就是 1 分，不再乘 100；5分 = 5 分 */
+
           var fenYuan = arabicCents(core, frac);
           if (isFinite(fenYuan) && fenYuan % 100 === 0) {
             cents = fenYuan / 100;
@@ -610,9 +553,7 @@
           end = p + 1;
         }
       } else if (unit === '万' || unit === '千' || unit === '百' || unit === '亿') {
-        /* 阿拉伯数字直接接中文量级：12万=120000 元，3千=3000 元；
-         * 口语尾数 1万2=12000 元、3千5=3500 元。
-         * 2.38.1 补「亿」：旧版漏了它，「1亿」被当成 1 元静默入账。 */
+
         hasUnit = true;
         unitName = unit;
         if (!error) {
@@ -640,18 +581,14 @@
           end = p + 1;
         }
       } else {
-        /* 2.38.1：数字后紧跟 ASCII 字母不是金额——「3D电影」「2K显示器」「5G流量」「1w」「1e3」。
-         * 旧版只挡了字母在前（iPhone15），字母在后时会把 3D电影 记成 3 元、1w 记成 1 元，
-         * 极速直记下直接入账。宁可判「没听清金额」让用户重说，不静默记错。 */
+
         if (/[A-Za-z]/.test(work.charAt(coreEnd))) { continue; }
         if (isQuantifierAhead(work, coreEnd) || isDateLikeAhead(work, coreEnd)) { continue; }
         var next = work.charAt(coreEnd);
         if (next === ',' || next === '.') { error = 'invalid'; }
         if (!error) { cents = arabicCents(core, frac); }
         end = coreEnd;
-        /* 2.44.9（F43）：裸数字嵌在「汉字+数字+汉字」中间且无单位（苹果13手机壳）——
-           可能是产品型号而非金额。保守起见仍解析（避免误伤正常记账），但标记 embedded，
-           由 chooseAmountToken 产出「可能是型号」警告供用户核对（警告经 F53 上屏）。 */
+
         var prevCh = tokenStart > 0 ? work.charAt(tokenStart - 1) : '';
         if (!frac && /[一-龥]/.test(prevCh) && /[一-龥]/.test(next)) {
           embeddedModel = true;
@@ -713,8 +650,7 @@
           cents += jf.value;
         }
       } else if (unit === '分') {
-        /* 2.28.0：「十分快」「十分方便」是程度副词，不是 0.10 元；
-           只跳过「十+分」，避免继续往白名单里打地鼠。 */
+
         if (rawNum === '十') { continue; }
         var afterFen = work.charAt(p + 1);
         if (afterFen === '钟' || afterFen === '之' || afterFen === '享' ||
@@ -780,14 +716,13 @@
     if (chosen.cents <= 0 || chosen.cents > MAX_CENTS) {
       return { ok: false, code: E_AMOUNT, token: chosen };
     }
-    /* 2.44.9（F43）：嵌词裸数字可能是型号——产出核对警告（不改有效性，保守）。 */
+
     if (chosen.embedded && !chosen.hasUnit) {
       pushWarning(warnings, '「' + chosen.raw + '」嵌在词语中间，可能是型号而非金额，请核对');
     }
     return { ok: true, token: chosen };
   }
 
-  /* 独立的金额 API：只解析一段金额文本，供单元测试与手动输入兜底 */
   function parseAmount(text) {
     var pre = preprocess(text);
     if (!pre.work) {
@@ -810,10 +745,6 @@
     }
     return { ok: true, cents: pick.token.cents, raw: pick.token.raw, unit: pick.token.unit };
   }
-
-  /* ------------------------------------------------------------------ *
-   * 5. 日期 / 时间解析（CONTRACT §6.5 时间词表）
-   * ------------------------------------------------------------------ */
 
   function dateMatch(start, end, raw, date, time, valid, kind) {
     return {
@@ -876,7 +807,6 @@
     var list = [];
     var today = ctx.today;
 
-    /* 组合词先跑，确保「昨晚」「今早」整体命中，不会被「晚上 / 今」拆开 */
     eachMatch(work, /(今天早上|今日早上|今早)/g, function (m, s, e) {
       addDateMatch(list, dateMatch(s, e, m[0], today, '08:00', true, 'combined'));
     });
@@ -896,7 +826,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], addDaysStr(today, 1), '20:00', true, 'combined'));
     });
 
-    /* 完整年月日：2026-03-05 / 2026/3/5 / 2026年3月5日 */
     eachMatch(work, /(\d{4})[-/](\d{1,2})[-/](\d{1,2})/g, function (m, s, e) {
       if (s > 0 && isArabicDigit(work.charAt(s - 1))) { return; }
       if (e < work.length && isArabicDigit(work.charAt(e))) { return; }
@@ -915,7 +844,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], ok ? formatYmd(y, mo, d) : null, null, ok, 'iso'));
     });
 
-    /* 上周五 / 下周三 / 本周一 / 上周 / 下周 */
     eachMatch(work, /上(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/g, function (m, s, e) {
       var target = weekdayIndexFromChar(m[1]);
       if (target < 0) { return; }
@@ -953,8 +881,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], monday, null, true, 'weekday'));
     });
 
-    /* 相对日期（长词优先用同一正则的靠前分支；2.38.1 补「大后天」——旧版只认到「后天」，
-       「大后天午饭」日期对了但备注里残留一个「大」） */
     eachMatch(work, /大前天|前天|昨天|昨日|今天|今日|刚才|明天|明日|大后天|后天/g, function (m, s, e) {
       var offsets = {
         '大前天': -3, '前天': -2, '昨天': -1, '昨日': -1,
@@ -963,9 +889,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], addDaysStr(today, offsets[m[0]]), null, true, 'relative'));
     });
 
-    /* 上个月28号 / 本月5号 / 下个月1号：相对月词 + 日号组合整体吃掉（2.27.1）。
-     * 必须先于下面单独的相对月块执行：组合匹配先占区间，零散的「上个月」「28号」
-     * 匹配会被 addDateMatch 的重叠拒绝丢掉，日号不再被丢弃、也不残留备注。 */
     eachMatch(work, /(上个月|上月|本月|这个月|下个月|下月)的?\s*(\d{1,2})[日号]/g, function (m, s, e) {
       var word = m[1];
       var base = today;
@@ -977,7 +900,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], ok ? formatYmd(p.y, p.m, day) : null, null, ok, 'month'));
     });
 
-    /* 本月 / 上个月 / 下个月 */
     eachMatch(work, /本月|这个月|上个月|上月|下个月|下月/g, function (m, s, e) {
       var d = today;
       var word = m[0];
@@ -986,8 +908,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], d, null, true, 'month'));
     });
 
-    /* 明年1月5日 / 去年12月25日：相对年 + 月日整体吃掉（2.27.1）。
-     * 必须先于下面 md 块执行：否则 md 固定用当前年，「明年/去年」被静默记错年份。 */
     eachMatch(work, /(明年|去年)的?\s*(\d{1,2})月\s*(\d{1,2})[日号]/g, function (m, s, e) {
       var p = parseYmd(today);
       var y = p.y + (m[1] === '明年' ? 1 : -1);
@@ -997,7 +917,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], ok ? formatYmd(y, mo, day) : null, null, ok, 'md'));
     });
 
-    /* 3月5日 / 5号（当前年 / 当前月；非法日期不采纳但消耗区间） */
     eachMatch(work, /(\d{1,2})月(\d{1,2})[日号]/g, function (m, s, e) {
       if (s > 0 && isArabicDigit(work.charAt(s - 1))) { return; }
       var p = parseYmd(today);
@@ -1014,7 +933,6 @@
       addDateMatch(list, dateMatch(s, e, m[0], ok ? formatYmd(p.y, p.m, d) : null, null, ok, 'day'));
     });
 
-    /* 3.5：只在「按日期解释」这一路候选里参与，避免抢走正常金额 */
     if (opts && opts.mdAsDate) {
       var hasExplicit = false;
       for (var i = 0; i < list.length; i++) {
@@ -1154,11 +1072,6 @@
     };
   }
 
-  /* 2.44.9（F45/F52）：单日日期解析对外出口——core-assistant 的 resolveRange 与
-     修改/删除日期门委托同一套词表，消灭第二套手写日期表。只收「具体某一天」级命中
-     （明天/后天/周X/上周X/下周X/N号/M月D日/完整年月日/今早等组合词）；「上周/本月/下周」
-     这类范围词不在此消费，留给调用方的范围规则；非法日期（32号）不采纳。
-     多处命中取最后一个，与 planDate 同口径。 */
   function resolveDay(text, ctx) {
     var pre = preprocess(text);
     if (!pre.work) { return { ok: false }; }
@@ -1177,11 +1090,6 @@
     return { ok: true, date: best.date, raw: best.raw, time: best.time || null };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 6. 类型判定：显式前缀 > 分类类型 > 默认类型
-   * ------------------------------------------------------------------ */
-
-  /* 「工资卡」「现金账户」这类账户复合词里的类型/分类词不应抢账户 */
   function isAccountSuffixAt(work, end) {
     var ch = work.charAt(end);
     if (ch === '卡') { return true; }
@@ -1228,7 +1136,7 @@
       return { type: options.forceType, explicit: true, start: -1, consumeSpans: [] };
     }
     if (!options.disableTransfer) {
-      /* 还款 + 信用卡/花呗：强转账（UI 6.4「还信用卡2000」） */
+
       var rep = /还\s*(信用卡|贷记卡|花呗|借呗)/.exec(work);
       if (rep) {
         return {
@@ -1248,9 +1156,7 @@
           keyword: strong.word
         };
       }
-      /* 结构式转账（没有「转给/转到」也没有「转账」的情况）：
-       * 「从微信转500到支付宝」「转500到支付宝」「微信转500到支付宝」。
-       * 只认同时出现「到」的移动语义，避免把「转正」「转身」之类误判。 */
+
       var structFrom = /从[^，。；、\s]{0,8}转/.exec(work);
       var structMid = /转(账)?\s*[0-9零一二三四五六七八九十百千万两]{1,10}\s*[块元圆]?\s*到/.exec(work);
       var structMove = structFrom || structMid;
@@ -1280,7 +1186,7 @@
 
     var inc = findFirstKeyword(work, INCOME_WORDS, notAccountKeyword);
     var exp = findFirstKeyword(work, EXPENSE_WORDS, notAccountKeyword);
-    /* 预处理的「花了」被删掉了，但它是明确的支出信号，位置视为最前 */
+
     if (options.leadingExpense) {
       exp = { start: -1, end: 0, word: '花了' };
     }
@@ -1298,10 +1204,6 @@
     }
     return { type: null, explicit: false, start: -1, consumeSpans: [] };
   }
-
-  /* ------------------------------------------------------------------ *
-   * 7. 分类：内置别名 + 自定义 name/aliases；最长匹配、跨收支取更早
-   * ------------------------------------------------------------------ */
 
   function buildCategoryDict(ctx) {
     var dict = [];
@@ -1342,9 +1244,6 @@
     return dict;
   }
 
-  /* 2.26.9 迭代2：别名匹配大小写不敏感（'chatgpt' 命中 'ChatGPT'）。
-     纯 ASCII 关键词要求命中两侧不是 ASCII 字母数字——'email' 里的 'ai'
-     不误中，'ai课'/'chatgpt 20' 正常命中；CJK 关键词维持子串语义。 */
   function isAsciiAlnumCh(ch) {
     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
   }
@@ -1360,7 +1259,7 @@
   function findCategoryMatches(work, blocked, dict) {
     var list = [];
     var hay = work.toLowerCase();
-    var ci = hay.length === work.length; /* 个别 Unicode 小写会变长，此时该输入整体回退精确匹配 */
+    var ci = hay.length === work.length;
     for (var i = 0; i < dict.length; i++) {
       var entry = dict[i];
       var keyword = entry.keyword;
@@ -1430,9 +1329,6 @@
     var dict = buildCategoryDict(ctx);
     var rawMatches = findCategoryMatches(work, blocked, dict);
 
-    /* 账户复合词优先：如「工资卡」里的「工资」、「交通银行」里的「交通」，
-     * 分类词被更长的账户词完整包含时不参与分类选择，否则账户会被整段屏蔽。
-     * 注意单说「交通」时账户词并不更长，仍然按契约「分类优先」。 */
     var acctGroups = findAccountGroups(work, blocked, ctx);
     var matches = [];
     var mi;
@@ -1467,7 +1363,7 @@
         var kindCount = 0;
         for (var kk in kinds) { if (hasOwn(kinds, kk)) { kindCount += 1; } }
         if (kindCount > 1) {
-          /* 同时命中收支：取文本中更早出现的类别；同位置再比长度/默认类型 */
+
           pool.sort(function (a, b) {
             if (a.start !== b.start) { return a.start - b.start; }
             return categoryCompare(a, b, ctx.defaults.type);
@@ -1500,7 +1396,6 @@
       pushWarning(warnings, '未识别分类，已归入「其他」');
     }
 
-    /* 其它命中项做候选；优先不同分类 id，最多 2 个 */
     var seen = Object.create(null);
     if (result.categoryId) { seen[result.categoryId] = true; }
     var alts = [];
@@ -1520,10 +1415,6 @@
     }
     return result;
   }
-
-  /* ------------------------------------------------------------------ *
-   * 8. 账户：类型词 / 银行简称 / 自定义名称与别名；分类优先于账户
-   * ------------------------------------------------------------------ */
 
   function activeAccounts(ctx) {
     var all = [];
@@ -1606,7 +1497,6 @@
       }
     }
 
-    /* 同一区间合并：自定义名称优先于内置类型词，避免两个词各选一个账户 */
     var groups = [];
     var map = Object.create(null);
     for (i = 0; i < raw.length; i++) {
@@ -1632,7 +1522,6 @@
       }
     }
 
-    /* 自定义账户排前面 */
     for (i = 0; i < groups.length; i++) {
       groups[i].accounts.sort(function (a, b) {
         var aa = a._nlCustom ? 0 : 1;
@@ -1699,8 +1588,7 @@
         var fromMark = /从/.exec(work);
         var verb = -1;
         if (typeInfo.start >= 0) { verb = typeInfo.start; }
-        /* findAccountGroups 会按「匹配到的词更长优先」排序（`src/js/core/nl.js:1513-1518`），
-         * 所以 groups 的顺序不是文本顺序。这里复制一份按 start 排好的，用于方向判定。 */
+
         var byPos = groups.slice(0).sort(function (a, b) { return a.start - b.start; });
         var before = [];
         var after = [];
@@ -1710,7 +1598,7 @@
           else { after.push(groups[i]); }
         }
         if (fromMark) {
-          /* 「从微信转 500 到支付宝」：从 + 最近的那个账户是转出，另一个是转入。 */
+
           var fromGroup = null;
           var tailGroup = null;
           for (i = 0; i < byPos.length; i++) {
@@ -1787,10 +1675,6 @@
     }
     return result;
   }
-
-  /* ------------------------------------------------------------------ *
-   * 9. 标签与备注
-   * ------------------------------------------------------------------ */
 
   function extractTags(work, warnings) {
     var tags = [];
@@ -1904,10 +1788,6 @@
     return { note: s, fallback: fallback };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 10. 单候选分析（一个完整解释）
-   * ------------------------------------------------------------------ */
-
   function analyze(work, ctx, opts) {
     var options = opts || {};
     var warnings = [];
@@ -1926,7 +1806,7 @@
     var amountTokens = collectAmounts(work, blocked);
     var amountPick;
     if (typeof options.forcedAmountStart === 'number') {
-      /* 歧义候选：明确把「3.5」这类 token 当金额，而不是日期 */
+
       for (i = 0; i < amountTokens.length; i++) {
         var ft = amountTokens[i];
         if (ft.valid && ft.start === options.forcedAmountStart &&
@@ -2062,10 +1942,6 @@
     };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 11. 多候选（D14）：日期/金额歧义、转支歧义、分类歧义、账户歧义
-   * ------------------------------------------------------------------ */
-
   function cloneCandidate(a, patch) {
     var c = {
       type: a.type,
@@ -2168,7 +2044,6 @@
       }
     }
 
-    /* 分类歧义：红包可能是人情支出，也可能是红包收入 */
     var baseForAlts = (base && base.ok) ? base : null;
     if (baseForAlts && baseForAlts.meta && baseForAlts.meta.categoryAlternates) {
       var alts = baseForAlts.meta.categoryAlternates;
@@ -2190,7 +2065,6 @@
       }
     }
 
-    /* 账户歧义：同一关键词命中多个账户（如两张信用卡） */
     if (baseForAlts && baseForAlts.meta && baseForAlts.meta.accountAlternates) {
       var accs = baseForAlts.meta.accountAlternates;
       for (var j = 0; j < accs.length && j < 2; j++) {
@@ -2198,7 +2072,7 @@
         if (!acc || !acc.id) { continue; }
         var ca = cloneCandidate(baseForAlts);
         if (baseForAlts.type === 'transfer') {
-          /* 转入备选不能和转出是同一个账户（schema 会拒），也不该丢掉名字。 */
+
           if (acc.id === baseForAlts.accountId) { continue; }
           ca.toAccountId = acc.id;
           ca.toAccountName = acc.name || acc.id;
@@ -2212,8 +2086,6 @@
         list.push(ca);
       }
     }
-
-    /* 弱「还给/还了/还」的支出备选需要真实 ctx，在 parse 里补算，避免这里拿到空上下文 */
 
     list.sort(function (a, b) {
       if (b.confidence !== a.confidence) { return b.confidence - a.confidence; }
@@ -2231,10 +2103,6 @@
     }
     return out;
   }
-
-  /* ------------------------------------------------------------------ *
-   * 12. 对外 parse
-   * ------------------------------------------------------------------ */
 
   function failure(code, pre, analysis, extraWarnings) {
     var warnings = [];
@@ -2298,8 +2166,7 @@
         mdAsDate: !primaryMdAsDate,
         leadingExpense: pre.leadingExpense
       };
-      /* 主解释把 3.5 当日期时，备解释要真的把 3.5 当金额，
-       * 否则多金额规则会再次选中后面的 28，两个候选就只剩日期不同。 */
+
       if (primaryMdAsDate) {
         altOpts.forcedAmountStart = mdTokens[0].start;
         altOpts.forcedAmountEnd = mdTokens[0].end;
@@ -2307,7 +2174,6 @@
       alt = analyze(pre.work, ctx, altOpts);
     }
 
-    /* 主解释没金额、备解释有金额时，以备解释为主（3.5 被误判为日期的情况） */
     if (!base.ok && alt && alt.ok) {
       var tmp = base;
       base = alt;
@@ -2321,7 +2187,6 @@
 
     var list = candidateList(base, alt, { mdTokens: mdTokens });
 
-    /* 弱转账的支出备选需要真实 ctx，这里补算并追加 */
     if (base.meta && base.meta.transferWeak) {
       var expenseAlt = analyze(pre.work, ctx, {
         disableTransfer: true,
@@ -2387,16 +2252,11 @@
     };
   }
 
-  /* ------------------------------------------------------------------ *
-   * 13. 导出（XZB.Core / XZB.core 双挂载，Node 下单测可 require）
-   * ------------------------------------------------------------------ */
-
   var api = {
     parse: parse,
     parseAmount: parseAmount,
     resolveDay: resolveDay,
-    /* 2.38.0：权威词表对外只读暴露——core-assistant 的 EXTRA_ALIASES 与它取并集，
-       消灭双词表漂移（机票/共享单车/油费各只有一边有的老问题）。消费方不得改写。 */
+
     categoryAliases: CATEGORY_ALIASES,
     version: '2.0.0'
   };

@@ -1,19 +1,4 @@
-/* 小账本 2.40.0 · js/screens/stats.js
- * 统计（合并屏）：2.40.0 起「统计」与「账单解读」合并为一页，登记 key 仍为 stats。
- * 以原 insights.js 为基干（AI 复盘 / 体检 / 本地规则 / 钻取 Sheet 体量大），
- * 移植原 stats.js 的收/支类型切换与折线/柱状 12 月趋势；环图图例与分类排行合并为一份清单；
- * 每日热力图迁往独立日历页（#/calendar），本页不再渲染。
- * 结构：月份/账期/类型筛选 → 核心结论 → 收支摘要 → 消费结构（环图＋排行合一）
- *       → 收支趋势（折线/柱状）→ 解读报告（生成→查看→存档，每日 0 点刷新）
- *       → 值得留意（本地规则）→ 行动建议 → 口径脚注（2.44.12 起体检卡退场）。
- * 契约：XZB.screens.register('stats', { title, subtitle, render, destroy })
- * 依赖：XZB.core.{dates,money,stats}、XZB.core.aiInsights（本轮 起不再跑 XZB.core.audit 体检）；
- *       按需加载：XZB.core.assistant.llm（不在本屏 DEPS，首次点「生成解读」时 ensure）
- *       XZB.ui.{icons,kit,charts,sheet,toast}、XZB.app（含 reports 存档门面）
- * 硬规则：不碰 IndexedDB / localStorage；只读 ctx.db；金额一律整数分；
- *         统计口径五道过滤（deleted / 账本 / 类型 / 金额 / 日期）；
- *         规则集中在本文件 RULES 常量里，结论只陈述事实，不做道德评判。
- */
+/* 小账本 2.40.0 · js/screens/stats.js */
 (function (global) {
   'use strict';
 
@@ -35,29 +20,25 @@
   var icons = XZB.ui && XZB.ui.icons ? XZB.ui.icons : null;
   var domApi = XZB.ui && XZB.ui.dom ? XZB.ui.dom : null;
 
-  /* ---------------- 可配置规则 ----------------
-   * 全部是产品启发式阈值，集中放这里，不散落在结论函数里；
-   * 金额单位一律「分」，时间为自然月。
-   */
   var RULES = {
-    HISTORY_MONTHS: 3,        /* 「近三个月均值」需要的历史月数 */
-    ANOMALY_RATIO: 1.5,       /* 分类异常：当前值 / 历史均值 */
-    ANOMALY_MIN_CENTS: 10000, /* 分类异常：月均差额下限 ¥100 */
-    GROWTH_MONTHS: 3,         /* 连续增长：连续账期数 */
-    GROWTH_MIN_CENTS: 5000,   /* 连续增长：累计差额下限 ¥50 */
-    FREQUENT_MIN_COUNT: 5,    /* 高频小额：笔数下限 */
-    FREQUENT_MEDIAN_CENTS: 5000, /* 高频小额：单笔中位数上限 ¥50 */
-    FREQUENT_TOTAL_CENTS: 20000, /* 高频小额：累计金额下限 ¥200 */
-    LARGE_COUNT: 3,           /* 大额支出清单条数 */
-    CORE_MAX: 3,              /* 核心结论最多三行 */
-    TIP_MAX: 3,               /* 值得留意最多三条 */
-    ACTION_MAX: 3,            /* 行动建议最多三条 */
-    RANK_FOLDED: 5,           /* 结构清单默认前 5，展开看全部（原统计页排行口径） */
-    COLLECT_MONTHS: 24,       /* 本轮 R7：12m 档需要「前 12 个月」完整基期，故收集窗 24 个月 */
-    DONUT_TOP: 5,             /* 环图前五类，其余合并「其他」 */
-    LEGEND_TOP: 8,            /* 清单最多列出前八类，其余再合并「其他」 */
-    LIST_LIMIT: 50,           /* 分类明细 Sheet 最多列出笔数 */
-    SKELETON_DELAY_MS: 150    /* 超过这个时间才让骨架屏可见（CSS 控制） */
+    HISTORY_MONTHS: 3,
+    ANOMALY_RATIO: 1.5,
+    ANOMALY_MIN_CENTS: 10000,
+    GROWTH_MONTHS: 3,
+    GROWTH_MIN_CENTS: 5000,
+    FREQUENT_MIN_COUNT: 5,
+    FREQUENT_MEDIAN_CENTS: 5000,
+    FREQUENT_TOTAL_CENTS: 20000,
+    LARGE_COUNT: 3,
+    CORE_MAX: 3,
+    TIP_MAX: 3,
+    ACTION_MAX: 3,
+    RANK_FOLDED: 5,
+    COLLECT_MONTHS: 24,
+    DONUT_TOP: 5,
+    LEGEND_TOP: 8,
+    LIST_LIMIT: 50,
+    SKELETON_DELAY_MS: 150
   };
 
   var RANGES = [
@@ -87,7 +68,7 @@
     resetEl: null,
     month: '',
     range: 'month',
-    /* 2.40.0 合并：原统计页的类型切换与趋势形态（会话内保留，不进地址栏） */
+
     kind: 'expense',
     trend: 'line',
     trendRange: 'mon',
@@ -101,7 +82,7 @@
     lastSig: null,
     suppressRestore: false,
     sheetRestore: null,
-    /* 解读报告（2.40.0）：存档列表缓存＋在途态；报告落 IndexedDB 独立 key，跨 destroy 保留 */
+
     reportsCache: null,
     reportsLoading: false,
     reportError: '',
@@ -112,12 +93,10 @@
     aiBusy: false,
     aiBusyMonth: '',
     aiRetryHint: '',
-    /* core-assistant 按需加载态（不在本屏 DEPS 里） */
+
     aiModuleLoading: false,
     aiModuleError: false
   };
-
-  /* ---------------- 基础工具 ---------------- */
 
   function el(tag, attrs, kids) {
     if (domApi && typeof domApi.el === 'function') { return domApi.el(tag, attrs, kids); }
@@ -161,7 +140,6 @@
     while (node.firstChild) { node.removeChild(node.firstChild); }
   }
 
-  /* 屏幕内所有延时回调统一登记，destroy 时一次清空：离开页面后不再画报告、不再重开 Sheet。 */
   function later(fn, ms) {
     var id = global.setTimeout(function () {
       var at = S.timers.indexOf(id);
@@ -183,7 +161,7 @@
       try {
         var node = icons.node(key, { size: Number(size) || 18 });
         if (node) { return node; }
-      } catch (error) { /* 图标缺失时用文字占位 */ }
+      } catch (error) {  }
     }
     return el('span', { className: 's-insights-glyph', text: key.slice(0, 1) });
   }
@@ -197,7 +175,6 @@
     if (t && typeof t.show === 'function') { t.show(message, options || {}); }
   }
 
-  /* 报告存档门面（2.40.0）：屏幕层不直连 IndexedDB，一律经 XZB.app.reports */
   function reportsApi() {
     var app = XZB.app;
     return app && app.reports && typeof app.reports.list === 'function' ? app.reports : null;
@@ -209,7 +186,7 @@
 
   function todayStr() {
     if (dates && typeof dates.todayStr === 'function') {
-      try { return String(dates.todayStr()); } catch (error) { /* 回落 */ }
+      try { return String(dates.todayStr()); } catch (error) {  }
     }
     var now = new Date();
     return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
@@ -243,9 +220,6 @@
     return new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
   }
 
-  /* 2.33.0：「上月同期」口径（同 ai-insights / 统计页）。month 为今天所在月且未过完时，
-   * 返回 { isPartial:true, day:已过天数 }；过去月/月末当天返回 isPartial:false（整月口径）。
-   * 基期截止日由调用方按各自窗口的末月自行夹取（本月窗=上月同日，多月窗=前窗末月同日）。 */
   function samePeriodOf(month, today) {
     var t = String(today || todayStr());
     var day = Number(t.slice(8, 10)) || 1;
@@ -274,7 +248,7 @@
 
   function fmt(cents, options) {
     if (money && typeof money.formatCents === 'function') {
-      try { return String(money.formatCents(cents, options || {})); } catch (error) { /* 回落 */ }
+      try { return String(money.formatCents(cents, options || {})); } catch (error) {  }
     }
     return '\u00a5' + (Math.round(Number(cents) || 0) / 100).toFixed(2);
   }
@@ -309,8 +283,6 @@
     return value;
   }
 
-  /* ---------------- 数据读取与作用域（与 core/stats.walk 同口径） ---------------- */
-
   function readDb(ctx) {
     if (ctx && ctx.db) { return ctx.db; }
     var app = XZB.app;
@@ -324,7 +296,7 @@
     var active = '';
     if (db && typeof db.activeBookId === 'string') { active = db.activeBookId; }
     var state = XZB.app && XZB.app.state;
-    /* 当前账本唯一权威在 state.ui.activeBookId（与首页/统计一致）；旧形态兼容 state.activeBookId */
+
     if (!active && state && state.ui && typeof state.ui.activeBookId === 'string') { active = state.ui.activeBookId; }
     if (!active && state && typeof state.activeBookId === 'string') { active = state.activeBookId; }
     if (!active) {
@@ -339,7 +311,6 @@
     return { bookId: active, archived: archived, hasBooks: books.length > 0 };
   }
 
-  /* 一次遍历完成：合计、分类（收/支两桶）、异常计数、下钻流水，全在 COLLECT_MONTHS 窗口内。 */
   function collect(db, endMonth) {
     var months = monthRange(endMonth, RULES.COLLECT_MONTHS);
     var model = {
@@ -381,18 +352,17 @@
         bucket.transferCount += 1;
         continue;
       }
-      /* 与统计页 totalRange 同口径：总笔数只计收入/支出，转账单独计数 */
+
       bucket.count += 1;
       if (type === 'income') {
         bucket.incomeCents += amount;
-        /* 2.40.0 合并：收入分类桶（收/支类型切换的收入结构用），与支出 cats 同口径 */
+
         var incomeCatId = typeof tx.categoryId === 'string' ? tx.categoryId : '';
         var incomeCat = bucket.incomeCats[incomeCatId];
         if (!incomeCat) { incomeCat = bucket.incomeCats[incomeCatId] = { categoryId: incomeCatId, amountCents: 0, count: 0 }; }
         incomeCat.amountCents += amount;
         incomeCat.count += 1;
-        /* 2.33.0：item 增收收入项（带 type），供「上月同期」在窗口末月做 item 级裁剪；
-           无 type 字段的历史形态一律视为支出（向后兼容）。 */
+
         model.items.push({
           tx: tx,
           date: date,
@@ -457,15 +427,14 @@
   function toneVar(categoryId, meta) {
     var category = meta[categoryId] || categoryId;
     if (kit && typeof kit.categoryTone === 'function') {
-      try { return '--cat-' + kit.categoryTone(category); } catch (error) { /* 回落 */ }
+      try { return '--cat-' + kit.categoryTone(category); } catch (error) {  }
     }
     return '--cat-12';
   }
 
   function summarize(model, endMonth, count, meta, cutDate) {
     var months = monthRange(endMonth, count);
-    /* 2.33.0「上月同期」：cutDate 落在窗口末月时，该月不再用整月桶，
-       改由 item 级流水按日期重算（收入/支出/笔数/分类）；其余月照旧。 */
+
     var cut = typeof cutDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cutDate) ? cutDate : '';
     var cutMonth = cut ? cut.slice(0, 7) : '';
     var clampLast = !!cut && months[months.length - 1] === cutMonth;
@@ -491,12 +460,12 @@
       if (clampLast && item.month === cutMonth && String(item.date) > cut) { continue; }
       var income = item.type === 'income';
       if (clampLast && item.month === cutMonth) {
-        /* 被裁剪月的贡献（转账数无从 item 级拆分，前窗转账数无消费方，记 0） */
+
         if (income) { totals.incomeCents += item.amountCents; } else { totals.expenseCents += item.amountCents; }
         totals.count += 1;
       }
       if (income) {
-        /* 2.40.0 合并：收入侧同样聚分类与流水，供类型切换的结构卡与钻取 */
+
         incomeItems.push(item);
         var icat = incomeCats[item.categoryId];
         if (!icat) {
@@ -565,7 +534,7 @@
       } else if (scope.hasBooks && scope.archived[bookId] === true) {
         continue;
       }
-      /* 与 collect 同口径：只有能进统计的记录才算「有账可看」，避免只剩脏数据时误判 */
+
       if (tx.type !== 'income' && tx.type !== 'expense' && tx.type !== 'transfer') { continue; }
       if (!(intCents(tx.amountCents) > 0)) { continue; }
       if (!safeDate(tx.date)) { continue; }
@@ -574,8 +543,6 @@
     return false;
   }
 
-  /* ---------------- 报告装配 ---------------- */
-
   function buildReport(ctx) {
     var db = readDb(ctx);
     if (!db || !Array.isArray(db.transactions)) { return { failed: true, db: db }; }
@@ -583,10 +550,10 @@
     var meta = categoryMeta(db);
     var model = collect(db, S.month);
     if (!model) { return { failed: true, db: db }; }
-    /* S.month 就是本次报告账期的锚点（上月 chip 已把锚点定为上月），这里不再叠加偏移 */
+
     var anchor = S.month;
     var win = summarize(model, anchor, range.months, meta);
-    /* 2.33.0「上月同期」：锚点是当前月且未过完时，前窗末月裁到同日，两侧同期可比 */
+
     var same = samePeriodOf(anchor);
     var cutDate = '';
     if (same.isPartial) {
@@ -616,8 +583,7 @@
   function expenseDelta(report) {
     var current = report.win.totals.expenseCents;
     var prev = report.prev.totals.expenseCents;
-    /* 本轮 R7：12m 档的基期（前 12 个月）必须每月都有数据才给涨跌，
-       否则 10 个月账本会得到几百 % 的假结论。门控只落这一处，四个消费方自动一致。 */
+
     if (report.range.key === '12m' &&
       !(report.prev && report.prev.months && monthsHaveData(report, report.prev.months))) {
       return { pct: null, diff: 0, hasPrev: false };
@@ -683,7 +649,7 @@
     var sum = 0;
     for (var i = 0; i < months.length; i += 1) {
       var bucket = report.model.byMonth[months[i]];
-      /* 月份桶缺失 = 超出一次遍历窗口，不能当作 0；桶在但分类缺记录才是 0 支出 */
+
       if (!bucket) { return null; }
       var cat = bucket.cats[categoryId];
       sum += cat ? cat.amountCents : 0;
@@ -941,8 +907,7 @@
 
   function periodText(report) {
     var range = (report && report.range) || RANGE_BY_KEY[S.range] || RANGES[0];
-    /* 2.44.6（P3-2）：深链/趋势点月进入历史月时，「本月」后缀与事实冲突——
-       单月且非当前月改显「单月」；prev 档恒以当前月锚定上月，不受影响。 */
+
     var month = report ? report.endMonth : S.month;
     var label = range.key === 'month' && isMonth(month) && month !== currentMonth()
       ? '单月' : range.label;
@@ -961,7 +926,7 @@
     var wrap = el('div', { className: 's-insights' });
     var head = el('div', { className: 's-insights-head' });
     var top = el('div', { className: 's-insights-head__top' });
-    /* 2.40.0 合并：月份切换从原统计页移植（柱图删掉后这是唯一的翻月入口） */
+
     var prevBtn = el('button', {
       className: 's-insights-monthbtn',
       type: 'button',
@@ -1029,8 +994,6 @@
     });
     head.appendChild(seg);
 
-    /* 2.40.0 合并：收/支类型切换（原统计页移植）——只作用于结构卡与趋势柱状；
-       摘要卡收支并列，核心结论/留意/报告恒为支出口径，不受切换影响 */
     var kindSeg = el('div', {
       className: 'c-segmented s-insights-kind',
       role: 'group',
@@ -1098,7 +1061,7 @@
       var scroller = S.root && S.root.closest ? S.root.closest('.app-screen__body') : null;
       if (scroller) { scroller.scrollTop = 0; }
       if (global.scrollY > 0) { global.scrollTo(0, 0); }
-    } catch (error) { /* 滚动恢复失败不影响内容 */ }
+    } catch (error) {  }
   }
 
   function skeleton() {
@@ -1136,15 +1099,11 @@
     return node;
   }
 
-  /* ---------------- 结构画布（2.40.0 合并：环图＋排行一份清单） ---------------- */
-
-  /* 收/支类型切换只作用于结构卡与趋势；其余模块恒为支出口径 */
   function kindCats(report) { return S.kind === 'income' ? report.win.incomeCats : report.win.cats; }
   function kindItems(report) { return S.kind === 'income' ? report.win.incomeItems : report.win.items; }
   function kindTotal(report) { return S.kind === 'income' ? report.win.totals.incomeCents : report.win.totals.expenseCents; }
   function kindName() { return S.kind === 'income' ? '收入' : '支出'; }
 
-  /* 排行环比措辞（原统计页移植）：基期 0 记「新增」，±0.05% 内记「持平」 */
   function rankMomText(amount, prevAmount, goodWhenUp) {
     var prev = Number(prevAmount) || 0;
     var cur = Number(amount) || 0;
@@ -1160,10 +1119,6 @@
     };
   }
 
-  /* R12（2.47.0）：图表安全色槽。
-     分类色槽 {1,4,6,10} 与 --c-expense / --c-income 的色相角差 < 25°，放进环图会和收支语义色撞车，
-     故只从这 8 个槽里按金额序取色（环图最多 6 段 = 前 5 类 + 其他，8 个槽足够不重复）。
-     只表达槽位序号，绝不写死 hex；令牌取值若被改动，tests/stats-chart-safe-colors.test.js 会红。 */
   var CHART_SAFE_TONES = [2, 3, 5, 7, 8, 9, 11, 12];
 
   function chartColorVar(index) {
@@ -1172,8 +1127,6 @@
     return '--cat-' + slot;
   }
 
-  /* 按金额序给折叠/排行行分配安全色槽；「其他」汇总行恒用 --c-text-3，不占分类槽。
-     图例色点与环形段都读同一行的 colorVar ⇒ 严格同色（D8：允许环图与列表色槽不同，但同一行必须一致）。 */
   function applyChartColors(rows) {
     for (var i = 0; i < rows.length; i += 1) {
       if (rows[i].folded || rows[i].id === '__other') { rows[i].colorVar = '--c-text-3'; continue; }
@@ -1195,7 +1148,7 @@
     var folded = applyChartColors(foldCats(report, cats, RULES.DONUT_TOP, total));
     var topShare = 0;
     for (var i = 0; i < Math.min(folded.length, RULES.DONUT_TOP); i += 1) { topShare += folded[i].amountCents; }
-    /* R13（2.47.0）：徽标文案「前五类 87.3%」→「前 5 类，占 87.3%」；满 100% 时不写小数 */
+
     var topPct = pctOf(topShare, total);
     var topPctText = Math.round(topPct * 10) / 10 === 100 ? '100' : topPct.toFixed(1);
     card.querySelector('.s-insights-mod__head').appendChild(el('span', {
@@ -1209,17 +1162,14 @@
     chartBox.appendChild(chartHost);
     body.appendChild(chartBox);
 
-    /* 2.44.11：折叠 = 前 5 ＋「其他」（与环图同口径，其他 = 第 6 类起全部）；
-       展开 = 全部分类按金额降序逐行列出，不再合并「其他」 */
     var legendRows = applyChartColors(foldCats(report, cats, S.rankOpen ? cats.length : RULES.RANK_FOLDED, total));
     var prevCats = isIncome ? report.prev.incomeCats : report.prev.cats;
     var prevById = {};
     for (var p = 0; p < prevCats.length; p += 1) { prevById[prevCats[p].id] = prevCats[p].amountCents; }
     var baseLabel = '较上月' + (report.isPartial ? '同期' : '');
-    /* 2.44.13：多月窗基期是前 N 个月同长窗口（buildReport 的 prev 按 range.months 取），
-       措辞跟窗口走——近 3/6 个月不能继续写「较上月」，否则读起来像三个月比一个月 */
+
     if (report.range.months > 1) { baseLabel = '较前' + report.range.months + '个月' + (report.isPartial ? '同期' : ''); }
-    /* foldCats 输出即「前 N ＋ 其他收尾」；展开态全是真实分类，直接沿用 */
+
     var visible = legendRows;
     var legend = el('div', { className: 's-insights-legend', role: 'group', 'aria-label': kindName() + '分类排行' });
     for (var j = 0; j < visible.length; j += 1) {
@@ -1235,8 +1185,7 @@
         item.appendChild(dot);
         var main = el('span', { className: 's-insights-legend__main' });
         main.appendChild(el('span', { className: 's-insights-legend__name', text: row.name }));
-        /* 2.44.13 两行左右对齐：第一行 类别名↔金额，第二行 环比↔占比·笔数；
-           「其他」汇总行没有环比，保持单行（is-folded），不再让笔数悬在两行中间 */
+
         var side = el('span', { className: 's-insights-legend__side' });
         if (row.folded) {
           item.className += ' is-folded';
@@ -1287,10 +1236,10 @@
       charts.donut(chartHost, folded.map(function (row) {
         return { label: row.name, amountCents: row.amountCents, color: row.colorVar };
       }), {
-        /* R11（2.47.0）：196 → 168，与 .s-insights-donut__chart 的 min-height 保持一致 */
+
         height: 168,
         thickness: 22,
-        /* 本轮 一个数只出现一次：环心不再重复总支出（摘要已有主角），改显示分类数 */
+
         centerSub: folded.length + ' 类',
         ariaLabel: kindName() + '分类构成，共 ' + folded.length + ' 类'
       });
@@ -1384,8 +1333,6 @@
     return box;
   }
 
-  /* ---------------- 收支趋势（2.40.0 从原统计页移植：折线/柱状 · 12 月窗口） ---------------- */
-
   function axisText(cents) {
     var yuan = cents / 100;
     if (yuan >= 10000) { return (Math.round(yuan / 1000) / 10) + '万'; }
@@ -1394,8 +1341,7 @@
   }
 
   function trendData(db, month, bookId) {
-    /* 2.44.14 修：monthRange 返回月份键数组、没有 start/end，旧代码 from/to 落空，
-       「按日」实际画了本年 1 月 1 日到今天。这里显式给月窗口：本月到今天、过去月整月。 */
+
     var dim = daysInMonthOf(month);
     var end = month + '-' + ('0' + dim).slice(-2);
     var to = month === currentMonth() ? todayStr() : end;
@@ -1411,7 +1357,7 @@
       var out = stats.trend(db, opts);
       if (out && Array.isArray(out.labels)) {
         if (opts.granularity === 'day') {
-          /* core 同年日标签是 MM-DD；补年份还原全日期，下钻链接与笔数口径才匹配 */
+
           for (var i = 0; i < out.labels.length; i += 1) {
             if (String(out.labels[i]).length === 5) { out.labels[i] = month.slice(0, 4) + '-' + out.labels[i]; }
           }
@@ -1422,8 +1368,6 @@
     return { labels: [], series: [], granularity: opts.granularity, from: opts.from, to: opts.to };
   }
 
-  /* 账本刚用两三个月时，「近 12 月」前面九个月全是 0，折线会在底部拉一条长直线，
-     看起来像图坏了。这里砍掉开头连续为空的月份，只画有数据的区间。 */
   function monthIsEmpty(out, index) {
     for (var i = 0; i < out.series.length; i += 1) {
       if (Number(out.series[i].values[index]) !== 0) { return false; }
@@ -1437,7 +1381,7 @@
     }
     var first = 0;
     while (first < out.labels.length && monthIsEmpty(out, first)) { first += 1; }
-    /* 至少保留 6 个月的上下文：只留两三个月会让「近 12 月」看起来像没数据 */
+
     var start = Math.min(first, Math.max(0, out.labels.length - 6));
     if (start === 0 || start >= out.labels.length) { return out; }
     var trimmed = {
@@ -1473,7 +1417,7 @@
     var card = el('section', { className: 'c-card s-stats-trend', 'aria-label': '收支趋势' });
     var head = el('div', { className: 'c-card__head' });
     head.appendChild(el('h2', { className: 'c-card__title', text: '收支趋势' }));
-    /* 2.44.14：系列下拉（学鲨鱼「支出▼」）——一次只看一条线，收入不再画贴底灰线 */
+
     var kindSel = el('select', { className: 's-stats-trend__kind', 'aria-label': '趋势系列' });
     [{ key: 'expense', label: '支出' }, { key: 'income', label: '收入' }].forEach(function (k) {
       var opt = el('option', { value: k.key, text: k.label });
@@ -1488,7 +1432,6 @@
     head.appendChild(kindSel);
     card.appendChild(head);
 
-    /* 2.44.14：粒度 tab 把窗口写在脸上（按日·M月 / 按月·近12月） */
     var ctrl = el('div', { className: 's-stats-trend__ctrl' });
     var rangeSeg = el('div', { className: 'c-segmented s-stats-trend__seg', role: 'tablist', 'aria-label': '趋势粒度' });
     [{ key: 'mon', label: '按日 · ' + Number(month.slice(5, 7)) + '月' }, { key: '12', label: '按月 · 近12月' }].forEach(function (range) {
@@ -1529,7 +1472,7 @@
     var isDay = S.trendRange === 'mon';
     var avgName = isDay ? '日均' : '月均';
     var kName = S.trendKind === 'income' ? '收入' : '支出';
-    /* 2.44.14：形状含义一句话，不写长说明 */
+
     card.appendChild(el('p', { className: 's-stats-trend__cap', text: (S.trend === 'bars' ? '柱状比大小' : '折线看节奏') + ' · 虚线＝' + avgName }));
 
     var trend = trendData(db, month, bookId);
@@ -1557,7 +1500,6 @@
     var read = el('div', { className: 's-stats-trend__read' });
     card.appendChild(read);
 
-    /* 笔数/环比取 model.items（与 collect 同账本口径） */
     var items = report.model && Array.isArray(report.model.items) ? report.model.items : [];
     function countAt(label) {
       var n = 0;
@@ -1588,7 +1530,6 @@
       return labels.length - 1;
     }
 
-    /* 2.44.14：点按读数行——选中点是什么＋下钻链接，图上不堆数字 */
     var pi0 = pickIndex();
     if (pi0 < 0) {
       read.appendChild(el('span', { className: 's-stats-trend__readtext', text: '这段时间还没有数据' }));
@@ -1607,7 +1548,6 @@
       }
     }
 
-    /* 图表要等 DOM 有宽度才画：paintCards append 之后调 __paint */
     card.__paint = function () {
       if (!charts || typeof charts.line !== 'function') { return; }
       var width = box.clientWidth || 320;
@@ -1674,8 +1614,6 @@
     return card;
   }
 
-  /* ---------------- 待报销横幅（原统计页移植） ---------------- */
-
   function buildReimburseCard(report) {
     var db = report.db;
     var month = S.month;
@@ -1705,17 +1643,14 @@
     card.appendChild(el('span', { className: 's-stats-reimburse__go', text: '去处理' }));
     return card;
   }
-  /* ---------------- 结论 / 提示 / 建议 ---------------- */
 
-  /* 2.25.0（合并 2.24.3 P0-1）情境入口：带着账期/分类跳进小助手。
-   * 只预填问题，不自动执行；涉及写入的仍要走助手自己的预览确认。 */
   function assistantEntryOn() {
     var prefs = (S.ctx && S.ctx.prefs) || (XZB.app && XZB.app.prefs);
     var v = null;
     if (prefs && typeof prefs.get === 'function') {
       try { v = prefs.get('assistant.contextualEntry'); } catch (error) { v = null; }
     }
-    return v !== false; /* 未设置 = 开 */
+    return v !== false;
   }
 
   function assistantHash(report, opts) {
@@ -1748,7 +1683,7 @@
     var list = el('ul', { className: 's-insights-core__list' });
     for (var i = 0; i < report.core.length; i += 1) {
       (function (line) {
-        /* 2.44.10：总额行与摘要支出格+环比副行重复，卡上不再渲染（报告存档仍保留） */
+
         if (line.icon === 'wallet') { return; }
         var item = el('li', { className: 's-insights-core__item' });
         var chip = el('span', { className: 's-insights-core__icon', 'aria-hidden': 'true' });
@@ -1780,15 +1715,12 @@
   }
 
   function summaryCard(report) {
-    /* 2.44.11：摘要压成扁横条（无标题、无结余大数字块），支出结构升为第一主卡。
-       结余收进收入格副行（仅有收入时显示，收入为 0 时 -支出 无信息量）；
-       储蓄率仍按原条件作第四格，信息不删。 */
+
     var card = el('section', { className: 'c-card s-insights-mod s-insights-summary s-insights-summary--strip' });
     var delta = expenseDelta(report);
     var net = report.win.netCents;
     var totals = report.win.totals;
-    /* 2.32.8：收入只记了零头（覆盖支出 < 50%）时，结余为负和负储蓄率都是口径失真，
-       不当作「支出高于收入」下结论，只说明“可能没记全”。 */
+
     var coveragePct = totals.expenseCents > 0 ? totals.incomeCents / totals.expenseCents * 100 : null;
     var incomePartial = totals.incomeCents > 0 && coveragePct !== null && coveragePct < 50;
     var grid = el('div', { className: 's-insights-sum__grid' });
@@ -1797,7 +1729,7 @@
       incCell.appendChild(el('span', { className: 's-insights-sum__sub', text: '结余 ' + fmt(net) }));
       grid.appendChild(incCell);
     } else {
-      /* 本轮 R7：无收入的月份不渲染 ¥0.00 空壳格，改由笔数补位，2×2 不留空格。 */
+
       var countCell = el('div', { className: 's-insights-sum__cell' });
       countCell.appendChild(el('span', { className: 's-insights-sum__label', text: '笔数' }));
       var countValue = el('span', { className: 's-insights-sum__value u-tabular' });
@@ -1805,8 +1737,7 @@
       countCell.appendChild(countValue);
       grid.appendChild(countCell);
     }
-    /* 环比作支出格副行（2.44.10 口径沿用）：月中「较上月同期」，整月「环比」；
-       R8（2.47.0）窄屏 2×2 单格约 157px，标签去掉「支出」前缀（该格本身就是支出） */
+
     var expCell = sumCell('支出', report.win.totals.expenseCents, 'expense');
     var mom = el('div', { className: 's-insights-sum__mom' });
     mom.appendChild(el('span', {
@@ -1833,7 +1764,7 @@
     mom.appendChild(momValue);
     expCell.appendChild(mom);
     grid.appendChild(expCell);
-    /* 2.40.0 合并：日均支出（原统计页摘要移植）；当月按已过天数，历史月按整月 */
+
     var now = currentMonth();
     var elapsed = 0;
     for (var dm = 0; dm < report.win.months.length; dm += 1) {
@@ -1884,7 +1815,6 @@
     return cell;
   }
 
-  /* 每条提示的「继续分析」问题：模板固定，数字由助手按本地数据现算 */
   function tipAskQuestion(report, tip) {
     var catName = '';
     if (tip.categoryId && report.meta && report.meta[tip.categoryId]) {
@@ -1979,12 +1909,6 @@
     return box;
   }
 
-  /* ---------------- AI 月度解读（第 2 轮） ----------------
-   * 聚合与请求都封装在 XZB.core.aiInsights（buildMonthlyMetrics / requestAiInsights /
-   * buildFallbackInsights），本屏只负责：出卡片、防连点、缓存结果。
-   * 缓存键 = 账本 id + '|' + 月份，跨 destroy 保留（防重复计费）；请求在途态跨重渲染保持。
-   */
-
   function aiModule() {
     var core = XZB.core || null;
     return core && core.aiInsights && typeof core.aiInsights.buildMonthlyMetrics === 'function'
@@ -1999,15 +1923,6 @@
       : null;
   }
 
-  /* ---------------- 解读报告（2.40.0） ----------------
-   * 生命周期：生成解读 → 报告落档（XZB.app.reports，独立 key，不进备份）→ 按钮变「查看报告」
-   * → 点按进入 #/report?id= 详情；「报告存档 ›」进 #/report 列表。
-   * 每天本地 0 点刷新：render 时比对日期 + 一次性定时器到下个 0 点 + visibilitychange/focus 复核。
-   * 同一天同月同账期唯一（覆盖）；AI 失败不落档、可重试；未配置模型＝纯本地报告。
-   * 聚合与请求仍封装在 XZB.core.aiInsights；core-assistant 按需 ensure（不在本屏 DEPS）。
-   */
-
-  /* 账单变动指纹：笔数＋收支＋分类金额，任一变动即提示「生成后账单有变动」 */
   function localFp(report) {
     var t = report.win.totals;
     var parts = [String(t.count), String(t.incomeCents), String(t.expenseCents)];
@@ -2069,7 +1984,6 @@
     var card = moduleCard('解读报告', monthLabel(S.month) + ' · ' + report.range.label, 's-insights-ai s-insights-report');
     var body = el('div', { className: 's-insights-ai__body' });
 
-    /* 存档入口恒在：任何状态（含引导/加载/隐私告知）都能调取历史报告 */
     function archiveLink() {
       return el('a', {
         className: 's-insights-report__archive',
@@ -2078,7 +1992,6 @@
       });
     }
 
-    /* 近 3/6 个月没有单月口径：只给引导，不生成 */
     if (report.range.key === '3m' || report.range.key === '6m' || report.range.key === '12m') {
       body.appendChild(el('p', {
         className: 's-insights-ai__hint',
@@ -2101,7 +2014,6 @@
       return card;
     }
 
-    /* 隐私告知（首次 AI 生成前）：账单摘要会上传到用户自配接口 */
     if (S.privacyPending) {
       body.appendChild(el('p', {
         className: 's-insights-ai__hint',
@@ -2110,7 +2022,7 @@
       var ackBtn = el('button', { className: 'c-btn c-btn--primary s-insights-report__go', type: 'button', text: '知道了，生成' });
       ackBtn.addEventListener('click', function () {
         var llm = aiLlm();
-        if (llm) { try { llm.setConfig({ noticeAt: Date.now() }); } catch (error) { /* 记不下也继续 */ } }
+        if (llm) { try { llm.setConfig({ noticeAt: Date.now() }); } catch (error) {  } }
         S.privacyPending = false;
         beginGeneration(report);
       });
@@ -2159,8 +2071,7 @@
       if (rec.payload && rec.payload.fp && rec.payload.fp !== localFp(report)) {
         body.appendChild(el('p', { className: 's-insights-ai__hint', text: '生成后账单有变动，报告是生成时的快照，可重新生成。' }));
       }
-      /* 本地落档（包括云端失败回落）保留「重新生成」入口：修好模型后可直接重试，
-         不需要改账制造指纹变化。成功后 rec.source 变 ai，原因行随 startGeneration 清空。 */
+
       if (rec.source !== 'ai' || (rec.payload && rec.payload.fp && rec.payload.fp !== localFp(report))) {
         body.appendChild(buttonNode('重新生成', {
           className: 's-insights-tip__action',
@@ -2211,7 +2122,6 @@
     }
     card.appendChild(body);
 
-    /* 存档入口：列表可调取历史报告 */
     card.appendChild(archiveLink());
     return card;
   }
@@ -2222,7 +2132,7 @@
     S.reportNotice = '';
     var llm = aiLlm();
     if (!llm && !S.aiModuleError) {
-      /* core-assistant 按需加载；失败也继续（走本地报告） */
+
       var chunks = XZB.chunks || null;
       if (chunks && typeof chunks.ensure === 'function') {
         S.aiModuleLoading = true;
@@ -2289,7 +2199,7 @@
     S.aiBusyMonth = '';
     S.aiRetryHint = '';
     if (res && res.ok) {
-      /* 即使已离屏也落档：请求已计费，报告不能丢；重绘由存档回调按 dead 跳过 */
+
       S.reportNotice = '';
       var payload = buildReportPayload(report);
       payload.ai = {
@@ -2303,8 +2213,7 @@
     }
     if (S.dead) { return; }
     var reason = res && res.reason ? res.reason : 'bad';
-    /* 2.44.10：云端失败不再只留一句报错——自动回落本地解读并落档，
-       统计→解读联动始终有产出；「本期无数据」仍走报错（本地也无米下锅）。 */
+
     if (reason === 'empty') {
       S.reportError = aiFailureText(reason);
       repaint(false);
@@ -2369,8 +2278,6 @@
     });
   }
 
-  /* ---------------- 报告快照（纯数据，供详情页只读渲染） ---------------- */
-
   function trendSnapshot(report) {
     var trend = trendData(report.db, S.month, scopeOf(report.db).bookId);
     return {
@@ -2382,7 +2289,6 @@
     };
   }
 
-  /* 行动建议序列化：onClick 类转成可深链的 href（分类钻取 / 账期切换），快照里不放函数 */
   function actionsPayload(report) {
     var out = [];
     for (var i = 0; i < report.actions.length; i += 1) {
@@ -2456,7 +2362,7 @@
     empty.appendChild(holder);
     empty.appendChild(el('p', { className: 'c-empty__title', text: '还没有账单' }));
     empty.appendChild(el('p', { className: 'c-empty__desc', text: '记几笔后，这里会自动生成收支结构、变化解读和 AI 建议。' }));
-    /* 必须是真链接：button 上补 href 不会导航 */
+
     var cta = buttonNode('记一笔', { href: '#/add', className: 'c-btn c-btn--primary c-empty__action', icon: 'plus' });
     empty.appendChild(cta);
     card.appendChild(empty);
@@ -2502,10 +2408,8 @@
     return card;
   }
 
-  /* ---------------- 下钻 Sheet ---------------- */
-
   function openCategoryById(report, categoryId) {
-    /* 2.40.0：类型切换后深链钻取按当前口径找分类（收入/支出各一份） */
+
     var list = kindCats(report);
     var cat = null;
     for (var i = 0; i < list.length; i += 1) {
@@ -2622,7 +2526,7 @@
           text: accountNameOf(report, item.accountId) + ' \u00b7 ' + (report.meta[item.categoryId] ? report.meta[item.categoryId].name : '未分类')
         }));
         row.appendChild(main);
-        /* 2.40.0：收入项带 + 号与收入色（结构卡切到收入口径时钻取可见） */
+
         var isIncome = item.type === 'income';
         row.appendChild(el('span', {
           className: 's-insights-tx__amt u-tabular' + (isIncome ? ' s-insights-tx__amt--income' : ''),
@@ -2717,12 +2621,8 @@
     });
   }
 
-  /* ---------------- 渲染主流程 ---------------- */
-
   function paintCards(report) {
-    /* 2.44.11：支出结构主导——摘要扁条置顶，结构卡紧随其后占最大面积；
-       核心结论移到趋势之后。2.44.12：体检卡退场（误报多、信息价值低）；
-       本轮：报告存档不再采集体检数据（旧存档里的 audit 字段仍兼容，不渲染） */
+
     S.contentEl.appendChild(summaryCard(report));
     var reimburse = buildReimburseCard(report);
     if (reimburse) { S.contentEl.appendChild(reimburse); }
@@ -2735,7 +2635,7 @@
     if (report.tips.length) { S.contentEl.appendChild(tipsCard(report)); }
     if (report.actions.length) { S.contentEl.appendChild(actionsCard(report)); }
     S.contentEl.appendChild(footNote(report));
-    /* 折线/柱状要等 DOM 有宽度才画：append 之后补一次延迟绘制 */
+
     if (trendNode && typeof trendNode.__paint === 'function') { trendNode.__paint(); }
   }
 
@@ -2793,7 +2693,7 @@
       clearNode(S.contentEl);
       S.contentEl.setAttribute('aria-busy', 'true');
       var skel = skeleton();
-      /* 骨架延迟 RULES.SKELETON_DELAY_MS 才淡入：本地读取通常 16ms 内完成，快路径不会闪一下骨架 */
+
       skel.style.opacity = '0';
       skel.style.transition = 'opacity 120ms linear ' + RULES.SKELETON_DELAY_MS + 'ms';
       S.contentEl.appendChild(skel);
@@ -2814,8 +2714,6 @@
     schedule(first === true);
   }
 
-  /* 账期/区间写回地址栏但不重渲染：刷新、前进后退、深链都能得到同一份报告。
-   replaceState 不触发 hashchange，因此不会打断当前滚动位置。 */
   function syncHash() {
     if (!S.month) { return; }
     var hash = '#/stats?m=' + S.month + '&r=' + S.range;
@@ -2823,7 +2721,7 @@
     if (changed) {
       var router = XZB.router;
       if (router && typeof router.setHash === 'function') {
-        /* 同步 router.current()/history.state，前进后退与外部 rerender 才不会拿到旧 query */
+
         if (!router.setHash(hash)) { return; }
       } else {
         try { global.history.replaceState(global.history.state, '', hash); } catch (error) { return; }
@@ -2839,8 +2737,7 @@
 
   function setRange(key) {
     if (!RANGE_BY_KEY[key]) { return; }
-    /* 本月恒回当前月；上月恒取当前月上一月；近 3/6 个月恒以当前月为终点。
-       同一 chip 再点一次也重新锚定（例如从柱状图切到 5 月后点「本月」）。 */
+
     var now = currentMonth();
     var nextMonth = key === 'prev' ? addMonth(now, -1) : now;
     if (key === S.range && nextMonth === S.month) { return; }
@@ -2863,7 +2760,6 @@
     repaint(false);
   }
 
-  /* 2.40.0 合并：月份箭头（原统计页移植；柱图删除后这是翻月入口之一） */
   function hasPrevMonth() { return isMonth(S.month) && addMonth(S.month, -1) >= MONTH_MIN; }
   function hasNextMonth() { return isMonth(S.month) && S.month < currentMonth(); }
   function shiftMonth(delta) {
@@ -2875,7 +2771,7 @@
 
   function applyParams(ctx) {
     var query = (ctx && ctx.query) || {};
-    /* cat/regen 也参与签名：否则同账期再点分类深链 / 报告详情「重新生成」会被旧 lastSig 吞掉 */
+
     var sig = String(query.m || '') + '|' + String(query.r || '') + '|' + String(query.cat || '') + '|' + String(query.regen || '');
     if (sig !== S.lastSig) {
       S.lastSig = sig;
@@ -2886,12 +2782,11 @@
     }
     if (!isMonth(S.month) || S.month > currentMonth()) { S.month = currentMonth(); }
     if (!RANGE_BY_KEY[S.range]) { S.range = 'month'; }
-    /* 上月/近 3/6 个月恒以当前月为锚点，地址里的 m 只是写回用的快照；本月才认 m（供趋势点月与深链） */
+
     if (S.range === 'prev') { S.month = addMonth(currentMonth(), -1); }
     else if (S.range !== 'month') { S.month = currentMonth(); }
   }
 
-  /* 每日 0 点刷新（2.40.0）：日期比对＋一次性定时器到下个本地 0 点＋回前台复核 */
   function onWake() {
     if (S.dead) { return; }
     var t = todayStr();
@@ -2923,7 +2818,7 @@
     if (S.timer) { global.clearTimeout(S.timer); S.timer = 0; }
     clearLater();
     applyParams(S.ctx);
-    /* 会话内保留上次账期/区间：从别的 Tab 回来时把地址栏补齐，刷新仍落在同一份报告 */
+
     syncHash();
     buildShell();
     schedule(true);
@@ -2941,7 +2836,7 @@
         if (report && !report.failed) { openCategoryById(report, categoryId); }
       }, 120);
     }
-    /* 报告详情「重新生成」深链：落页后自动走一次生成（覆盖当天同账期记录） */
+
     if (S.regenPending) {
       S.regenPending = false;
       later(function () {
@@ -2949,7 +2844,7 @@
         if (report && !report.failed && report.win.totals.count > 0) { startGeneration(report); }
       }, 200);
     }
-    /* 路由只采纳 render 返回对象上的 destroy；屏幕对象上的 destroy 不会被调用。 */
+
     return { destroy: destroy };
   }
 

@@ -12,12 +12,11 @@
   var CONFIRM_CLEAR = '清空';
   var SNAP_PAGE = 10;
   var TONE_COUNT = 12;
-  /* 分类色写库必须落固定色值（--cat-raw-N 主题恒定），本文件不留第二份色值表。 */
+
   var CAT_RAW_TOKENS = ['--cat-raw-1', '--cat-raw-2', '--cat-raw-3', '--cat-raw-4',
     '--cat-raw-5', '--cat-raw-6', '--cat-raw-7', '--cat-raw-8', '--cat-raw-9',
     '--cat-raw-10', '--cat-raw-11', '--cat-raw-12'];
 
-  /* 版本号只在 app.js 定义一处，渲染时惰性取（settings.js 先于 app.js 执行）。 */
   function appVersion() {
     return XZB.version || '';
   }
@@ -50,7 +49,7 @@
     E_SNAPSHOT_TOO_LARGE: '数据太大，无法创建快照',
     E_EXPORT_FAILED: '导出失败，请重试',
     E_IMPORT_EMPTY: '文件是空的',
-    /* E_IMPORT_TOO_LARGE 的文案现场用 fmtBytes(上限) 拼，不写死 MB 数值。 */
+
     E_IMPORT_INVALID: '不是小账本备份文件',
     E_IMPORT_FAILED: '导入失败，数据已回滚',
     E_CATEGORY_MISSING: '分类不存在',
@@ -64,7 +63,6 @@
     E_MIGRATE_INVALID: '旧版数据格式不对，无法迁移'
   };
 
-  /* 分类图标候选从 XZB.ui.icons 注册表读，本文件不留第二份 key 列表。 */
   function iconRegistry() {
     return XZB.ui && XZB.ui.icons ? XZB.ui.icons : null;
   }
@@ -76,7 +74,7 @@
     'briefcase', 'hammer', 'heart', 'ticket', 'gamepad', 'wrench', 'washer',
     'family', 'salary', 'bonus', 'invest', 'parttime', 'redpacket',
     'coins', 'dots', 'ellipsis',
-    /* 2.26.9 分类扩充：仅注册表缺失时的兜底，正常路径走 systemCategoryKeys() */
+
     'envelope', 'package', 'recharge', 'shower', 'scissors', 'bolt', 'ai',
     'file', 'settings'
   ];
@@ -107,10 +105,7 @@
     return String(name || '');
   }
 
-  /* 当前挂载的根与上下文，供文件选择器与异步回调使用 */
   var live = { root: null, ctx: null, busy: false };
-
-  /* ---------------- 模块访问 ---------------- */
 
   function coreMod(name) {
     return (XZB.core && XZB.core[name]) || null;
@@ -120,8 +115,6 @@
   function storeApi() { return coreMod('store'); }
   function migrateApi() { return coreMod('migrate'); }
   function schemaApi() { return coreMod('schema'); }
-
-  /* ---------------- 基础工具 ---------------- */
 
   function h(tag, attrs, children) {
     if (dom && typeof dom.el === 'function') { return dom.el(tag, attrs, children); }
@@ -151,7 +144,7 @@
     var wrap = h('span', { className: className || 's-settings-glyph' });
     var api = XZB.ui && XZB.ui.icons;
     var px = size || 20;
-    /* icons.icon() 经 html 通道解析才拿到正确的 svg 命名空间。 */
+
     if (api && typeof api.icon === 'function') {
       try {
         var svg = api.icon(name, { size: px });
@@ -159,7 +152,7 @@
           wrap.appendChild(h('span', { className: 's-settings-glyph__holder', html: svg }));
           return wrap;
         }
-      } catch (error) { /* 回退到 node */ }
+      } catch (error) {  }
     }
     var node = iconNode(name, px);
     if (node) { wrap.appendChild(node); }
@@ -175,7 +168,6 @@
     if (XZB.ui && XZB.ui.toast) { XZB.ui.toast.show(message, opts); }
   }
 
-  /* 文案优先级：result.message → store.MESSAGES → 本文件兜底表 → 通用失败。 */
   function frozenMessages() {
     var store = storeApi();
     return (store && store.MESSAGES) || {};
@@ -194,8 +186,6 @@
     return MESSAGES.E_UNKNOWN;
   }
 
-  /* ---------------- 上限与体积（T12 同步点 / F40） ---------------- */
-
   function importLimitBytes() {
     var backup = backupApi();
     var limit = backup ? backup.MAX_IMPORT_BYTES : null;
@@ -209,7 +199,6 @@
     return '文件太大，无法导入';
   }
 
-  /* 导出侧软警戒阈值：与导入闸门同一个数（backup.js 单真源），UI 同样不自带副本 */
   function exportWarnBytes() {
     var backup = backupApi();
     var limit = backup ? backup.EXPORT_SOFT_WARN_BYTES : null;
@@ -217,9 +206,6 @@
     return limit;
   }
 
-  /* ---------------- 照片门面（PLAN §2 XZB.app.photos，F22 提供） ---------------- */
-
-  /* 门面或方法缺失一律降级「不可用 + 提示」，不把整屏打不开。 */
   function photosApi() {
     return (XZB.app && XZB.app.photos) ? XZB.app.photos : null;
   }
@@ -249,7 +235,6 @@
     return String(count) + ' 张 · ' + fmtBytes(Number(stats.bytes) || 0);
   }
 
-  /* 未引用照片的可操作文案（UI.md §2.6 ③）：'清理未引用的照片（2 张 · 0.6 MB）' */
   function photoOrphanText(stats) {
     var count = stats ? Math.floor(Number(stats.orphanCount) || 0) : 0;
     var bytes = stats ? Number(stats.orphanBytes) || 0 : 0;
@@ -264,14 +249,11 @@
     return '照片只存在这台手机上，导出备份会一起带走；清理后无法恢复，流水与金额不受影响。';
   }
 
-  /* ---------------- A31 / A32：本机数据保护与首启说明（PH-PERF-6） ---------------- */
-
-  /* A31：结果落 settings.storagePersistent，只走 store 通道，不写浏览器键值存储。 */
   var STORAGE_PERSISTENT_KEY = 'storagePersistent';
-  /* A32 一次性标记：同样落 db.settings（走 store），不用浏览器键值存储。 */
+
   var FIRST_RUN_BANNER_KEY = 'firstRunBannerDone';
   var bannerShownThisSession = false;
-  /* 2.28.7：主屏改真页签后记住上次停留的页签（prefs 通道，theme/haptics 同款）。 */
+
   var SETTINGS_TAB_KEY = 'settingsTab';
 
   function storageProtectText(persisted) {
@@ -279,23 +261,19 @@
     return '未开启（系统可能在空间紧张时清理，建议定期导出备份）';
   }
 
-  /* 右值只留两态短句；长风险说明挪到副标题，320px 下不会被右值 58% 的宽度截掉。 */
   function storageProtectValue(persisted) {
     return persisted === true ? '已开启' : '未开启';
   }
 
-  /* 2.28.7：已开启时右值自明，副标题只在有风险要交代（未开启）时出现。 */
   function storageProtectSub(persisted) {
     if (persisted === true) { return null; }
     return '系统可能清理数据，请定期导出备份';
   }
 
-  /* 读库里的持久化结果：只有逐字 true 才算已开启（缺席 / 非布尔一律按未开启显示）。 */
   function storagePersistedFlag(db) {
     return settingsOf(db)[STORAGE_PERSISTENT_KEY] === true;
   }
 
-  /* A31 设置页可见行（存储组）：右值「已开启 / 未开启」，风险说明放副标题。 */
   function storageProtectRow(db) {
     var persisted = storagePersistedFlag(db);
     return row({
@@ -308,15 +286,10 @@
     });
   }
 
-  /* ---------------- 应用锁 ---------------- */
-
-  /* 应用锁与「本机数据保护」是两件事：PIN 校验、冷却、抹除全在 lock.js。 */
-
   var LOCK_PIN_LEN = 4;
   var LOCK_PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '删除'];
   var lockSheetHandle = null;
 
-  /* 行的值域只有「已开启 / 未开启」两态，判据只认 enabled()（不读其它标记）。 */
   function isLockEnabled() {
     return !!(XZB.lock && typeof XZB.lock.enabled === 'function' && XZB.lock.enabled());
   }
@@ -325,7 +298,6 @@
     toast(ctx, '当前浏览器不支持应用锁', { type: 'warning' });
   }
 
-  /* 恒在「本机数据保护」下方（调用点在 renderAbout 的 storeRows，见 §7.4）。 */
   function lockRow(db) {
     var ctx = live.ctx;
     return row({
@@ -358,13 +330,11 @@
     return lockSheetHandle;
   }
 
-  /* 与 lock.js 的启用前置条件同一判据：没有 WebCrypto 就没法用 PIN 派生校验值。 */
   function lockCryptoReady() {
     return !!(global.crypto && global.crypto.subtle &&
       typeof global.crypto.subtle.importKey === 'function');
   }
 
-  /* 未开启：先讲清楚代价，再由用户主动开始设置。 */
   function openIntro(ctx) {
     var supported = lockCryptoReady();
     var body = h('div', { className: 's-settings-sheet' });
@@ -489,7 +459,6 @@
     return body;
   }
 
-  /* 开启：两步输入（设置 → 再输一次确认），两次一致才交给 lock.setup。 */
   function startSetup(ctx, step, firstPin) {
     var confirmStep = step === 2;
     var body = buildPinBody(confirmStep ? '再输一次确认' : '输入 4 位数字 PIN',
@@ -536,7 +505,6 @@
     });
   }
 
-  /* 已开启：状态 + 关闭入口 + 忘记 PIN 的去处。 */
   function openManage(ctx) {
     var body = h('div', { className: 's-settings-sheet' });
     body.appendChild(t('p', 's-settings-sheet__lead',
@@ -564,7 +532,6 @@
     });
   }
 
-  /* 关闭：先验当前 PIN，失败留在本步可重试（冷却/损坏的文案由 lock.js 给）。 */
   function startVerify(ctx) {
     var body = buildPinBody('输入当前 PIN', function (pin, controls) {
       if (!XZB.lock || typeof XZB.lock.disable !== 'function') {
@@ -594,7 +561,6 @@
     lockSheetOpen({ title: '关闭应用锁', content: body, actions: [] });
   }
 
-  /* 忘记 PIN：只能走 lock.js 的抹除流（快照一并删除），文案不许给假希望。 */
   function openForgot(ctx) {
     var body = h('div', { className: 's-settings-sheet' });
     body.appendChild(t('p', 's-settings-sheet__lead',
@@ -620,7 +586,6 @@
     });
   }
 
-  /* A32 判定（纯函数）：返回 {show, mark, reason}；mark=true 表示这次要落一次性标记。 */
   function firstRunBannerStep(input) {
     var source = input || {};
     if (source.empty !== true) { return { show: false, mark: false, reason: 'not-empty' }; }
@@ -635,7 +600,6 @@
     '照片随流水保存，导出备份可带走。'
   ];
 
-  /* 横幅只用既有类名，不新增 s-settings-* 类。 */
   function firstRunBannerNode() {
     var card = h('section', { className: 'c-card' });
     var body = h('div', { className: 'c-card__body' });
@@ -706,7 +670,6 @@
     return node.isConnected !== false;
   }
 
-  /* 清空容器后重绘（快照列表刷新用）；优先用 XZB.dom.clear */
   function clearNode(node) {
     if (!node) { return; }
     if (dom && typeof dom.clear === 'function') { dom.clear(node); return; }
@@ -723,10 +686,9 @@
     go(ctx, hash);
   }
 
-  /* store 级写操作（导入/恢复/清空/迁移）之后必须让 app 重新 load 数据 */
   function refreshData(ctx) {
     if (XZB.app && typeof XZB.app.refresh === 'function') {
-      try { return Promise.resolve(XZB.app.refresh()); } catch (error) { /* 走兜底 */ }
+      try { return Promise.resolve(XZB.app.refresh()); } catch (error) {  }
     }
     if (ctx && typeof ctx.refresh === 'function') {
       return Promise.resolve(ctx.refresh());
@@ -750,15 +712,11 @@
     return false;
   }
 
-  /* ---------------- 本轮 备份健康度（R1） ----------------
-     只记两个本机 prefs 键（不进备份 payload）：上次 JSON 导出时刻与当时的流水笔数。
-     iOS 主屏删图标即清空本机存储，唯一的活路是手机外副本——所以只提醒、不弹窗。 */
   var BACKUP_AT_KEY = 'backup.lastExportAt';
   var BACKUP_COUNT_KEY = 'backup.lastExportCount';
   var BACKUP_REMIND_DAYS = 14;
   var BACKUP_REMIND_TX = 20;
 
-  /* 纯函数：时刻非法或落在未来时一律按「今天」；不做负数天数/NaN。 */
   function backupAgeDays(lastAt, nowMs) {
     var t = Date.parse(String(lastAt || ''));
     var now = Number(nowMs);
@@ -773,7 +731,6 @@
     return days <= 0 ? '上次导出：今天' : '上次导出：' + days + ' 天前';
   }
 
-  /* 提示条件：超过 14 天且之后新增 ≥20 笔；缺任一数据不催。 */
   function backupNeedsReminder(lastAt, lastCount, countNow, nowMs) {
     var t = Date.parse(String(lastAt || ''));
     var base = Number(lastCount);
@@ -788,7 +745,6 @@
     prefsSet(ctx, BACKUP_COUNT_KEY, Math.max(0, Math.floor(Number(countNow) || 0)));
   }
 
-  /* 开关拨动的手感：统一走 ui/haptics，别在屏幕层各写一份 vibrate */
   function buzz(ctx) {
     var api = XZB.ui && XZB.ui.haptics;
     if (api && typeof api.fire === 'function') {
@@ -800,7 +756,7 @@
       if (global.navigator && typeof global.navigator.vibrate === 'function') {
         global.navigator.vibrate(8);
       }
-    } catch (error) { /* iOS 不支持震动，静默 */ }
+    } catch (error) {  }
   }
 
   function cssVar(name) {
@@ -813,7 +769,6 @@
     }
   }
 
-  /* 体积格式化唯一实现 = XZB.Core.photos.fmtBytes，本文件只转发。 */
   var coreFmtBytes = (XZB.Core && XZB.Core.photos) ? XZB.Core.photos.fmtBytes : null;
 
   function fmtBytes(bytes) {
@@ -869,8 +824,6 @@
       categories: listOf(db, 'categories').length
     };
   }
-
-  /* ---------------- 通用行 / 分组 ---------------- */
 
   function chevron() {
     return iconEl('chevron-right', 16, 'c-row__chevron');
@@ -998,7 +951,6 @@
     return node;
   }
 
-  /* 2.28.7：主屏改真页签后组标题由吸顶胶囊承担，title 传空即不渲染 head（子页不受影响）。 */
   function group(titleText, rows, footerText, headAction) {
     var wrap = h('section', { className: 's-settings-group' });
     if (titleText || headAction) {
@@ -1023,8 +975,6 @@
   function noteBlock(text, className) {
     return t('p', 's-settings-note' + (className ? ' ' + className : ''), text);
   }
-
-  /* ---------------- 设置写入 ---------------- */
 
   function commitSetting(ctx, key, value, label) {
     var schema = schemaApi();
@@ -1065,11 +1015,9 @@
     });
   }
 
-  /* ---------------- 外观 ---------------- */
-
   function themeRow(ctx) {
     var current = prefsGet(ctx, 'theme', 'auto');
-    /* 2.28.7 二次收敛：补图标——合并进「偏好」页签后与相邻行（点按震动等）保持同一行式。 */
+
     var node = h('div', { className: 'c-row c-row--icon s-settings-theme' });
     node.appendChild(iconEl('sun', 20, 'c-row__icon s-settings-row__icon'));
     node.appendChild(t('span', 'c-row__title s-settings-theme__label', '外观'));
@@ -1120,10 +1068,9 @@
   }
 
   function sectionAppearance(ctx) {
-    /* 震动开关按平台出现（iOS Safari 无 navigator.vibrate）；2.11.1 起点按即震。 */
+
     var rows = [themeRow(ctx)];
-    /* 金额眼罩（2.30.0，收尾半成品 hideAmounts）：全局口径在 Core.money.formatCents
-       与 ui kit money 双点生效；存 db.settings（state.ui 由 commit 内同步） */
+
     rows.push(switchRow(ctx, {
       icon: 'eye-off',
       title: '隐藏金额',
@@ -1145,13 +1092,12 @@
         checked: prefsGet(ctx, 'haptics', true) !== false,
         onChange: function (next) {
           var saved = prefsSet(ctx, 'haptics', next);
-          try { haptics.setEnabled(next); } catch (error) { /* 忽略 */ }
+          try { haptics.setEnabled(next); } catch (error) {  }
           return saved;
         }
       }));
     }
-    /* 点按音效与震动互补：只在不震设备（iPhone）上出现——能震的设备震即可，
-       留一个震不了/响不了的开关都比没有更伤信任（2.1 的老结论继续成立）。 */
+
     var sound = XZB.ui && XZB.ui.sound;
     if (!hapticsOk && sound && typeof sound.supported === 'function' && sound.supported()) {
       rows.push(switchRow(ctx, {
@@ -1160,7 +1106,7 @@
         checked: prefsGet(ctx, 'sound', true) !== false,
         onChange: function (next) {
           var saved = prefsSet(ctx, 'sound', next);
-          try { sound.setEnabled(next); } catch (error) { /* 忽略 */ }
+          try { sound.setEnabled(next); } catch (error) {  }
           return saved;
         }
       }));
@@ -1168,9 +1114,6 @@
     return group('', rows);
   }
 
-  /* ---------------- B 安全（2.28.7 二次收敛：并入「数据」页签，紧挨备份与危险区） ---------------- */
-
-  /* 存储/应用锁两行（IA-3 上移主屏后，2.28.7 起随「数据」页签聚合，与「存储」概览不再隔页签互抢）。 */
   function sectionSecurity(ctx, db) {
     var storeRows = [];
     storeRows.push(storageProtectRow(db));
@@ -1178,11 +1121,6 @@
     return group('', storeRows);
   }
 
-  /* ---------------- 小助手（2.17.0） ---------------- */
-
-  /* 2.28.8：翻旧账撤回机制整体移除（保存好的账不再可被撤回），historyApi/historyCount 一并删除。 */
-
-  /* 配置读写一律经 XZB.core.assistant.llm；本屏 DEPS 只含 icon-picker，先惰性 ensure。 */
   function llmApi() {
     var core = coreMod('assistant');
     if (core && core.llm) { return core.llm; }
@@ -1211,13 +1149,10 @@
     } catch (error) { return null; }
   }
 
-  /* 四态右值（设计 §4.5）：未配置 / 已关闭·纯本地 / 未就绪·纯本地 / 已开启。主页面不放模型名。
-     2.26.9 修复：getConfig 从未返回过 status 字段，旧判定恒走「未就绪」；
-     改用 llmConfigView 实际提供的 ready（=已开启且已同意隐私告知）。 */
   function llmRowValue() {
     var cfg = llmCfg();
     var api = llmApi();
-    /* 2.29.2：免密钥预设（内置免费模型）也算已配置 */
+
     var presetOk = !!(api && typeof api.isPreset === 'function' && api.isPreset());
     if (!cfg) { return '未配置 · 纯本地'; }
     var configured = cfg.baseURL && cfg.model && (cfg.hasKey === true || presetOk);
@@ -1235,7 +1170,7 @@
         sub: '说一句就能记好一笔',
         onClick: function () { go(ctx, '#/assistant'); }
       }),
-      /* 2.29.2：鲨鱼式极速直记——看懂直接入账，气泡里 8 秒可撤销 */
+
       switchRow(ctx, {
         icon: 'check-circle',
         title: '极速直记',
@@ -1250,17 +1185,10 @@
         onClick: function () { go(ctx, '#/settings/ai'); }
       })
     ];
-    /* 2.28.8：翻旧账撤回的入口行随机制移除。
-       隐私告知句必须贴着「在线模型」开关（用例 12.2 锁口径）。 */
+
     return group('', rows, '开启在线模型后，你说的话会与账户名称、分类名称一起发送。');
   }
 
-  /* ---------------- 记账管理（M12：按任务找入口，不按实现方式） ---------------- */
-
-  /* ---------------- 本机数据总览（2.26.0：首屏先交代数据在哪、有多少） ---------------- */
-
-  /* 2.28.7 二次收敛：回首页签顶部（一度挪进「数据」页签，丢了 2.26.0 的首屏交代本意），
-     只留统计格与存储行（标题/lead/大按钮已在 2.28.7 撤，导入导出以数据与备份卡为准）。 */
   function sectionOverview(ctx, db) {
     var counts = countsOf(db);
     var info = storageInfo();
@@ -1284,7 +1212,6 @@
       body.appendChild(noteBlock('当前是临时保存，关闭页面后数据会丢失，请先导出备份。', 's-settings-overview__warn'));
     }
 
-    /* 本轮 R1：两个条件同时成立才多一行轻提示（不弹窗、不抢主操作）。 */
     var lastAt = prefsGet(ctx, BACKUP_AT_KEY, '');
     var lastCount = prefsGet(ctx, BACKUP_COUNT_KEY, null);
     if (backupNeedsReminder(lastAt, lastCount, counts.transactions, Date.now())) {
@@ -1321,7 +1248,7 @@
         value: categories + ' 个分类',
         onClick: function () { go(ctx, '#/settings/categories?kind=expense'); }
       }),
-      /* 2.28.7 二次收敛：右值补回（账户/账本数量），避免整行只剩一个箭头。 */
+
       row({
         icon: 'wallet',
         title: '账户管理',
@@ -1334,7 +1261,7 @@
         value: counts.books + ' 个账本',
         onClick: function () { go(ctx, '#/books'); }
       }),
-      /* 2.26.0：自动入账并入记账管理（原来单独占一个「自动化」组）。 */
+
       switchRow(ctx, {
         icon: 'repeat',
         title: '定期账单自动入账',
@@ -1346,8 +1273,6 @@
       })
     ]);
   }
-
-  /* ---------------- 数据：导出 ---------------- */
 
   function exportOption(icon, title, sub, onClick) {
     return row({ icon: icon, title: title, sub: sub, onClick: onClick });
@@ -1363,7 +1288,7 @@
     var counts = countsOf(dbOf(ctx));
     var body = h('div', { className: 's-settings-sheet' });
     body.appendChild(noteBlock('导出文件保存在本机，再通过系统分享或「下载」拿出去。', 's-settings-sheet__lead'));
-    /* A33 导出前明文/隐私告知：备份是明文，照片可能带位置信息（EXIF 保留口径见 photos.js） */
+
     body.appendChild(noteBlock('备份文件是未加密的明文集合，照片可能含位置信息，请妥善保管。', 's-settings-sheet__note'));
 
     var list = h('div', { className: 'c-list s-settings-sheet__list' });
@@ -1385,7 +1310,6 @@
     });
   }
 
-  /* 导出提示的照片附注：included=false 或无照片时一个字都不加。 */
   function photoExportSummary(result) {
     var photos = result ? result.photos : null;
     if (!photos || photos.included !== true) { return ''; }
@@ -1395,7 +1319,6 @@
     return '（' + count + ' 张照片' + (isFinite(bytes) && bytes > 0 ? ' · 约 ' + fmtBytes(bytes) : '') + '）';
   }
 
-  /* A24 导出体积护栏：硬守卫与软警戒共用一套结构；文案取自 MESSAGES，数值现场 fmtBytes。 */
   function openExportTooLargeSheet(ctx, result, format, opts) {
     var warn = (result && result.softWarning) ? result.softWarning : (result || {});
     var blocked = !result || result.ok !== true;
@@ -1467,7 +1390,7 @@
     var promise = format === 'csv' ? backup.exportCsv() : backup.exportJson(opts);
     Promise.resolve(promise).then(function (result) {
       if (!result || !result.ok) {
-        /* 导出侧体积守卫命中：必须给出张数/体积 +「不含图片导出」，不能只甩一句失败 */
+
         if (result && result.code === 'E_PHOTO_EXPORT_TOO_LARGE') {
           openExportTooLargeSheet(ctx, result, format, opts);
           return;
@@ -1475,12 +1398,12 @@
         toast(ctx, messageOf(result), { type: 'danger' });
         return;
       }
-      /* 软警戒：整份文件超过软阈值（不阻断），先让用户选「不含图片导出」还是「仍然导出」 */
+
       if (format === 'json' && result.softWarning && opts.includePhotos !== false) {
         openExportTooLargeSheet(ctx, result, format, opts);
         return;
       }
-      /* 只有 JSON 是完整备份（含设置与照片）；CSV 不记「上次备份」。 */
+
       if (format === 'json') { recordExport(ctx, countsOf(ctx && ctx.db).transactions); }
       deliverExport(ctx, result, format, opts);
     }, function () {
@@ -1546,9 +1469,6 @@
     });
   }
 
-  /* ---------------- 数据：导入 ---------------- */
-
-  /* 临时 <input type=file>：change / cancel / 焦点回来 300ms 都移除，连点不叠加。 */
   var importInput = null;
   var importTimer = 0;
 
@@ -1557,7 +1477,7 @@
     if (!importInput) { return; }
     var node = importInput;
     importInput = null;
-    try { node.value = ''; } catch (error) { /* 忽略 */ }
+    try { node.value = ''; } catch (error) {  }
     if (node.parentNode) { node.parentNode.removeChild(node); }
   }
 
@@ -1619,10 +1539,6 @@
     reader.readAsText(file, 'utf-8');
   }
 
-  /* ---------------- 数据：从账单 CSV 导入（2.29.0 微信/支付宝，2.32.0 通用 CSV） ----------------
-     解析走 XZB.Core.billImport（纯本机，不联网）；本流程只新增流水，
-     不改动/删除现有数据，未勾选的行原样跳过。 */
-
   function pickBillFile(ctx) {
     if (!live.root) { return; }
     removeImportInput();
@@ -1670,7 +1586,7 @@
     };
     reader.onload = function () {
       var text = typeof reader.result === 'string' ? reader.result : '';
-      /* 支付宝账单是 GBK 编码：UTF-8 读出替换符就按 GBK 重读一次 */
+
       if (text.indexOf('\uFFFD') >= 0) {
         var gbkReader = new global.FileReader();
         gbkReader.onerror = function () {
@@ -1694,17 +1610,12 @@
     return '账单解析失败，请重试';
   }
 
-  /* 账单来源的界面称呼（2.32.0 起多一种通用 CSV） */
   function billSourceLabel(source) {
     if (source === 'wechat') { return '微信支付账单'; }
     if (source === 'alipay') { return '支付宝账单'; }
     return 'CSV 账单';
   }
 
-  /* 有交易单号就只认单号：同一笔账单重复导入仍会被拦住，而同日同额的两笔真账不会被误判。
-     2.44.1（P2-4）：无单号时收紧为「同日 + 同金额 + 同方向 +（同非空备注 或 同分类）」，
-     双方时间均非空且不同不判重。旧版「同金额 ±3 天」过宽：一天两笔 2 元公交、连续三天
-     同价咖啡都会被默认排除，用户不逐行勾回就漏账。categoryId 由调用方先归位再传入。 */
   function billDupeOf(row0, existing, refSet, categoryId) {
     if (row0.refNo) { return refSet[row0.refNo] === true; }
     var note0 = String(row0.note || '').trim();
@@ -1752,10 +1663,8 @@
       if (ref) { refSet[ref] = true; }
     }
 
-    /* 2.32.0：账单里的「分类」「账户」只有名字，按名称/别名归到本机已有的分类与账户；
-       认不到的退回「其他」分类与上面手选的账户，不会新建分类或账户 */
     var cats = listOf(db, 'categories');
-    /* 组件版本不一致时也别让导入整块崩掉：认不到就退回手选 */
+
     var pickCat = typeof bill.pickCategoryId === 'function' ? bill.pickCategoryId : function () { return ''; };
     var pickAcc = typeof bill.pickAccountId === 'function' ? bill.pickAccountId : function () { return ''; };
     var matchedCats = 0;
@@ -1765,7 +1674,7 @@
       var row0 = parsed.rows[r];
       var categoryId = '';
       var accountId2 = '';
-      /* 归位只是锦上添花：万一分类/账户表结构不对，也让它退回手选，不能让整个预览炸掉 */
+
       try {
         categoryId = row0.category ? pickCat(row0.category, row0.type, cats) : '';
         accountId2 = row0.accountName ? pickAcc(row0.accountName, accounts) : '';
@@ -1773,7 +1682,7 @@
         categoryId = '';
         accountId2 = '';
       }
-      /* 2.44.1：先归位再判重——无单号行的「同分类」口径要用归位后的 categoryId */
+
       var dupe = billDupeOf(row0, existing, refSet, categoryId);
       if (categoryId) { matchedCats += 1; }
       if (accountId2) { matchedAccs += 1; }
@@ -1811,7 +1720,7 @@
         (dupeCount > 0 ? ' · 疑似重复 ' + dupeCount : ''),
       chevron: false
     }));
-    /* 账单自带分类列时，把「认到几个分类 / 归到几个账户」摆在预览里先看一眼 */
+
     if (parsed.source === 'generic' && parsed.rows.length > 0) {
       statList.appendChild(row({
         title: '分类',
@@ -1882,7 +1791,7 @@
         }
       ]
     });
-    if (handle && typeof handle.close === 'function') { /* 交给 action 关闭 */ }
+    if (handle && typeof handle.close === 'function') {  }
   }
 
   function runBillImport(ctx, items, accountId, handle) {
@@ -1904,8 +1813,7 @@
       var books = listOf(db, 'books').filter(function (b) { return b && b.archived !== true; });
       bookId = books.length ? books[0].id : '';
     }
-    /* 账单自带分类就按分类落；没有分类（微信/支付宝）才落到「其他支出/其他收入」
-       （系统分类，与 ai-insights 的未分类口径同源），避免 E_TX_CATEGORY_REQUIRED 整库校验失败 */
+
     var cats = listOf(db, 'categories');
     var fallbackCategory = function (kind) {
       var want = kind === 'income' ? 'ca_other_income' : 'ca_other_expense';
@@ -2050,7 +1958,7 @@
 
     var body = h('div', { className: 's-settings-sheet' });
     if (filename) {
-      /* 上限现场读 XZB.Core.backup.MAX_IMPORT_BYTES 并用 fmtBytes 展示 —— 界面里没有 MB 字面量 */
+
       var limit = importLimitBytes();
       var fileLine = filename + ' · ' + fmtBytes(bytes);
       if (limit > 0) { fileLine += '（上限 ' + fmtBytes(limit) + '）'; }
@@ -2062,7 +1970,7 @@
     statList.appendChild(row({ title: '来源', value: kind === 'v2' ? '2.0 备份' : '1.x 备份', chevron: false }));
     statList.appendChild(row({ title: '流水', value: (report.transactions || 0) + ' 笔', chevron: false }));
     statList.appendChild(row({ title: '账本 / 分类', value: (report.books || 0) + ' / ' + (report.categories || 0), chevron: false }));
-    /* 含图备份：先把照片张数与体积摆出来，导入后还能对着核对（体积一律 fmtBytes） */
+
     var backupPhotos = photoSectionInBackup(parsed.value);
     var backupPhotoCount = photoSectionCount(backupPhotos);
     if (backupPhotoCount > 0) {
@@ -2141,7 +2049,6 @@
     });
   }
 
-  /* 导入结果的照片段如实回报张数与体积；老备份无该段不加一字、不当失败。 */
   function photoRestoredText(report) {
     var photos = report ? report.photos : null;
     if (!photos || photos.present !== true) { return ''; }
@@ -2158,7 +2065,6 @@
     return photos.missingRefs.length;
   }
 
-  /* 「跳过 N 条」的唯一措辞（v1 迁移与 2.x 导入共用一句，避免两处文案各自漂移）。 */
   function skippedText(skipped) {
     return '跳过 ' + skipped + ' 条（与已有记录重复，或数据缺少唯一标识，未导入）';
   }
@@ -2177,7 +2083,7 @@
       var count = report.transactions || 0;
       var skipped = report.skipped || 0;
       var missed = skippedText(skipped);
-      /* 含图备份：还原张数并进同一句提示（体积用 fmtBytes）；缺图的引用（A13）单独说明 */
+
       var restored = photoRestoredText(report);
       var missingPhotos = photoMissingCount(report);
       var photoMissed = missingPhotos > 0 ? '，有 ' + missingPhotos + ' 张照片未能还原' : '';
@@ -2197,8 +2103,6 @@
       toast(ctx, MESSAGES.E_IMPORT_FAILED, { type: 'danger' });
     });
   }
-
-  /* ---------------- 数据：迁移 v1 ---------------- */
 
   function openMigrateSheet(ctx) {
     var migrate = migrateApi();
@@ -2323,12 +2227,10 @@
     });
   }
 
-  /* ---------------- 数据：清空 ---------------- */
-
   function openClearSheet(ctx) {
     var sheet = XZB.ui && XZB.ui.sheet;
     if (!sheet || typeof sheet.confirm !== 'function') { return; }
-    /* 清空可恢复（store.reset 先落 manual 快照）；照片不动、不列张数；toast 固定「已清空全部数据」。 */
+
     sheet.confirm({
       title: '清空全部账单',
       message: '这会删除全部账本、流水、分类、预算和存钱目标。执行前会自动保存一份快照，之后可以在「快照记录」里恢复。照片不会被删除，但会失去对应流水。',
@@ -2364,13 +2266,8 @@
     });
   }
 
-  /* ---------------- 数据：照片占用与清理（F40） ---------------- */
-
-  /* 设置页「照片」行的右值节点（单屏单实例；设置页重渲染时被新节点替换） */
   var photoRowValueNode = null;
 
-  /* 2.26.1：fill 发生在分组尚未挂到文档时，不能先判 alive 再订阅（会把刷新整段跳过，
-     右值永远停在「…」）。与快照行一致：先订阅，回包里再判存活。 */
   function refreshPhotoRow() {
     var node = photoRowValueNode;
     if (!node) { return; }
@@ -2390,7 +2287,6 @@
     refreshPhotoRow();
   }
 
-  /* 5 秒撤销：优先门面 undoToken，否则用删除前读回的 records + 门面 put（只做编排）。 */
   function offerPhotoUndo(ctx, message, undoToken, records, after) {
     var api = photosApi();
     var canToken = !!(undoToken && api && typeof api.restoreUndo === 'function');
@@ -2434,7 +2330,7 @@
     }
     if (live.busy) { return; }
     live.busy = true;
-    /* 撤销的料：删除前把整条 record 读回内存（不是重造一份，回填时同 id 原样写回） */
+
     Promise.resolve(typeof api.get === 'function' ? api.get(ids) : []).then(function (read) {
       var records = [];
       var list = read && Array.isArray(read.records) ? read.records : [];
@@ -2457,7 +2353,6 @@
     });
   }
 
-  /* 清空所有照片：purgeAll 先建 pre 快照，但照片不随快照保留，如实说明、不假装可撤销。 */
   function purgeAllPhotos(ctx, after) {
     var api = photosApi();
     if (!api || typeof api.purgeAll !== 'function') {
@@ -2487,7 +2382,6 @@
     });
   }
 
-  /* 危险确认浮层（UI.md §2.6：标题「清空所有照片？」+ 张数/体积 + 影响面 + 取消/清空） */
   function openPurgeAllSheet(ctx, stats, after) {
     var count = stats ? Math.floor(Number(stats.count) || 0) : 0;
     var bytes = stats ? Number(stats.bytes) || 0 : 0;
@@ -2517,7 +2411,6 @@
     });
   }
 
-  /* 照片占用/清理浮层（UI.md §2.6：s-settings-photos + 大字 + 说明 + 动作行 + 底注） */
   function openPhotosSheet(ctx) {
     var body = h('div', { className: 's-settings-sheet' });
     var state = { stats: null, loading: true, failed: false };
@@ -2530,13 +2423,12 @@
       body.appendChild(t('p', 's-settings-photos__hint', photoHintText(stats)));
 
       if (state.failed) {
-        /* 门面缺席：禁掉两个动作行，只留说明 —— 不硬依赖，也不给假按钮 */
+
         body.appendChild(noteBlock(PHOTO_OFFLINE_TEXT, 's-settings-note--danger'));
         body.appendChild(t('p', 's-settings-photos__foot', '备份文件包含照片；导入时会按需还原。'));
         return;
       }
 
-      /* 三个数分开摆，都取自 photoStats()：张数 / 占用体积 / 缩略图体积（体积一律 fmtBytes） */
       var count = stats ? Math.floor(Number(stats.count) || 0) : 0;
       var list = h('div', { className: 'c-list s-settings-sheet__list' });
       list.appendChild(row({ title: '照片张数', value: count + ' 张', chevron: false }));
@@ -2582,7 +2474,7 @@
 
       var store = storeApi();
       if (store && typeof store.isMemory === 'function' && store.isMemory()) {
-        /* 临时存储模式下丢的不只是流水，照片也一样 ⇒ 必须说出来，不能静默丢图 */
+
         body.appendChild(noteBlock(MESSAGES.E_STORAGE_FALLBACK + '照片同样不会保留。', 's-settings-note--danger'));
       }
     }
@@ -2617,8 +2509,6 @@
     });
     load();
   }
-
-  /* ---------------- 数据分组 ---------------- */
 
   function sectionData(ctx, db) {
     var migrate = migrateApi();
@@ -2662,7 +2552,7 @@
         onClick: function () { pickBillFile(ctx); }
       }),
       snapRow,
-      /* 2.26.0：自动快照从「自动化」并入数据与备份，紧挨快照记录。 */
+
       switchRow(ctx, {
         icon: 'clock',
         title: '自动快照',
@@ -2672,7 +2562,7 @@
           return commitSetting(ctx, 'snapshotAuto', next, next ? '开启自动快照' : '关闭自动快照');
         }
       }),
-      /* 云备份（2.34.0）：删应用不丢账——自动备份到用户自己的 GitHub 私有 Gist，默认关闭 */
+
       row({
         icon: 'upload',
         title: '云备份',
@@ -2691,9 +2581,6 @@
     return group('', rows, '导出、快照都只在本机完成；导入前会自动存一份快照。');
   }
 
-  /* 危险区独立分组（M12 / D-04）：清空需手输确认；不进胶囊。
-     2.26.0：归档/新建入口统一由「账本管理」（#/books）承担，这里只保留清空一行。
-     2.28.7：挂到「数据」页签底部，紧挨快照与备份，仍不进胶囊。 */
   function sectionDanger(ctx, db) {
     var wrap = h('section', { className: 's-settings-group s-settings-group--danger' });
     var head = h('div', { className: 's-settings-group__head' });
@@ -2714,7 +2601,6 @@
     return wrap;
   }
 
-  /* 当前账本：ui.activeBookId → settings.activeBookId → 第一本未归档的 */
   function currentBookSnapshot(ctx, db) {
     var books = listOf(db, 'books');
     var want = '';
@@ -2739,7 +2625,6 @@
     return null;
   }
 
-  /* 新账本名：先试「新账本」，重名就追加序号（不覆盖、不静默改名） */
   function nextBookName(db) {
     var books = listOf(db, 'books');
     var base = '新账本';
@@ -2763,10 +2648,8 @@
       var value = node.querySelector('.c-row__value');
       if (!value) { return; }
       value.textContent = items.length ? fmtTime(items[0].at) : '暂无';
-    }, function () { /* 静默 */ });
+    }, function () {  });
   }
-
-  /* ---------------- 数据：快照列表 ---------------- */
 
   function renderSnapshots(root, ctx) {
     deferTitle(ctx, '快照');
@@ -2978,8 +2861,6 @@
     });
   }
 
-  /* ---------------- 分类管理 ---------------- */
-
   function parseHex(color) {
     var hex = String(color || '').trim().replace(/^#/, '');
     if (!/^[0-9a-fA-F]{3}$/.test(hex) && !/^[0-9a-fA-F]{6}$/.test(hex)) { return null; }
@@ -3023,7 +2904,6 @@
     return tone > 0 ? 's-settings-tone-' + tone : 's-settings-tone-none';
   }
 
-  /* 图标选择器的「最近使用」：与记账页共用同一个偏好键，两边看到的是同一份记录 */
   function recentIconsOf(ctx) {
     var raw = prefsGet(ctx, 'recentCategoryIcons', []);
     return Array.isArray(raw) ? raw.map(function (key) { return String(key); }).slice(0, 12) : [];
@@ -3063,7 +2943,7 @@
     });
 
     var favs = favoriteIdsOf(ctx);
-    /* 常用次数：给「常用」筛选与星标提示用（不改 schema） */
+
     var useCount = {};
     var txs = listOf(db, 'transactions');
     for (var u = 0; u < txs.length; u += 1) {
@@ -3074,7 +2954,6 @@
 
     var page = h('div', { className: 's-settings-page' });
 
-    /* 搜索：过滤当前类型的分类名（M9） */
     var searchWrap = h('div', { className: 's-settings-cats__search' });
     var searchInput = h('input', {
       className: 'c-field__input s-settings-cats__search-input',
@@ -3108,7 +2987,6 @@
     }
     page.appendChild(seg);
 
-    /* 新增按钮固定在列表上方（M9：不再滚到底才能加） */
     var addWrap = h('div', { className: 's-settings-actions s-settings-actions--top' });
     var addBtn = h('button', {
       className: 'c-btn c-btn--primary c-btn--block',
@@ -3120,7 +2998,6 @@
     addWrap.appendChild(addBtn);
     page.appendChild(addWrap);
 
-    /* 筛选：全部 / 常用 / 已隐藏 */
     var view = { mode: 'all', keyword: '' };
     var filterRow = h('div', { className: 's-settings-cats__filters', role: 'group', aria: { label: '分类筛选' } });
     var FILTERS = [
@@ -3208,7 +3085,7 @@
 
     var main = h('span', { className: 'c-row__main' });
     main.appendChild(t('span', 'c-row__title', cat.name || '未命名'));
-    /* M9：重复的「系统 / 支出 / 收入」pill 全撤——sub 一行说清来源与状态 */
+
     var subParts = [cat.system === true ? '系统分类' : '自定义分类'];
     if (cat.hidden === true) { subParts.push('已隐藏'); }
     var uses = Number(useCount[cat.id]) || 0;
@@ -3242,7 +3119,7 @@
     var model = {
       icon: existing ? (existing.icon || 'tag') : (kind === 'income' ? 'salary' : 'food'),
       tone: initialTone,
-      /* 没点过色板就保留原色，避免「只改图标」把系统分类的原始色值改掉 */
+
       originalTone: initialTone
     };
 
@@ -3269,7 +3146,7 @@
     var isSystem = !!(existing && existing.system === true);
     body.appendChild(t('p', 's-settings-sheet__label', '图标'));
     if (isSystem) {
-      /* 系统分类：只在系统那套双色图标里换，别让它挂上"火锅""猫爪"这种专属造型 */
+
       body.appendChild(t('p', 's-settings-sheet__hint',
         '系统分类用系统这套图标，这样它和记账宫格、首页流水里的样子一致。'));
       var iconGrid = h('div', { className: 's-settings-icon-grid', role: 'group', aria: { label: '分类图标' } });
@@ -3298,7 +3175,7 @@
       }
       body.appendChild(iconGrid);
     } else {
-      /* 自定义分类 / 新增：专属图标库（搜索 + 分组 + 最近使用），与记账面板同一个组件 */
+
       body.appendChild(t('p', 's-settings-sheet__hint',
         '这 96 枚是给自定义分类留的专属图标，系统分类里不会出现，所以不会跟系统图标撞脸。'));
       var pickerHost = h('div', { className: 's-settings-picker' });
@@ -3318,7 +3195,7 @@
     body.appendChild(t('p', 's-settings-sheet__label', '颜色'));
     var swatches = h('div', { className: 's-settings-swatches', role: 'group', aria: { label: '分类颜色' } });
     var swatchButtons = [];
-    /* 色槽数量与顺序只由 CAT_COLOR_CHOICES()（--cat-raw-N）决定，本文件不写死 12 */
+
     var toneSlots = CAT_COLOR_CHOICES();
     for (var c = 1; c <= toneSlots.length; c += 1) {
       (function (tone) {
@@ -3546,8 +3423,6 @@
     return affected > 0 ? '分类已删除，' + affected + ' 笔流水已归到「其他」' : '分类已删除';
   }
 
-  /* ---------------- 云备份（2.34.0） ---------------- */
-
   function cloudApi() {
     return (XZB.core && XZB.core.cloudSync) || (XZB.Core && XZB.Core.cloudSync) || null;
   }
@@ -3563,7 +3438,6 @@
     return String(iso).slice(0, 10);
   }
 
-  /* 状态行只报事实，不写说明文字 */
   function cloudStatusText() {
     var api = cloudApi();
     if (!api || typeof api.status !== 'function') { return '未开启'; }
@@ -3588,8 +3462,6 @@
     if (XZB.ui && XZB.ui.sheet && typeof XZB.ui.sheet.close === 'function') { XZB.ui.sheet.close(); }
   }
 
-  /* 最小 sheet：未开启 = 密钥框 + 获取链接 + 一行隐私告知 + 保存并开启；
-     已开启 = 立即备份 / 从云端恢复 / 关闭。无其他文字。 */
   function openCloudSheet(ctx) {
     var api = cloudApi();
     if (!api) { toast(ctx, '云备份模块未加载'); return; }
@@ -3614,7 +3486,7 @@
       var linkRow = h('div', { className: 's-settings-actions' });
       var linkBtn = h('button', { className: 'c-btn c-btn--ghost', type: 'button', text: '获取密钥（gist 权限）' });
       linkBtn.addEventListener('click', function () {
-        try { global.open(api.TOKEN_PAGE, '_blank'); } catch (error) { /* 忽略 */ }
+        try { global.open(api.TOKEN_PAGE, '_blank'); } catch (error) {  }
       });
       linkRow.appendChild(linkBtn);
       content.appendChild(linkRow);
@@ -3694,8 +3566,6 @@
     XZB.ui.sheet.open({ title: '云备份', content: content, actions: actions });
   }
 
-  /* ---------------- 关于 ---------------- */
-
   function isStandalone() {
     try {
       if (global.navigator && global.navigator.standalone === true) { return true; }
@@ -3759,7 +3629,7 @@
         info.bytes = Number(meta.bytes) || 0;
         info.savedAt = meta.savedAt || '';
         info.schemaVersion = meta.schemaVersion || 0;
-      } catch (error) { /* 用默认值 */ }
+      } catch (error) {  }
     }
     return info;
   }
@@ -3768,7 +3638,7 @@
     deferTitle(ctx, '关于');
     var info = storageInfo();
     var settings = settingsOf(db);
-    /* 版本号唯一来源是 app.js 的 XZB.version；db.appVersion 只在旧库里兜底 */
+
     var version = appVersion() || (db && db.appVersion) || '';
 
     var page = h('div', { className: 's-settings-page' });
@@ -3806,8 +3676,6 @@
     privacy.appendChild(privacyBody);
     page.appendChild(privacy);
 
-    /* 2.26.0：数据统计上移到「我的」总览卡；存储状态也在总览卡；安全两行在「安全」组。
-       关于页只保留介绍、隐私说明与版本信息，不再重复安装入口。 */
     var foot = h('div', { className: 's-settings-foot' });
     foot.appendChild(t('p', 's-settings-foot__line', '小账本 2.0 · 不用注册 · 账目只存在这台设备'));
     foot.appendChild(t('p', 's-settings-foot__line s-settings-foot__line--quiet',
@@ -3849,14 +3717,10 @@
         className: 's-settings-version'
       })
     ];
-    /* R-11 / D-05：隐私口径整句移到 about 子页隐私卡（2.28.7 起主屏关于页签不再重复）。 */
+
     return group('', rows);
   }
 
-  /* ---------------- 页签胶囊（2.28.7 起：吸顶真页签，取代 2.26.0 的滚动定位索引） ---------------- */
-
-  /* 四页签（2.28.7 二次收敛：安全并入数据、显示与关于合并为「偏好」，原六签撑不起内容量）；
-     危险区仍按 IA-4 视觉隔离，不进胶囊。 */
   var TOC_GROUPS = [
     ['manage', '记账'], ['data', '数据'], ['assistant', '助手'], ['about', '偏好']
   ];
@@ -3880,7 +3744,6 @@
     revealTocItem(nav, active);
   }
 
-  /* 高亮换人时把胶囊横向滚进可视区：只动胶囊条自身的 scrollLeft，不碰页面滚动。 */
   function revealTocItem(nav, item) {
     if (!item || typeof nav.getBoundingClientRect !== 'function') { return; }
     if (!nav.clientWidth || !item.offsetWidth) { return; }
@@ -3896,7 +3759,6 @@
     catch (error) { nav.scrollLeft = left; }
   }
 
-  /* 滚动容器是路由挂载的 SECTION.app-screen，不是 window、不是 #app。 */
   function tocHost(node) {
     var cur = node ? node.parentNode : null;
     while (cur && cur.nodeType === 1) {
@@ -3906,7 +3768,6 @@
     return null;
   }
 
-  /* 2.28.7：初始页签读 prefs（settingsTab），非法值回退第一组。 */
   function initialTab(ctx) {
     var saved = prefsGet(ctx, SETTINGS_TAB_KEY, null);
     for (var i = 0; i < TOC_GROUPS.length; i += 1) {
@@ -3915,8 +3776,6 @@
     return TOC_GROUPS[0][0];
   }
 
-  /* 真页签（2.28.7）：点谁只显示谁——面板预建常驻、hidden 切换（先例 add.js syncType），
-     容器滚回顶；停留页签落 prefs，下次进屏还在原地。 */
   function tocSelect(ctx, nav, key) {
     tocActive(nav, key);
     for (var i = 0; i < TOC_GROUPS.length; i += 1) {
@@ -3946,8 +3805,6 @@
     return shell;
   }
 
-  /* ---------------- C 组子页 #/settings/ai：在线模型 ---------------- */
-
   var AI_ERR_TEXT = {
     E_AS_NOT_CONFIGURED: '地址、模型、密钥要填齐', E_AS_NOT_ACKED: '已配置：先同意隐私告知，再测试连接',
     E_AS_NET_CONFIG: '配置不合法，检查地址与模型名',
@@ -3963,15 +3820,13 @@
       var ms = Math.floor(Number(result.ms) || 0);
       return ms > 0 ? '连接正常 · ' + ms + ' 毫秒' : '连接正常';
     }
-    /* 5xx 与 429 同码（E_AS_NET_RATE）不同因：服务端故障不得谎报「限流」（2.28.1）。
-       401/403 同码（E_AS_NET_CONFIG）不同因：点名密钥，别让用户去改地址（2.28.2） */
+
     if (result.reason === 'server') { return '模型服务出错，稍后再试'; }
     if (result.reason === 'auth') { return '密钥或权限不对，检查密钥'; }
     var code = result.code ? String(result.code) : '';
     return AI_ERR_TEXT[code] || '测试没通过，检查配置后再试';
   }
 
-  /* 配置读写一律经 XZB.core.assistant.llm；先惰性 ensure('core-assistant') 再取 API。 */
   function renderAiSettings(root, ctx) {
     deferTitle(ctx, '在线模型');
     var page = h('div', { className: 's-settings-page' });
@@ -3979,13 +3834,7 @@
     function fail() {
       if (note && note.parentNode) { note.textContent = '联网模块没加载起来，稍后重新进入本页再试。'; }
     }
-    /* 2.26.12：已加载就直接同步构建。
-       这里曾用 `if (!alive(page)) return;` 做「本次渲染是否还有效」的门，但 alive() 走
-       document.contains()，而路由是「先建好 screen 树、swapDom 时才挂进 #app」。
-       首次进入要等 chunk 网络加载，回调落在挂载之后 → 判 true；第二次进入 chunk 已热，
-       ensureAssistantCore() 同步 resolve，回调落在挂载之前 → 判 false，被当成「已销毁」
-       直接 return，页面永远停在「正在加载联网配置…」（用户主诉：连续点两次在线模型就打不开）。
-       现在：热路径同步渲染，冷路径只判「本页是否还挂在自己的父节点上」，不再用 contains。 */
+
     var readyNow = llmApi();
     if (readyNow) {
       page.appendChild(buildAiForm(ctx));
@@ -4008,9 +3857,6 @@
     head.appendChild(t('h2', 's-settings-group__title', '接口与密钥'));
     wrap.appendChild(head);
 
-    /* 2.29.2：内置免费模型一键应用——只写地址/模型并清空密钥（免密钥档，每分钟 2 次）；
-       2.32.1 起备用模型已撤（推理档 12s 内拿不到内容），限流直接回落本地。
-       「开启在线模型」与隐私告知仍要手动，尊重 A28 出站门。 */
     var presetBtn = h('button', {
       className: 'c-btn c-btn--secondary', type: 'button',
       text: '一键应用免费模型（免密钥）',
@@ -4043,8 +3889,7 @@
     var inputs = {};
     var fields = h('div', { className: 's-settings-sheet' });
     var SPEC = [
-      /* 2.26.9：占位符对齐 aiNormalizeURL 的协议要求（必须 http(s):// 开头），
-         照示范输入不再必然归一化失败。 */
+
       ['baseURL', 'url', '接口地址', 'https://api.example.com/v1'],
       ['model', 'text', '模型名', '如 gpt-4o-mini'],
       ['key', 'password', '密钥', '粘到这里，只存这台手机']
@@ -4066,8 +3911,6 @@
     }
     wrap.appendChild(fields);
 
-    /* getConfig 只回掩码 ••••尾4：用户不回改就不覆盖真 key。
-       2.29.2：免密钥预设生效时占位符明说「免密钥」，不再诱导用户去找密钥。 */
     function markKey() {
       var saved = llmCfg() || {};
       var api = llmApi();
@@ -4091,7 +3934,7 @@
       var res = null;
       try { res = api.setConfig(patch); } catch (error) { res = null; }
       if (!res || res.ok !== true) {
-        /* 失败归因：缺协议 → 密钥超长（300 与 core-assistant AI_MAX_KEY 一致）→ 兜底（2.26.9） */
+
         var addr = String(inputs.baseURL.value || '').trim();
         var failMsg = '没保存：检查接口地址与模型名';
         if (res && res.code === 'E_AS_NET_MIXED') {
@@ -4109,13 +3952,10 @@
       return true;
     }
 
-    /* 开启在线模型的前提：三样都齐（已保存过密钥也算），否则明确提示并聚焦第一个缺口。
-       2.28.2：baseURL 不再只查非空——scheme/空格先过一遍（与保存口径一致），
-       非法地址不再能开启开关，开关态与生效配置不脱节。 */
     function configComplete(map) {
       var saved = llmCfg() || {};
       var api = llmApi();
-      /* 2.29.2：内置免费预设（免密钥）也算配置齐全；自定义服务仍要求密钥 */
+
       var presetOk = !!(api && typeof api.isPreset === 'function' && api.isPreset());
       var typed = String(map.key.value || '');
       var hasKey = saved.hasKey === true || (typed !== '' && typed.indexOf('••••') !== 0);
@@ -4155,11 +3995,7 @@
         return true;
       }
     }));
-    /* 2.26.9 修复：noticeAt（隐私告知时间戳）此前只能在小助手/AI 解读页的弹卡里
-       写入，设置页没有任何入口——用户在本文填齐三项后「测试连接」会被
-       core-assistant 的出站前置门（A28，noticeAt=0 不发请求）拦下，且错误文案
-       误报成「地址、模型、密钥要填齐」。这里补一个与弹卡同语义的告知开关，
-       同意即写 noticeAt，与 assistant.js acceptNotice / insights.js 的口径一致。 */
+
     list.appendChild(switchRow(ctx, {
       icon: 'shield', title: '同意隐私告知',
       sub: '知悉并同意：开启后，当轮原话、账户名称与分类名称会发送给你配置的模型服务；密钥只存在本机',
@@ -4177,7 +4013,7 @@
       }
     }));
     list.appendChild(switchRow(ctx, {
-      /* 2.28.2 改名：已保存的密钥从不回填，旧名「显示密钥」名不副实——开关只影响本次手输 */
+
       icon: 'eye', title: '明文显示本次输入', sub: '已保存的密钥不回填，开关只影响现在输入的内容', checked: false,
       onChange: function (next) { inputs.key.type = next ? 'text' : 'password'; return true; }
     }));
@@ -4195,11 +4031,9 @@
         status.textContent = '地址、模型、密钥要填齐';
         return;
       }
-      /* apply() 失败时已把具体原因（如 https 混合内容、缺协议）写入 status，
-         直接返回即可，不得用通用文案覆盖——与「保存配置」按钮同口径（2.27.1）。 */
+
       if (!apply()) { return; }
-      /* A28：测试连接是出站请求，未同意隐私告知（noticeAt=0）不发。
-         提前说明真实缺口，不再沿用「要填齐」的误导文案（2.26.9 修复）。 */
+
       if (Number((llmCfg() || {}).noticeAt) <= 0) {
         status.textContent = '配置已就绪。先在上方同意隐私告知，再测试连接';
         return;
@@ -4230,15 +4064,12 @@
     wrap.appendChild(actions);
     wrap.appendChild(status);
 
-    /* R-11 / D-05：只写事实，不暗示加密或绝对安全。 */
     wrap.appendChild(h('p', {
       className: 's-settings-group__note',
       text: '密钥只存在本机；只有开启在线模型时，才会把当轮原话、账户名称与分类名称发给你的模型服务。'
     }));
     return wrap;
   }
-
-  /* ---------------- 子页标题 ---------------- */
 
   function deferTitle(ctx, text) {
     if (!ctx || typeof ctx.setTitle !== 'function') { return; }
@@ -4248,7 +4079,7 @@
         var current = XZB.router && typeof XZB.router.current === 'function' ? XZB.router.current() : null;
         if (hash && current && current.hash && current.hash !== hash) { return; }
         ctx.setTitle(text);
-      } catch (error) { /* 忽略 */ }
+      } catch (error) {  }
     }
     apply();
     if (typeof global.setTimeout === 'function') {
@@ -4257,9 +4088,6 @@
     }
   }
 
-  /* ---------------- 主渲染 ---------------- */
-
-  /* 面板壳（2.28.7）：页签切换的最小单元，id 保留 settings-group- 前缀供 tocTarget 定位。 */
   function panelFor(key) {
     var panel = h('div', { className: 's-settings-panel' });
     panel.id = 'settings-group-' + key;
@@ -4288,17 +4116,11 @@
       return;
     }
 
-    /* A32：空库首启一次性横幅（置位后不再出现；样式沿用既有 c-* / s-settings-note） */
     firstRunBannerMaybe(root, ctx, db);
 
-    /* SPEC P2-1 / DESIGN §4.2：吸顶页签胶囊（四页签），危险区不进胶囊。 */
     var toc = buildToc(ctx);
     root.appendChild(toc);
 
-    /* 2.28.7 二次收敛：四页签——每组预建常驻、hidden 切换（先例 add.js syncType）。
-       总览卡回首页签顶部（2.26.0「首屏先交代数据规模与存储方式」的本意）；
-       安全并入「数据」页签（存储保护紧挨备份，之后才是危险区，操作→保护→销毁递进）；
-       显示与关于合并为「偏好」，救回四个空页签的留白。 */
     var initial = initialTab(ctx);
     var sections = [
       ['manage', sectionOverview(ctx, db), sectionManage(ctx, db)],
@@ -4315,13 +4137,11 @@
     }
   }
 
-  /* ---------------- 注册 ---------------- */
-
   XZB.screens.register(KEY, {
     title: '我的',
     subtitle: '偏好与数据',
     render: render,
-    /* 纯函数测试缝（无 DOM / 无 IO），tools/_t21_selfcheck.cjs 经 screen.photosTestKit 取用。 */
+
     photosTestKit: {
       photoCountText: photoCountText,
       photoOrphanText: photoOrphanText,

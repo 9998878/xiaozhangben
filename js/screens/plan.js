@@ -1,8 +1,4 @@
-/* 小账本 2.0 —— 计划屏：预算 / 存钱目标 / 定期账单
- * 三区纵向排列（iOS 原生观感）。金额一律按整数分处理，展示交给 money.formatCents。
- * 依赖：XZB.screens、XZB.core.{stats,recurrence,schema,money,dates}、XZB.ui.{sheet,toast,icons,charts,dom}、XZB.app.commit。
- * 硬约束：不直连 IndexedDB、不写 localStorage、不拼 innerHTML、不改 TabBar。
- */
+/* 小账本 2.0 —— 计划屏：预算 / 存钱目标 / 定期账单 */
 (function (global) {
   'use strict';
 
@@ -37,8 +33,6 @@
   var MONTH_NAMES = ['1 月', '2 月', '3 月', '4 月', '5 月', '6 月', '7 月', '8 月', '9 月', '10 月', '11 月', '12 月'];
 
   var P = { month: '', root: null, ctx: null };
-
-  /* ============================== API 取用 ============================== */
 
   function coreApi() {
     return XZB.core || {};
@@ -99,8 +93,6 @@
     return core.dates || XZB.dates || null;
   }
 
-  /* ============================== DOM 工具 ============================== */
-
   function isNodeLike(value) {
     return !!value && typeof value === 'object' && typeof value.nodeType === 'number';
   }
@@ -117,7 +109,7 @@
       try {
         node.setAttribute(key, value === true ? '' : String(value));
       } catch (error) {
-        /* 非法属性名直接跳过 */
+
       }
     });
   }
@@ -128,7 +120,7 @@
       try {
         return d.el(tag, attrs || {}, kids);
       } catch (error) {
-        /* 退化到自建节点 */
+
       }
     }
     var node = document.createElement(String(tag || 'div'));
@@ -160,7 +152,7 @@
   function frag(kids) {
     var d = domApi();
     if (d && typeof d.frag === 'function') {
-      try { return d.frag(kids); } catch (error) { /* fall through */ }
+      try { return d.frag(kids); } catch (error) {  }
     }
     var fragment = document.createDocumentFragment();
     appendAll(fragment, kids);
@@ -185,7 +177,7 @@
     if (!node) { return; }
     var d = domApi();
     if (d && typeof d.clear === 'function') {
-      try { d.clear(node); return; } catch (error) { /* fall through */ }
+      try { d.clear(node); return; } catch (error) {  }
     }
     while (node.firstChild) { node.removeChild(node.firstChild); }
   }
@@ -194,7 +186,7 @@
     var api = iconsApi();
     var key = String(name || 'tag');
     if (api && typeof api.node === 'function') {
-      try { return api.node(key, { size: size || 20 }); } catch (error) { /* fall through */ }
+      try { return api.node(key, { size: size || 20 }); } catch (error) {  }
     }
     var span = el('span', { className: 's-plan-icon', 'aria-hidden': 'true' });
     span.style.width = (size || 20) + 'px';
@@ -205,10 +197,10 @@
   function toast(message, options) {
     var api = toastApi();
     if (api && typeof api.show === 'function') {
-      try { api.show(String(message), options || {}); return; } catch (error) { /* fall through */ }
+      try { api.show(String(message), options || {}); return; } catch (error) {  }
     }
     if (P.ctx && typeof P.ctx.toast === 'function') {
-      try { P.ctx.toast(String(message), options || {}); } catch (error2) { /* noop */ }
+      try { P.ctx.toast(String(message), options || {}); } catch (error2) {  }
     }
   }
 
@@ -227,8 +219,6 @@
     });
   }
 
-  /* ============================== 数据读取 ============================== */
-
   function readDb(ctx) {
     if (ctx && ctx.db) { return ctx.db; }
     var app = appApi();
@@ -243,7 +233,6 @@
     return db[key].filter(function (row) { return !!row; });
   }
 
-  /* 2.32.7：计划不再让用户选账户，内部取一个与转出不同的默认账户 */
   function defaultToAccountId(accounts, fromId) {
     for (var i = 0; i < accounts.length; i++) {
       if (accounts[i] && String(accounts[i].id) !== String(fromId)) { return String(accounts[i].id); }
@@ -295,12 +284,10 @@
     return '账本';
   }
 
-  /* ============================== 金额 / 日期 ============================== */
-
   function fmt(cents, options) {
     var m = moneyApi();
     if (m && typeof m.formatCents === 'function') {
-      try { return m.formatCents(cents, options); } catch (error) { /* fall through */ }
+      try { return m.formatCents(cents, options); } catch (error) {  }
     }
     var n = Math.round(Number(cents) || 0);
     var sign = n < 0 ? '-' : '';
@@ -320,8 +307,6 @@
     return (n / 100).toFixed(2);
   }
 
-  /* 只用整数与字符串算分，禁止 parseFloat(x)*100（红线 3：金额不得浮点乘除）。
-     第三位小数起四舍五入进位，避免 12.345 被静默截断成 12.34。 */
   function parseCents(text) {
     var raw = String(text === undefined || text === null ? '' : text);
     var cleaned = raw.replace(/[^0-9.]/g, '');
@@ -357,7 +342,7 @@
   function todayStr() {
     var d = datesApi();
     if (d && typeof d.todayStr === 'function') {
-      try { return d.todayStr(); } catch (error) { /* fall through */ }
+      try { return d.todayStr(); } catch (error) {  }
     }
     var now = new Date();
     return pad4(now.getFullYear()) + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
@@ -380,7 +365,7 @@
   function shiftMonthKey(month, delta) {
     var d = datesApi();
     if (d && typeof d.addMonths === 'function') {
-      try { return String(d.addMonths(month + '-01', delta)).slice(0, 7); } catch (error) { /* fall through */ }
+      try { return String(d.addMonths(month + '-01', delta)).slice(0, 7); } catch (error) {  }
     }
     var parts = String(month || currentMonth()).split('-');
     var year = Number(parts[0]) || 2026;
@@ -414,7 +399,7 @@
   function humanDate(dateStr) {
     var d = datesApi();
     if (d && typeof d.formatHuman === 'function') {
-      try { return d.formatHuman(dateStr); } catch (error) { /* fall through */ }
+      try { return d.formatHuman(dateStr); } catch (error) {  }
     }
     return String(dateStr || '');
   }
@@ -422,8 +407,6 @@
   function nowIso() {
     try { return new Date().toISOString(); } catch (error) { return todayStr(); }
   }
-
-  /* ============================== 写入 ============================== */
 
   function commitRun(mutator, label) {
     var app = appApi();
@@ -452,8 +435,6 @@
     });
   }
 
-  /* ============================== 表单零件 ============================== */
-
   function fieldRow(labelText, control, unitText) {
     var row = el('div', { className: 'c-field s-plan-field' });
     row.appendChild(el('span', { className: 'c-field__label', text: labelText }));
@@ -468,7 +449,6 @@
     return el('p', { className: 's-plan-hint', text: text });
   }
 
-  /* 区块说明 ⓘ：不占版面的常驻文字，点击弹 sheet（P1：删大段说明） */
   function infoButton(text) {
     var btn = el('button', {
       className: 's-plan-info',
@@ -647,31 +627,27 @@
 
   function closeSheet(handle) {
     if (handle && typeof handle.close === 'function') {
-      try { handle.close('done'); return; } catch (error) { /* noop */ }
+      try { handle.close('done'); return; } catch (error) {  }
     }
     var api = sheetApi();
     if (api && typeof api.close === 'function') {
-      try { api.close(); } catch (error2) { /* noop */ }
+      try { api.close(); } catch (error2) {  }
     }
   }
-
-  /* ============================== 标题 ============================== */
 
   function syncTitle(ctx, db) {
     if (!ctx || typeof ctx.setTitle !== 'function') { return; }
     var subtitle = bookNameOf(db);
-    try { ctx.setTitle('计划', subtitle); } catch (error) { /* noop */ }
+    try { ctx.setTitle('计划', subtitle); } catch (error) {  }
     global.setTimeout(function () {
       var router = XZB.router;
       if (!router || typeof router.current !== 'function') { return; }
       var current = router.current();
       if (current && current.view === 'plan' && typeof ctx.setTitle === 'function') {
-        try { ctx.setTitle('计划', subtitle); } catch (error2) { /* noop */ }
+        try { ctx.setTitle('计划', subtitle); } catch (error2) {  }
       }
     }, 0);
   }
-
-  /* ============================== 月份切换 ============================== */
 
   function shiftMonth(delta) {
     var next = shiftMonthKey(P.month, delta);
@@ -695,8 +671,6 @@
     bar.appendChild(next);
     return bar;
   }
-
-  /* ============================== 预算 ============================== */
 
   function findBudget(db, month, bookId) {
     var list = rows(db, 'budgets');
@@ -864,8 +838,7 @@
 
   function buildCategoryRow(ctx, bookId, item, entity) {
     var allocated = Math.max(0, Number(item.limitCents) || 0);
-    /* 结转口径（2.28.9）：进度/超支/读数一律按「可用额度」（分配+结转）算；
-       编辑入口仍传分配额（item.limitCents），改的是分配不是结转结果。 */
+
     var limit = Math.max(0, Number(item.availableCents != null ? item.availableCents : item.limitCents) || 0);
     var carry = Math.max(0, Number(item.carryoverCents) || 0);
     var spent = Math.max(0, Number(item.spentCents) || 0);
@@ -878,8 +851,7 @@
     });
     var iconBox = el('span', { className: 'c-row__icon s-plan-cat__icon' });
     var cat = findCategoryById(ctx, item.categoryId);
-    /* 分类色只以自定义属性下达（--cat-color），由 plan.css 消费；JS 不写内联色值，
-       色值与主题口径的单一真源留在 CSS。取不到分类色时 CSS 侧退回默认色调。 */
+
     if (cat && cat.color) { iconBox.style.setProperty('--cat-color', String(cat.color)); }
     iconBox.appendChild(iconNode(cat && cat.icon ? cat.icon : 'tag', 20));
     row.appendChild(iconBox);
@@ -896,7 +868,7 @@
     bar.appendChild(fill);
     barWrap.appendChild(bar);
     main.appendChild(barWrap);
-    /* M10：不只给百分比——直接给「剩余 / 日均还可花」的可行动读数；有结转时前置说明 */
+
     var paceText = categoryPaceText(limit, spent, over);
     if (carry > 0) { paceText = '含结转 ' + yuanInt(carry).replace('¥', '') + ' 元 · ' + paceText; }
     main.appendChild(el('span', { className: 's-plan-cat__pace', text: paceText }));
@@ -920,7 +892,6 @@
     return row;
   }
 
-  /* 剩余 X · 日均还可花 Y（只在当月有预算且未超支时给日均；日均按本月剩余天数摊） */
   function categoryPaceText(limit, spent, over) {
     if (!(limit > 0)) { return ''; }
     if (over) { return ''; }
@@ -1012,8 +983,7 @@
     var amountBox = amountInput(entity ? entity.amountCents : 0);
     var error = errorNode();
     var editing = !!(entity && entity.id);
-    /* 结转上月剩余（2.28.9，口径=只滚结余；来源 Actual envelope.carryover / Firefly ROLLOVER）。
-       开关复用 add.js 报销开关的 c-switch 写法（CSS 单一真源在 index.html）。 */
+
     var carryOn = !!(entity && entity.carryover === true);
     var carrySwitch = el('button', { className: 'c-switch s-plan-cats__carry', type: 'button' });
     carrySwitch.setAttribute('role', 'switch');
@@ -1104,8 +1074,6 @@
       });
     }
   }
-
-  /* ============================== 存钱目标 ============================== */
 
   function buildGoals(ctx, db, bookId) {
     var section = el('section', { className: 's-plan-section s-plan-section--goal' });
@@ -1442,8 +1410,6 @@
     });
   }
 
-  /* ============================== 定期账单 ============================== */
-
   function recurringRules(db, bookId) {
     return rows(db, 'recurring').filter(function (row) {
       return row && row.archived !== true && String(row.bookId) === String(bookId);
@@ -1495,14 +1461,12 @@
     return section;
   }
 
-  /* ---------------- 待处理区（N5）：逾期 + 7 天内到期，前置到页面顶部 ---------------- */
-
   function pendingInstances(db, bookId) {
     var today = todayStr();
     return dueRules(db).filter(function (item) {
       if (String(item.bookId) !== String(bookId)) { return false; }
       var diff = dayDiff(item.dueDate, today);
-      return diff <= 7;   /* dayDiff>0 = 已到期；负数 = 未来 7 天内 */
+      return diff <= 7;
     });
   }
 
@@ -1552,7 +1516,6 @@
     return section;
   }
 
-  /* 跳过本期：不落流水，只把规则游标推进到下一期 */
   function skipDue(ctx, item) {
     var rec = recurrenceApi();
     if (!rec || typeof rec.advanceRule !== 'function') {
@@ -1573,9 +1536,6 @@
       toast('已跳过这一期，下期照常提醒', { type: 'success' });
     });
   }
-
-  /* buildDueCard（2.7 及以前在定期账单区展示待入账）已由页面顶部的
-     「待处理」区接管（N5），到期实例不再重复出现。 */
 
   function buildRuleRow(ctx, rule, accounts) {
     var accountName = accounts[String(rule.accountId)] ? String(accounts[String(rule.accountId)].name) : '未选账户';
@@ -1921,7 +1881,7 @@
         try {
           var next = rec.nextDueDate(entity, startDate);
           if (next && /^\d{4}-\d{2}-\d{2}$/.test(String(next))) { return String(next); }
-        } catch (error2) { /* fall through */ }
+        } catch (error2) {  }
       }
       return startDate;
     }
@@ -1947,8 +1907,6 @@
     }
   }
 
-  /* ============================== 图表 ============================== */
-
   function paintRing(node) {
     var charts = chartsApi();
     if (!charts || typeof charts.donut !== 'function') { return; }
@@ -1971,11 +1929,9 @@
         emptyText: '还没有数据'
       });
     } catch (error) {
-      /* 图表失败不阻塞整屏 */
+
     }
   }
-
-  /* ============================== 主流程 ============================== */
 
   function paint() {
     var root = P.root;
@@ -1998,7 +1954,6 @@
 
     var screen = el('div', { className: 's-plan-screen' });
 
-    /* N5：待处理（逾期 + 7 天内到期）在最前——先处理再规划 */
     var pendingSection = buildPendingSection(ctx, db, bookId);
     if (pendingSection) { screen.appendChild(pendingSection); }
 

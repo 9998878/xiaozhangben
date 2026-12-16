@@ -1,16 +1,4 @@
-/* 小账本 2.44.0 · js/screens/calendar.js
- * 日历记账页：每日净额＝收入−支出（赚钱 + 标红、亏钱 − 标绿，股市惯例，仅本页如此）；
- * 红绿深浅按「月预算 ÷ 当月天数」的日基准分四档；未设预算退回固定档 ¥50/100/200。
- * 点日期展开当日流水（与明细页同一条打开单笔的路径），并可按所选日期补记一笔。
- * 2.43.0 交互打磨：进当前月默认选中今天；选日期局部重绘并滚动到流水卡；
- * 横滑切月、点邻月灰格跳月；净额 <¥10 带一位小数、≥1万 紧凑「万」写法；
- * 空月份保留中性网格可补记；当日流水 meta 带时间。
- * 2.44.0：点月份标题直接弹「年份 + 12 月宫格」选择器，不用箭头逐月点。
- * 契约：XZB.screens.register('calendar', { title, subtitle, render, destroy })
- * 依赖：XZB.core.{dates,money,stats}、XZB.ui.{icons,sheet}、XZB.app
- * 硬规则：不碰 IndexedDB / localStorage；只读 ctx.db；金额一律整数分；
- *         口径五道过滤（deleted / 账本 / 类型 / 金额 / 日期），转账不计净额。
- */
+/* 小账本 2.44.0 · js/screens/calendar.js */
 (function (global) {
   'use strict';
 
@@ -32,7 +20,7 @@
   var MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var MONTH_MIN = '2000-01';
-  /* 未设预算时的固定日基准档：¥50 / ¥100 / ¥200 对应 r≤0.5 / ≤1 / ≤2 / >2 */
+
   var FALLBACK_BASE_CENTS = 10000;
   var WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -43,15 +31,13 @@
     month: '',
     selectedDate: '',
     lastSig: '',
-    /* 2.43.0 局部重绘：选日期只改格子选中态 + 重建日卡，不整页 clearNode */
+
     gridEl: null,
     dayHost: null,
     db: null,
     data: null,
     empty: false
   };
-
-  /* ---------------- 小工具 ---------------- */
 
   function el(tag, attrs, kids) {
     var node = document.createElement(tag);
@@ -76,14 +62,14 @@
 
   function iconNode(name, size) {
     if (icons && typeof icons.create === 'function') {
-      try { return icons.create(name, { size: size || 16 }); } catch (error) { /* 回落 */ }
+      try { return icons.create(name, { size: size || 16 }); } catch (error) {  }
     }
     return el('span', { className: 's-cal-glyph', text: String(name || '').slice(0, 1) });
   }
 
   function fmt(cents) {
     if (money && typeof money.formatCents === 'function') {
-      try { return String(money.formatCents(cents, {})); } catch (error) { /* 回落 */ }
+      try { return String(money.formatCents(cents, {})); } catch (error) {  }
     }
     return '¥' + (Math.round(Number(cents) || 0) / 100).toFixed(2);
   }
@@ -141,9 +127,6 @@
     return XZB.ui && XZB.ui.sheet ? XZB.ui.sheet : null;
   }
 
-  /* ---------------- 口径与色档 ---------------- */
-
-  /* 日基准＝月预算÷当月天数；未设预算退回固定档。r=|净额|÷日基准，四档 0.5/1/2 */
   function dailyBase(db, month) {
     var budget = stats && typeof stats.budgetProgress === 'function'
       ? stats.budgetProgress(db, month, scopeOf(db))
@@ -163,9 +146,6 @@
     return 4;
   }
 
-  /* 日历页专用符号：赚钱 +、亏钱 −（与全应用「支出红/收入绿」相反，仅本页）。
-     2.43.0 三档格式：<¥10 保留一位小数（不再出现「−¥0 却标绿」）；
-     ≥1万 紧凑「万」写法（9px 小格不再截断）；中间段维持整数元。 */
   function netText(netCents) {
     if (netCents === 0) { return '¥0'; }
     var sign = netCents > 0 ? '+' : '−';
@@ -181,8 +161,6 @@
     return sign + '¥' + Math.round(abs / 100);
   }
 
-  /* 2.43.0 横滑切月仲裁（纯函数，Node 可测）：纵向滚动优先，横向意图明确才接管。
-     与明细页同款口径：ax > ay * 1.5 且 ax > 10 才判横滑；ay > 10 先判纵向即交还。 */
   function swipeAxisOf(axis, ax, ay) {
     if (axis) { return axis; }
     if (ax > 10 && ax > ay * 1.5) { return 'x'; }
@@ -190,7 +168,6 @@
     return '';
   }
 
-  /* 横滑落点：|dx| ≥ 48 才翻月；左滑下月、右滑上月，越界（<2000-01 或 >本月）不动。 */
   function swipeMonth(dx, month) {
     if (Math.abs(dx) < 48) { return ''; }
     var target = addMonth(month, dx < 0 ? 1 : -1);
@@ -198,7 +175,6 @@
     return target;
   }
 
-  /* 2.44.0 月份选择器格子状态（纯函数，Node 可测）：越界禁用、当前查看月高亮。 */
   function monthCellState(value, selected, current) {
     if (value < MONTH_MIN || value > current) { return 'disabled'; }
     return value === selected ? 'active' : '';
@@ -216,7 +192,6 @@
     return { days: days, summary: summary || { incomeCents: 0, expenseCents: 0, netCents: 0, count: 0 }, bookId: scope.bookId };
   }
 
-  /* 当日流水：五道过滤，与日历格同源 */
   function dayItems(db, date, bookId) {
     var list = db && Array.isArray(db.transactions) ? db.transactions : [];
     var out = [];
@@ -276,7 +251,7 @@
     } else {
       var budgetLink = el('a', { className: 's-cal-strip__link', href: '#/plan' });
       budgetLink.appendChild(el('span', { text: '设预算' }));
-      /* 2.47.1：› 字符换成注册表 chevron-right 图标；取不到就不加，链接文字本身已说明去向 */
+
       var budgetArrow = iconNode('chevron-right', 14);
       if (budgetArrow) { budgetLink.appendChild(budgetArrow); }
       budgetCell.appendChild(budgetLink);
@@ -307,7 +282,7 @@
       var net = day ? day.netCents : 0;
       var has = day && day.count > 0;
       var tone = !has || net === 0 ? 'neutral' : (net > 0 ? 'r' : 'g') + netTier(net, base.baseCents);
-      /* 2.43.0：邻月灰格不再一律 disabled——目标月在合法范围内就可点，点了直接跳月并选中该日 */
+
       var jumpMonth = inMonth ? '' : date.slice(0, 7);
       var jumpable = !inMonth && jumpMonth >= MONTH_MIN && jumpMonth <= currentMonth();
       var btn = el('button', {
@@ -333,7 +308,7 @@
         });
       } else if (jumpable) {
         btn.addEventListener('click', function () {
-          /* 直接落月+选中，避免 setMonth 先画一遍再补选中的双重渲染 */
+
           S.month = jumpMonth;
           S.selectedDate = date;
           syncHash();
@@ -362,8 +337,6 @@
     return card;
   }
 
-  /* 2.43.0：网格区横滑切月。未定方向不拦截（纵向滚动随时可起），
-     判横滑后才 preventDefault；touchmove 需 passive:false 才能拦截。 */
   function bindMonthSwipe(node) {
     var sx = 0;
     var sy = 0;
@@ -434,7 +407,7 @@
         className: 's-cal-tx__note',
         text: tx.note ? String(tx.note) : (cat ? String(cat.name || '未分类') : '未分类')
       }));
-      /* 2.43.0：meta 带时间（有则显示），同一天的早晚两笔一眼可分 */
+
       var metaParts = [];
       if (cat && cat.name) { metaParts.push(String(cat.name)); }
       var accName = accountName(db, tx.accountId);
@@ -456,7 +429,6 @@
     return card;
   }
 
-  /* 单笔详情：与明细页同一条编辑路径（#/add?id=） */
   function openTxSheet(db, tx) {
     var sheet = sheetApi();
     if (!sheet || typeof sheet.open !== 'function') { return; }
@@ -501,15 +473,12 @@
     return card;
   }
 
-  /* ---------------- 渲染 ---------------- */
-
   function reducedMotion() {
     try {
       return !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
     } catch (error) { return false; }
   }
 
-  /* 日卡区：选中日合法 → 当日流水卡；否则给提示（空月份文案引导补记） */
   function renderDayArea() {
     if (!S.dayHost) { return; }
     clearNode(S.dayHost);
@@ -523,8 +492,6 @@
     }
   }
 
-  /* 2.43.0 选日期局部重绘：只切格子选中态 + 重建日卡，不整页 clearNode，
-     滚动位置与键盘焦点不丢；选中后日卡在视口外 → 平滑滚到可见（尊重 reduced-motion）。 */
   function refreshSelection(allowScroll) {
     if (S.dead) { return; }
     if (S.gridEl) {
@@ -546,8 +513,6 @@
     }
   }
 
-  /* 2.44.0：点标题直接选月份——年份切换 + 12 个月宫格，与明细页月份选择器同一套交互语言；
-     未来月与 2000-01 之前禁用、当前查看月高亮，点选即切月关闭（回到本月自动选中今天）。 */
   function openMonthPicker() {
     var sheet = sheetApi();
     if (!sheet || typeof sheet.open !== 'function') { return; }
@@ -613,7 +578,7 @@
     prev.disabled = addMonth(S.month, -1) < MONTH_MIN;
     prev.addEventListener('click', function () { setMonth(addMonth(S.month, -1)); });
     head.appendChild(prev);
-    /* 2.44.0：标题可点，直接弹月份选择器，不用箭头一下一下点 */
+
     var titleBtn = el('button', {
       className: 's-cal-title s-cal-title--pick',
       type: 'button',
@@ -646,13 +611,12 @@
     S.empty = !totalCount;
 
     if (!data.days.length) {
-      /* 核心层缺位兜底：整月无日数据（正常不会发生）才整卡空态 */
+
       wrap.appendChild(emptyMonth());
       S.root.appendChild(wrap);
       return;
     }
 
-    /* 2.43.0：空月份也保留中性网格——日历上下文不丢，点日期仍可补记 */
     wrap.appendChild(buildGrid(data, base));
     S.dayHost = el('div', { className: 's-cal-dayhost' });
     wrap.appendChild(S.dayHost);
@@ -683,7 +647,7 @@
     if (!isMonth(month) || month < MONTH_MIN || month > currentMonth()) { return; }
     if (month === S.month) { return; }
     S.month = month;
-    /* 2.43.0：回到当前月默认选中今天；过去月清空选择 */
+
     S.selectedDate = month === currentMonth() ? todayStr() : '';
     syncHash();
     paint();
@@ -702,7 +666,7 @@
     }
     if (!isMonth(S.month) || S.month > currentMonth()) { S.month = currentMonth(); }
     if (S.selectedDate && S.selectedDate.slice(0, 7) !== S.month) { S.selectedDate = ''; }
-    /* 2.43.0：进当前月默认选中今天，今日流水直接展开，少点一次 */
+
     if (!S.selectedDate && S.month === currentMonth()) { S.selectedDate = todayStr(); }
     syncHash();
     paint();

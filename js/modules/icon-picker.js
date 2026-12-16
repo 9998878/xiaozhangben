@@ -1,22 +1,4 @@
-/* 小账本 2.0 · js/ui/icon-picker.js · 分类图标选择器（2.6 新增）
- * ------------------------------------------------------------------
- * 自定义分类的图标从 40 个膨胀到 96 个（8 组 × 12 枚）之后，不能再一整片堆在
- * 面板里。这里做成一个可复用组件：搜索 + 分组横向标签 + 最近使用 + 当前图标，
- * 手机端 6 列，只渲染当前分组。
- *
- * 公开：XZB.ui.iconPicker
- *   mount(container, options) -> controller { value(), setValue(), destroy() }
- *
- * options：
- *   value     当前选中的 icon key（旧图标也能原样保留）
- *   kind      'expense' | 'income'，只影响「推荐」这一栏的排序，不限制选择范围
- *   recents   最近使用的 key 数组（调用方负责持久化）
- *   onPick    function(key, label) —— 选中即回调，由调用方同步 model
- *   onRecent  function(key) —— 想把「最近使用」落盘的调用方在这里收
- *   columns   列数，默认 6
- *
- * 约束：全部本地内联 SVG，无 Emoji、无图标 CDN、无网络请求。
- */
+/* 小账本 2.0 · js/ui/icon-picker.js · 分类图标选择器（2.6 新增） */
 (function (global) {
   'use strict';
 
@@ -42,8 +24,6 @@
     return node;
   }
 
-  /* 推荐位：新建支出更常落到吃 / 行 / 家，收入更常落到财务与个性。
-   * 只是排序建议，用户随时可以切到别的分组。 */
   var RECOMMEND = {
     expense: [
       'hotpot', 'latte', 'milktea', 'burger', 'noodles', 'sushi', 'cake', 'juice',
@@ -60,8 +40,6 @@
     ]
   };
 
-  /* 分组配色：只用于「选择器里的预览」，让 96 枚图标一眼看出是彩色的；
-   * 真正落到分类上的颜色，仍然由分类自己的色槽（categoryTone）决定。 */
   var GROUP_TONE = {
     food: 1, travel: 2, home: 4, fun: 5, pet: 8, family: 3, finance: 10, mood: 11
   };
@@ -88,8 +66,7 @@
     input.setAttribute('autocomplete', 'off');
     input.setAttribute('aria-label', '搜索分类图标');
     searchWrap.appendChild(input);
-    /* 2.47.1：放大镜由 CSS 伪元素（border+rotate 手画，线宽 1.6、尺寸 11px 均不在体系内）
-       换成注册表 search 图标——与全站同一套线宽，装饰图标由注册表统一带 aria-hidden。 */
+
     var searchIcon = icons.node('search', { size: 16 });
     if (searchIcon) {
       searchIcon.classList.add('c-icon-picker__searchicon');
@@ -112,8 +89,6 @@
 
     var groups = icons.groups();
 
-    /* 当前图标不在专属库里（老数据 / 系统图标）时，单独给一个「当前」页，
-     * 免得用户点开面板发现自己的图标"丢了"。 */
     function valueInLibrary() {
       if (!state.value) { return true; }
       return icons.customKeys().indexOf(state.value) >= 0;
@@ -151,7 +126,7 @@
     function paintTabs() {
       clear(tabs);
       var defs = tabDefs();
-      /* 当前分组被搜没了就回落到推荐，避免标签全部取消高亮 */
+
       var exists = false;
       for (var d = 0; d < defs.length; d += 1) {
         if (defs[d].key === state.group) { exists = true; }

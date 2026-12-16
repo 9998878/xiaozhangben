@@ -1,31 +1,10 @@
-/* ============================================================
-   小账本 2.0 · 图表引擎（纯 SVG，零依赖）
-   ------------------------------------------------------------
-   对外 API（挂在 window.XZB.UI.charts，同时镜像到 XZB.ui.charts）：
-     donut(el, data, opts)      分类构成环图 / 进度环
-     line(el, series, opts)     趋势折线（面积渐变 + 数据点）
-     bars(el, data, opts)       柱状图（横向排行 / 纵向趋势）
-     heatmap(el, data, opts)    日历热力图（整月日期网格，5 级强度）
-     sparkline(el, values, opts) 迷你折线
-     stackbar(el, segments, opts) 账户构成堆叠条
-
-   设计约束：
-   1. 颜色一律通过 CSS 变量（var(--c-*) / var(--cat-*) / var(--heat-*)）
-      或 currentColor 表达，JS 里不出现任何写死色值，深色模式自动跟随；
-   2. 使用 viewBox + preserveAspectRatio 自适应，容器宽度变化无需重算；
-   3. 每张图根节点 role="img"、中文 aria-label、内部 <title>，
-      并在容器内输出一份 class="u-visually-hidden" 的数据表供读屏；
-   4. 不拼 innerHTML：全部用 createElementNS 建树，数字先 Number 收敛，
-      文本一律经 text() 白名单清洗后走 textContent；
-   5. 空数据、全 0、单点、负值都有明确文案，不抛异常。
-   ============================================================ */
+/* 小账本 2.0 · 图表引擎（纯 SVG，零依赖） */
 (function (global) {
   'use strict';
 
   var XZB = global.XZB || (global.XZB = {});
   var UI = XZB.UI || (XZB.UI = {});
 
-  /* 同一命名空间只允许注册一次，保留首个实现 */
   if (UI.charts) {
     if (global.console && global.console.error) {
       global.console.error('XZB.UI.charts 已注册，保留首个实现');
@@ -36,13 +15,11 @@
   var NS = 'http://www.w3.org/2000/svg';
   var UID = 0;
 
-  /* 分类色 12 槽（UI.md §9：--cat-1..12）；只存变量名，不存色值 */
   var PALETTE = [
     '--cat-1', '--cat-2', '--cat-3', '--cat-4', '--cat-5', '--cat-6',
     '--cat-7', '--cat-8', '--cat-9', '--cat-10', '--cat-11', '--cat-12'
   ];
 
-  /* 读屏回退表：视觉隐藏但保留在可访问树中 */
   var HIDDEN_STYLE = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;' +
     'overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0';
 
@@ -54,8 +31,6 @@
   var FS_20 = 'var(--fs-title-3,1.25rem)';
 
   var EMPTY_TEXT = '暂无数据';
-
-  /* ---------- 基础工具 ---------- */
 
   function has(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
@@ -70,7 +45,6 @@
     return isFinite(n) ? n : NaN;
   }
 
-  /* 金额统一收敛为整数分；非法值归 0 */
   function cents(v) {
     var n = finite(v);
     return isFinite(n) ? Math.round(n) : 0;
@@ -85,7 +59,6 @@
     return n < 10 ? '0' + n : String(n);
   }
 
-  /* 文本白名单：去控制字符、压空白、按字符数截断（防溢出） */
   function text(v, max) {
     if (v === null || v === undefined) return '';
     var s = String(v);
@@ -98,7 +71,6 @@
     return s;
   }
 
-  /* 颜色白名单：只接受 CSS 变量名、token 简写或 currentColor，其余回落 */
   function tokenColor(value, fallback) {
     if (typeof value === 'string') {
       var v = value.replace(/^\s+|\s+$/g, '');
@@ -110,7 +82,7 @@
       m = /^((?:c|cat|acc|heat)-[a-z0-9-]{1,40})$/.exec(v);
       if (m) return 'var(--' + m[1] + ')';
     }
-    /* 回落值也要过一遍白名单：否则会把 "--cat-1" 这样的裸变量名写进 style */
+
     if (typeof fallback === 'string' && fallback && fallback !== value) {
       var safe = tokenColor(fallback, null);
       if (safe !== 'currentColor') return safe;
@@ -158,7 +130,6 @@
     while (el.firstChild) el.removeChild(el.firstChild);
   }
 
-  /* 容器测量：优先显式 opts.width/height，其次 clientWidth/Height，最后兜底 */
   function boxOf(el, opts, defHeight) {
     opts = opts || {};
     var w = opts.width !== undefined ? finite(opts.width) : NaN;
@@ -173,7 +144,6 @@
     };
   }
 
-  /* 金额格式：优先走 Core.money，未加载时用等价字符串实现 */
   function coreMoney() {
     return XZB.Core && XZB.Core.money && typeof XZB.Core.money === 'object' ? XZB.Core.money : null;
   }
@@ -184,7 +154,7 @@
     if (money && typeof money.formatCents === 'function') {
       try {
         return String(money.formatCents(n));
-      } catch (e) { /* 回落 */ }
+      } catch (e) {  }
     }
     var neg = n < 0;
     var abs = Math.abs(n);
@@ -207,7 +177,7 @@
     if (money && typeof money.formatCompact === 'function') {
       try {
         return String(money.formatCompact(n));
-      } catch (e) { /* 回落 */ }
+      } catch (e) {  }
     }
     if (abs >= 10000000000) return sign + '¥' + trim1(abs / 10000000000) + '亿';
     if (abs >= 1000000) return sign + '¥' + trim1(abs / 1000000) + '万';
@@ -234,12 +204,10 @@
     if (typeof fn === 'function') {
       try {
         return text(fn(value), 12);
-      } catch (e) { /* 回落 */ }
+      } catch (e) {  }
     }
     return fallback;
   }
-
-  /* ---------- 根节点与读屏数据表 ---------- */
 
   function rootSvg(doc, w, h, label) {
     var svg = mk(doc, 'svg', {
@@ -251,8 +219,7 @@
       focusable: 'false',
       class: 'xzb-chart'
     });
-    /* 宽度 100% + 高度 auto：viewBox 自带长宽比，容器变窄时整图等比缩放，无需重算；
-       文字用 rem 变量，200% 字号下靠 overflow:visible 兜底不被裁切 */
+
     svg.setAttribute('style', 'display:block;width:100%;height:auto;overflow:visible;font-family:' + FONT_FAMILY);
     var title = mk(doc, 'title');
     title.textContent = label;
@@ -322,7 +289,7 @@
       if (typeof global.XMLSerializer === 'function') {
         return new global.XMLSerializer().serializeToString(node);
       }
-    } catch (e) { /* 回落 outerHTML */ }
+    } catch (e) {  }
     return typeof node.outerHTML === 'string' ? node.outerHTML : '';
   }
 
@@ -372,11 +339,6 @@
     };
   }
 
-  /* ============================================================
-     1. 环图：分类构成 / 进度环
-     data: [{ label, value(分), color? }] 或 { items:[...] }
-     opts: { total, centerLabel, centerSub, thickness, emptyText }
-     ============================================================ */
   function paintDonut(el, data, opts) {
     clearEl(el);
     opts = opts || {};
@@ -542,16 +504,6 @@
     });
   }
 
-  /* ============================================================
-     1.5 触控数值提示（S3）：按住图表显示最近数据点的数值。
-     points: [{ x, y, label, value }]，坐标为 SVG 坐标（与容器 1:1）。
-     事件只绑一次；重绘时再次调用只替换数据与浮层节点。
-     ============================================================ */
-  /* 能力守卫（T06）：无真实 DOM 的环境（最小假对象 / SSR / 单测桩）里，
-     宿主节点可能没有 querySelector / addEventListener / getBoundingClientRect
-     或 style；这些能力缺失时 tooltip 无从挂载，直接跳过并正常返回。
-     浏览器里这些能力恒存在，行为完全不变。
-     注意：这里只做能力探测，绝不用 try/catch 包住 line()/redraw() 吞掉真实绘制异常。 */
   function tipCapable(host) {
     return !!host &&
       typeof host.querySelector === 'function' &&
@@ -563,7 +515,7 @@
 
   function attachTip(host, points, doc) {
     if (!host || !doc || !points || !points.length) { return; }
-    /* 显式能力守卫：宿主没有 querySelector（或同类 DOM 能力缺失）→ 跳过 tooltip 挂载 */
+
     if (typeof host.querySelector !== 'function' || !tipCapable(host)) { return; }
     var old = host.querySelector('.c-chart-tip');
     if (old && old.parentNode) { old.parentNode.removeChild(old); }
@@ -579,7 +531,7 @@
     host.__xzbChartTipped = true;
     try {
       if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; }
-    } catch (eStatic) { /* noop */ }
+    } catch (eStatic) {  }
 
     var hostBox = null;
     var shown = false;
@@ -626,13 +578,6 @@
     host.addEventListener('pointerleave', hide);
   }
 
-  /* ============================================================
-     2. 折线：趋势默认形态
-     line(el, series, opts)
-     series: [{ key, name, values:[分|null], color?, fill? }]
-             或 { labels:[], series:[...] }
-     opts: { labels, yMin, yMax, showDots, showGrid, formatY, emptyText }
-     ============================================================ */
   function normalizeSeries(series, opts) {
     var labels = isArray(opts.labels) ? opts.labels.slice() : [];
     var list = series;
@@ -823,7 +768,7 @@
         if (seriesItem.values[p] === null) continue;
         var isLast = p === lastIndex;
         if (!pointsShown && !isLast) continue;
-        /* 2.44.14：dots='all' 时画空心点（趋势卡按日粒度），默认实心点行为不变 */
+
         var dot = opts.dots === 'all'
           ? mk(doc, 'circle', {
             cx: n2(xAt(p)),
@@ -845,12 +790,6 @@
       }
     }
 
-    /* M7：每个序列的最高 / 最低 / 当前点标记；全局最高点带数值。
-       这些标记是叠加在数据点之上的额外 <circle>，属于 M7 点选交互
-       （onPick）的配套可视化，因此只在调用方开启 M7 点选、或显式传
-       opts.showMarkers === true 时绘制。
-       默认（无交互的纯渲染，如自检/离屏导出）不画标记，
-       保证 line() 输出里 <circle> 数量恒等于可见数据点数（_t06 契约）。 */
     var showMarkers = opts.showMarkers === false ? false : (opts.showMarkers === true || typeof opts.onPick === 'function');
     var globalMax = -Infinity;
     for (var gm = 0; gm < list.length; gm++) {
@@ -900,14 +839,12 @@
       }
     }
 
-    /* M7：点按折线附近取该时间点的数值（交给调用方展示） */
     if (typeof opts.onPick === 'function') {
       var pickRect = mk(doc, 'rect', {
         x: n2(plotX), y: n2(plotY), width: n2(plotW), height: n2(plotH), fill: 'transparent'
       }, { cursor: 'pointer' });
       svg.appendChild(pickRect);
-      /* 能力守卫（T06）：无 DOM 桩里的节点没有 addEventListener / getBoundingClientRect，
-         只挂事件、不改变浏览器里的既有行为 */
+
       if (typeof pickRect.addEventListener === 'function') {
         pickRect.addEventListener('click', function (ev) {
           var box = typeof svg.getBoundingClientRect === 'function' ? svg.getBoundingClientRect() : null;
@@ -938,7 +875,6 @@
       }
     }
 
-    /* 2.44.14：均值参考虚线（opts.avg={value,label}）， additive，默认不画 */
     if (opts.avg && finite(opts.avg.value) >= 0) {
       var avgY = clamp(yAt(finite(opts.avg.value)), plotY, plotY + plotH);
       svg.appendChild(mk(doc, 'line', {
@@ -960,7 +896,6 @@
       }
     }
 
-    /* 2.44.14：选中点光晕（opts.pick=index）， additive，默认不画 */
     if (typeof opts.pick === 'number' && opts.pick >= 0 && opts.pick < labels.length && list.length) {
       var pv = list[0].values[opts.pick];
       if (pv !== null && pv !== undefined) {
@@ -996,8 +931,7 @@
           fill: 'var(--c-text-3)',
           'font-size': FS_11
         });
-        /* 每个字按 11px 估宽（-apple-system 11px 汉字约 11px 宽），
-           再留 22px 的「圆点到文字 + 字后空隙」，否则两字标签会压到下一个圆点上 */
+
         lx += 22 + text(list[lg].name, 8).length * 11;
       }
     }
@@ -1006,10 +940,10 @@
     if (labels.length === 1) {
       idx.push(0);
     } else if (opts.xAll === true) {
-      /* 2.44.14：x 轴全标签（按月 12 格） */
+
       for (var xa = 0; xa < labels.length; xa++) { idx.push(xa); }
     } else if (finite(opts.xEvery) > 0) {
-      /* 2.44.14：x 轴按间隔抽标签（按日每 5 天）＋末点 */
+
       var step = Math.max(1, Math.round(finite(opts.xEvery)));
       for (var xe = 0; xe < labels.length; xe += step) { idx.push(xe); }
       if (idx[idx.length - 1] !== labels.length - 1) { idx.push(labels.length - 1); }
@@ -1035,7 +969,6 @@
 
     el.appendChild(svg);
 
-    /* S3 触控数值：按住图表，显示离手指最近时间点的各系列数值 */
     var tipPoints = [];
     for (var tp = 0; tp < labels.length; tp += 1) {
       var parts = [];
@@ -1095,12 +1028,6 @@
     });
   }
 
-  /* ============================================================
-     3. 柱状：横向排行（默认）/ 纵向趋势
-     bars(el, data, opts)
-     data: [{ label, value(分), color? }] 或 { items:[...] }
-     opts: { horizontal=true, max, showValue, formatValue }
-     ============================================================ */
   function shortLabel(label) {
     var s = text(label, 10);
     if (/^\d{4}-\d{2}$/.test(s)) return Number(s.slice(5, 7)) + '月';
@@ -1246,7 +1173,6 @@
         var barH2 = Math.max(2, frac * vPlotH);
         var barY = vp.top + vPlotH - barH2;
 
-        /* 2.44.14：选中柱描边（opts.pick）， additive */
         var barAttrs = {
           x: n2(barX), y: n2(barY), width: n2(vBarW), height: n2(barH2), rx: n2(vRadius)
         };
@@ -1259,7 +1185,6 @@
         }
         svg.appendChild(mk(doc, 'rect', barAttrs, barStyle));
 
-        /* 2.44.14：valueOnPick=true 时只给选中柱顶标金额，其余不堆数字 */
         var wantValue = opts.valueOnPick === true
           ? opts.pick === vI
           : (showValue && items.length <= 8);
@@ -1290,7 +1215,6 @@
           });
         }
 
-        /* 2.44.14：柱状点按（opts.onPick）， additive；能力守卫同折线 */
         if (typeof opts.onPick === 'function') {
           var bandRect = mk(doc, 'rect', {
             x: n2(bandX), y: n2(vp.top), width: n2(bandW), height: n2(vPlotH), fill: 'transparent'
@@ -1304,7 +1228,6 @@
         }
       }
 
-      /* 2.44.14：均值参考虚线（opts.avg={value,label}）， additive */
       if (opts.avg && finite(opts.avg.value) >= 0) {
         var bAvgY = vp.top + vPlotH - clamp(finite(opts.avg.value) / max, 0, 1) * vPlotH;
         svg.appendChild(mk(doc, 'line', {
@@ -1359,20 +1282,12 @@
     });
   }
 
-  /* ============================================================
-     4. 日历热力图
-     heatmap(el, data, opts)
-     data: { month:'YYYY-MM', days:[{date, expenseCents, count?}] }
-           或 [{date, value}] 或 { month, values:{date:分} }
-     opts: { cell=40, gap=6, max, today }
-     ============================================================ */
   function daysInMonth(year, month) {
     var list = [31, (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28,
       31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     return list[month - 1] || 30;
   }
 
-  /* 0=周一 … 6=周日，纯算术，不解析日期字符串 */
   function weekdayMon(year, month, day) {
     var t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     var y = year;
@@ -1517,7 +1432,7 @@
         };
       } else {
         cellStyle = {
-          /* 2.40.0：热力令牌改为中性＋红/绿双系；支出热图用红档（0 档仍中性） */
+
           fill: 'var(--heat-' + (level ? 'r' + level : '0') + ')'
         };
         if (isToday) {
@@ -1601,11 +1516,6 @@
     });
   }
 
-  /* ============================================================
-     5. 迷你折线
-     sparkline(el, values, opts)
-     values: [分|null] 或 { values:[], labels?:[] }
-     ============================================================ */
   function paintSparkline(el, values, opts) {
     clearEl(el);
     opts = opts || {};
@@ -1628,7 +1538,7 @@
     }
 
     if (nums.length === 1 && !opts.allowSingle) {
-      /* 单点仍然画一个点，不抛错；摘要明确说明只有一个数据点 */
+
     }
 
     var allZero = true;
@@ -1741,11 +1651,6 @@
     });
   }
 
-  /* ============================================================
-     6. 堆叠条：账户构成
-     stackbar(el, segments, opts)
-     segments: [{ label, value(分), color? }]
-     ============================================================ */
   function paintStackbar(el, segments, opts) {
     clearEl(el);
     opts = opts || {};
@@ -1878,10 +1783,6 @@
     });
   }
 
-  /* ============================================================
-     7. CONTRACT §5.6 兼容层（旧签名 drawXxx(canvas, opts)）
-        新代码请直接用上面的 donut/line/bars/heatmap/sparkline。
-     ============================================================ */
   function compatHost(el) {
     if (!el) return null;
     var tag = String(el.tagName || el.nodeName || '').toLowerCase();
@@ -1893,7 +1794,7 @@
     el.parentNode.insertBefore(wrap, el);
     try {
       el.setAttribute('style', 'display:none');
-    } catch (e) { /* 忽略 */ }
+    } catch (e) {  }
     return { host: wrap, wrapper: wrap, canvas: el };
   }
 
@@ -1908,7 +1809,7 @@
           entry.wrapper.parentNode.removeChild(entry.wrapper);
         }
         if (entry && entry.canvas) {
-          try { entry.canvas.removeAttribute('style'); } catch (e) { /* 忽略 */ }
+          try { entry.canvas.removeAttribute('style'); } catch (e) {  }
         }
       }
     };
@@ -2011,10 +1912,8 @@
     return wrapCompat(entry, handle);
   }
 
-  /* ---------- 注册 ---------- */
-
   var API = Object.freeze({
-    /* 这里曾经写死 '2.2.0'，是版本号第 4 个来源；图表 API 与发布版本无关，不再跟随应用版本 */
+
     donut: donut,
     line: line,
     bars: bars,
@@ -2030,7 +1929,6 @@
 
   UI.charts = API;
 
-  /* 派工要求挂到小写 XZB.ui.charts；大小写同时提供，屏幕两个名字都能用 */
   var lower = XZB.ui || (XZB.ui = {});
   if (!lower.charts) lower.charts = API;
 

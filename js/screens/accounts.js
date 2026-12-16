@@ -1,9 +1,4 @@
-/* ============================================================
-   小账本 2.0 — 屏幕：账户（accounts）
-   owner: 前端#1（T12）
-   依赖：XZB.core.{money,dates,schema,stats} / XZB.dom / XZB.ui.{icons,toast,sheet}
-   只读接口：XZB.app.db()；写入一律走 XZB.app.commit(mutator,{label})
-   ============================================================ */
+/* 小账本 2.0 — 屏幕：账户（accounts） */
 (function (global) {
   'use strict';
 
@@ -18,7 +13,6 @@
 
   var dom = (XZB.ui && XZB.ui.dom) || XZB.dom;
 
-  /* 资金账户分组顺序（schema.ACCOUNT_TYPES 去掉 credit） */
   var FUND_TYPES = ['cash', 'debit', 'wechat', 'alipay', 'savings'];
   var TYPE_ORDER = ['cash', 'debit', 'wechat', 'alipay', 'savings', 'credit'];
 
@@ -40,7 +34,6 @@
     savings: 'piggy'
   };
 
-  /* 颜色调色板：只引用 tokens.css 里的 --acc-* 变量，JS 里不出现色值字面量 */
   var TONES = [
     { key: 'cash', varName: '--acc-cash', label: '现金黄' },
     { key: 'bank', varName: '--acc-bank', label: '银行蓝' },
@@ -50,7 +43,6 @@
     { key: 'savings', varName: '--acc-savings', label: '储蓄紫' }
   ];
 
-  /* 账户类型 -> 调色板色板键 */
   var TYPE_TONE = {
     cash: 'cash',
     debit: 'bank',
@@ -86,8 +78,6 @@
     E_BOOK_LAST: '至少要保留一个未归档账本'
   };
 
-  /* ---------------- 模块访问 ---------------- */
-
   function coreMod(name) {
     return (XZB.core && XZB.core[name]) || null;
   }
@@ -97,9 +87,6 @@
   function statsApi() { return coreMod('stats'); }
   function schemaApi() { return coreMod('schema'); }
   function iconsApi() { return (XZB.ui && XZB.ui.icons) || null; }
-
-  /* ---------------- DOM 小工具 ---------------- */
-
 
   function t(tag, className, value) {
     return dom.el(tag, { className: className, text: value === undefined || value === null ? '' : String(value) });
@@ -113,9 +100,6 @@
     return out;
   }
 
-  /* icons.node() 的 SVG 可能缺少命名空间（DOMParser 按 XML 解析图标字符串时
-     没有 xmlns），浏览器会把这种节点当 HTML 未知元素，尺寸塌成 0。
-     在 SVG 命名空间里重建，保证图标能画出来。 */
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
   function rebuildSvg(src) {
@@ -221,8 +205,6 @@
     return 'c-row__icon s-accounts-avatar s-accounts-avatar--' + tone + (extra ? ' ' + extra : '');
   }
 
-  /* ---------------- 数据查询 ---------------- */
-
   function findById(list, id) {
     if (!Array.isArray(list)) { return null; }
     for (var i = 0; i < list.length; i += 1) {
@@ -309,8 +291,6 @@
     return tx.type === 'income' ? 'arrow-up-right' : 'tag';
   }
 
-  /* ---------------- 屏幕入口 ---------------- */
-
   function render(root, ctx) {
     if (!root || !ctx) { return; }
     if (!dom) { return; }
@@ -326,14 +306,12 @@
       return;
     }
     if (detailState.offScroll) {
-      try { detailState.offScroll(); } catch (error) { /* 忽略 */ }
+      try { detailState.offScroll(); } catch (error) {  }
       detailState.offScroll = null;
     }
     detailState.acId = null;
     renderList(root, ctx, db);
   }
-
-  /* ---------------- 列表视图 ---------------- */
 
   function renderList(root, ctx, db) {
     ctx.setTitle('账户');
@@ -375,7 +353,6 @@
       root.appendChild(archivedSection(ctx, db, archived, balances));
     }
 
-    /* N2：新建账户降级为列表底部的纯文字入口 */
     var addLink = dom.el('button', {
       className: 's-accounts-add',
       type: 'button',
@@ -392,8 +369,7 @@
   }
 
   function heroCard(db, alive, archived, balances) {
-    /* 净资产口径含归档账户（CONTRACT §6.2，core netWorthCents 同口径）：
-       归档信用卡的欠款不应从净资产里消失（2.26.9 迭代9） */
+
     var all = alive.concat(archived);
     var netCents = 0;
     var fundCents = 0;
@@ -417,20 +393,19 @@
     head.appendChild(t('span', 'c-badge c-badge--soft s-accounts-hero__count', all.length + ' 个账户'));
     card.appendChild(head);
     card.appendChild(t('div', 's-accounts-hero__value u-tabular', fmt(netCents)));
-    /* M11：资产 / 负债对比直接给出，不用心算 */
+
     var sub = dom.el('div', { className: 's-accounts-hero__sub' });
     sub.appendChild(t('span', 's-accounts-hero__sub-item', '资产合计 ' + fmt(fundCents)));
     sub.appendChild(t('span', 's-accounts-hero__sub-item', '负债合计 ' + fmt(debtCents)));
     card.appendChild(sub);
-    /* 本轮 R6-A：记账页不选账户（2.32.7 起），余额实际是「初始余额 + 默认账户流水 + 转账」，
-       与「净资产」字面含义有差距。只补一行口径说明，余额算法一字不改。 */
+
     card.appendChild(t('p', 's-accounts-hero__caliber',
       '余额 = 初始余额 + 流入 − 流出；日常支出记入默认账户。'));
     return card;
   }
 
   function toolbar(ctx) {
-    /* N2：转账是唯一主动作（黄底黑字）；「新建账户」降为列表底部文字链接 */
+
     var bar = dom.el('div', { className: 's-accounts-toolbar' });
 
     var transferBtn = dom.el('button', {
@@ -492,7 +467,7 @@
 
     var valueText = fmt(cents);
     var valueClass = 'c-row__value';
-    /* 负余额一律标红（N1：现金 -¥1,129 灰黑不刺眼） */
+
     if (cents < 0) { valueClass += ' c-row__value--expense'; }
     else if (cents > 0) { valueClass += ' c-row__value--strong'; }
     row.appendChild(t('span', valueClass, valueText));
@@ -516,7 +491,6 @@
     return row;
   }
 
-  // 副标题用「本月支出 / 收入」，避免和账户名重复（现金 · 现金）这种无用信息。
   function accountSubtitle(account) {
     var db = XZB.app.db();
     var txAll = (db && db.transactions) || [];
@@ -533,19 +507,18 @@
       else if (tx.type === 'income') { earned += Number(tx.amountCents) || 0; }
     }
     if (spent === 0 && earned === 0) { return '本月还没有流水'; }
-    // 单行只展示一个主指标，避免长金额把副标题撑出省略号；收入只在没有支出时展示。
+
     if (spent > 0) { return '本月支出 ' + fmt(spent); }
     return '本月收入 ' + fmt(earned);
   }
 
-  // 信用卡行第二行（全宽）：已用 / 额度 / 可用，三者都读 stats 实时算。
   function creditMetaText(db, account) {
     var stats = statsApi();
     var credit = stats && typeof stats.creditAvailable === 'function'
       ? stats.creditAvailable(db, account.id) : null;
     var used = credit && typeof credit.debtCents === 'number'
       ? credit.debtCents : Math.max(0, -(stats ? stats.accountBalanceCents(db, account.id) : 0));
-    /* M11：信用行优先给「本期应还 / 还款日」，余额信息不埋进编辑页 */
+
     var parts = ['本期应还 ' + fmt(used)];
     if (Number(account.dueDay) >= 1 && Number(account.dueDay) <= 28) {
       parts.push('每月 ' + Number(account.dueDay) + ' 日还款');
@@ -620,8 +593,6 @@
     return box;
   }
 
-  /* ---------------- 详情视图 ---------------- */
-
   var detailState = { acId: null, limit: PAGE_SIZE, offScroll: null };
 
   function renderDetail(root, ctx, db, accountId) {
@@ -695,7 +666,7 @@
 
   function bindBottomLoad(root, ctx, total) {
     if (detailState.offScroll) {
-      try { detailState.offScroll(); } catch (error) { /* 忽略 */ }
+      try { detailState.offScroll(); } catch (error) {  }
       detailState.offScroll = null;
     }
     var scroller = root && root.parentNode;
@@ -848,8 +819,6 @@
     return item;
   }
 
-  /* ---------------- 转账 / 还款 ---------------- */
-
   function openTransferSheet(ctx, options) {
     var opts = options || {};
     var db = XZB.app && typeof XZB.app.db === 'function' ? XZB.app.db() : ctx.db;
@@ -947,7 +916,7 @@
       title: '转账',
       content: body,
       actions: [{ label: '取消', kind: 'text' }],
-      onClose: function () { /* 关闭后不再处理 */ }
+      onClose: function () {  }
     });
 
     dom.on(submit, 'click', function () {
@@ -1108,8 +1077,6 @@
       done(false, { code: 'E_COMMIT', message: error && error.message });
     });
   }
-
-  /* ---------------- 表单：新建 / 编辑 ---------------- */
 
   function inputNode(attrs) {
     var node = dom.el('input', attrs);
@@ -1451,8 +1418,6 @@
     return negative ? '-' + text : text;
   }
 
-  /* ---------------- 写库 ---------------- */
-
   function saveAccount(ctx, account, payload, done) {
     var schema = schemaApi();
     ctx.commit(function (working) {
@@ -1618,11 +1583,6 @@
       if (typeof close === 'function') { close(); }
     });
   }
-
-  /* 确认浮层统一走 XZB.ui.sheet.confirm ——
-     此处私有的 confirmSheet 实现已按 DECISIONS R-05 删除，勿再复制一份。 */
-
-  /* ---------------- 注册 ---------------- */
 
   XZB.screens.register(KEY, {
     title: '账户',

@@ -1,16 +1,4 @@
-/* ============================================================================
-   小账本 2.0 · js/screens/assistant.js · owner: 助手（T-AS）
-   文件：src/js/screens/assistant.js
-   路由：#/assistant（聊天屏）；2.28.8 起翻旧账撤回机制移除，历史子页路由不再存在
-   契约锚点：
-     - 写入只经 XZB.app.commit（assistant.execute 内部走它，本屏不碰 store / IndexedDB）；
-     - 只读 XZB.app.db()；统计口径全部交给 XZB.core.assistant / XZB.core.stats；
-     - 联网解析只经 XZB.core.assistant.respondRemote（本屏不发 fetch、不碰密钥）；
-       默认仍是本地规则引擎，联网要用户在「我的 › 小助手与联网」里打开并先看到告知；
-     - 屏幕自带头部（immersive：屏幕自绘头部，路由壳层不再渲染 .app-nav）；
-     - 语音是可选增强：浏览器有 SpeechRecognition 才显示麦克风，没有就只留键盘。
-   本屏不存聊天记录（只存「待确认草稿」）。
-   ============================================================================ */
+/* 小账本 2.0 · js/screens/assistant.js · owner: 助手（T-AS） */
 (function (global) {
   'use strict';
 
@@ -36,24 +24,17 @@
 
   var TYPE_TEXT = { expense: '支出', income: '收入', transfer: '转账' };
 
-  /* 顶栏副标题：只说用户能验证的事，不写实现方式 */
   var SUBTITLE_IDLE = '没网也能记 · 联网时用你配置的模型';
   var SUBTITLE_LOCAL = '没网也能记';
 
-  /* 首次联网告知（R-11）：两句事实，必须原样出现，不做营销化改写。
-     2.28.1：与实际出域对齐——出站 payload 含分类清单（id+名称），必须写明分类名称；
-     「统计口径」在 payload 中并无对应字段，删掉。 */
   var NOTICE_HEAD = '联网解析前先跟你说清楚：';
   var NOTICE_BODY = '会把你说的话、账户名称与分类名称发送给你配置的模型服务';
   var NOTICE_DETAIL = '每次只发送这一句话、账户名称、分类名，不发账目明细。';
   var NOTICE_TAIL = '可在「我的」里关闭（小助手与联网）';
   var NOTICE_ASK = '现在要联网解析这一句吗？';
 
-  /* 2.28.8：撤销历史机制移除，UNDO_MS / 屏内撤销条一并删除。 */
   var TYPING_DELAY = 200;
 
-  /* 2.29.2：鲨鱼式极速直记——看懂的账不再停在确认卡，直接入账，
-     DIRECT_UNDO_MS 内可在气泡里一键撤销；缺金额/疑似重复/拿不准的仍走补问与确认。 */
   var DIRECT_PREF_KEY = 'assistant.direct';
   var DIRECT_UNDO_MS = 8000;
 
@@ -68,15 +49,13 @@
 
   function directOn() { return prefGet(DIRECT_PREF_KEY, true) !== false; }
 
-  /* 回落原因 → 一行短说明（A27/D-08：不得静默切换） */
   var REASON_TEXT = {
     timeout: '网络超时，已改用本地解析',
     rate: '服务繁忙（限流），已改用本地解析',
     server: '模型服务出错，已改用本地解析',
     auth: '密钥或权限不对，已改用本地解析',
     net: '在线服务连不上，已改用本地解析',
-    /* 2.38.0：config 是「开关开着但地址/模型/密钥没配齐」，旧文案「未启用」名不副实；
-       endpoint/model 是传输层新细分（404 地址路径 / 400 模型名），点名改哪一项 */
+
     config: '联网配置不完整（地址/模型/密钥），当前用本地解析',
     disabled: '未启用在线模型，当前用本地解析',
     endpoint: '接口地址或路径不对，已改用本地解析',
@@ -88,13 +67,6 @@
     none: ''
   };
 
-  /* ============================== 小工具 ============================== */
-
-  /**
-   * 创建节点。dom.el 会把 attrs 里的一切写进 HTML 属性，
-   * 所以 on* 事件必须在这里剥掉、改用 addEventListener 绑定
-   * （否则 onclick="function () {…}" 会变成非法内联脚本，点击直接抛 SyntaxError）。
-   */
   function el(tag, attrs, kids) {
     if (dom.el) {
       var out = dom.el(tag, attrs || {}, kids);
@@ -179,7 +151,6 @@
     return !!(st && (st.mode === 'memory' || st.degraded === true && st.mode === 'memory'));
   }
 
-  /* 助手上下文：账本 / 账户 / 分类 / 今天：一律从当前库现取，不缓存 */
   function cxNow() {
     var as = assistant();
     var app = XZB.app;
@@ -194,8 +165,6 @@
       readonly: storageReadonly()
     });
   }
-
-  /* ============================== 联网配置（只读消费，不写配置） ============================== */
 
   function configNow() {
     var as = assistant();
@@ -223,9 +192,6 @@
     return !!(cfg && Number(cfg.noticeAt) > 0);
   }
 
-  /* 该不该在这一次提交前先弹告知卡：只有「用户真的填好了模型、并且打开了开关」才问。
-     2.28.1：「只用本地」改回按句生效——旧版把拒绝记成会话级（noticeDeclined），
-     之后每句既不询问也不说明，与按钮文案「只用本地解析这一句」自相矛盾。 */
   function shouldNotice(cfg) {
     if (!cfg) { return false; }
     if (cfg.enabled !== true) { return false; }
@@ -233,7 +199,6 @@
     return !noticeGiven(cfg);
   }
 
-  /* 本地解析的原因：填好了但没开 / 填好了没同意 → 需要一行说明，否则安静本地 */
   function localReason(cfg) {
     if (!cfg) { return 'none'; }
     if (!hasCredentials(cfg)) { return 'none'; }
@@ -241,20 +206,18 @@
     return 'none';
   }
 
-  /* ============================== 会话状态（内存，不持久化） ============================== */
-
   var session = {
     turns: [],
-    state: 'idle',        /* idle | parsing | writing —— 屏内相位 */
-    core: null,           /* core.assistant 的解析态（原 session.state） */
+    state: 'idle',
+    core: null,
     busy: false,
-    mode: 'local',        /* local | online | fallback */
+    mode: 'local',
     reason: '',
     token: 0,
     queue: [],
     typing: null,
-    pendingRaw: '',       /* 在途云端请求的原话：「取消等待」的作废目标（2.28.2） */
-    inputText: '',        /* 输入框草稿：同屏路由重绘时保留，避免情境预填覆盖（2.44.10） */
+    pendingRaw: '',
+    inputText: '',
     timers: []
   };
 
@@ -284,12 +247,10 @@
   function pushTurn(turn) {
     session.turns.push(turn);
     if (session.turns.length > MAX_TURNS) { session.turns.splice(0, session.turns.length - MAX_TURNS); }
-    if (window.__xzbTest) { try { window.__xzbTest(turn); } catch (error) { /* 测试钩子绝不影响应用 */ } }
+    if (window.__xzbTest) { try { window.__xzbTest(turn); } catch (error) {  } }
   }
 
-  /* ============================== 渲染：外壳 ============================== */
-
-  var host = null;      /* {root, ctx, shell, log, chipRow, input, send, banner, voice, capsule, subText} */
+  var host = null;
 
   function render(root, ctx) {
     root.textContent = '';
@@ -402,7 +363,6 @@
       voice: voice
     };
 
-    /* 空会话：先说一句欢迎 + 2 条可点示例（点了只填进输入框，不替用户发） */
     if (!session.turns.length) {
       pushTurn({
         who: 'bot',
@@ -419,8 +379,6 @@
     renderChips();
     autoGrow(input);
 
-    /* 情境入口（2.25.0 合并 2.24.3）：从首页/解读页带 ?q= 进来时预填问题，不替用户发。
-       2.44.10：输入框已有草稿或助手仍有未确认 draft/pending 时，预填必须让路。 */
     var hasUnconfirmed = session.core && (session.core.draft || session.core.pending);
     if (ctx && ctx.params && ctx.params.q && !input.value.trim() && !hasUnconfirmed) {
       input.value = String(ctx.params.q).slice(0, 60);
@@ -448,11 +406,8 @@
       }
     });
 
-    /* 进入时滚到底：第一眼看到最新一条 */
     scrollToEnd(false);
   }
-
-  /* ============================== 模式胶囊 / 副标题（A27：不得静默） ============================== */
 
   function setMode(mode, reason) {
     session.mode = mode || 'local';
@@ -479,8 +434,6 @@
     }
   }
 
-  /* ============================== 话语气泡 ============================== */
-
   function paint() {
     if (!host) { return; }
     clear(host.log);
@@ -498,7 +451,7 @@
     if (typing.soft) {
       body.appendChild(el('p', { className: 's-assistant__text s-assistant__text--dim', text: '模型响应较慢，继续等…' }));
     }
-    /* 2.28.2：云端等待期（最长 20s）给一个「取消等待」出口——作废在途响应，当句立刻转本地 */
+
     if (session.pendingRaw) {
       body.appendChild(el('div', { className: 's-assistant__actions' }, [
         el('button', {
@@ -521,12 +474,11 @@
   }
 
   function botBubble(turn) {
-    /* 2.29.2：直记成功气泡（自带撤销）优先于普通 reply 渲染 */
+
     if (turn.kind === 'recorded') { return recordedBubble(turn); }
     var reply = turn.reply || {};
     var body = el('div', { className: 's-assistant__bubble s-assistant__bubble--bot' + (turn.tone === 'ok' ? ' is-ok' : '') + (turn.tone === 'err' ? ' is-err' : '') });
 
-    /* 首次联网告知卡（A28/R-11）：就地展开，不跳页、不弹全局层 */
     if (turn.notice) {
       return el('div', { className: 's-assistant__row s-assistant__row--bot' }, [
         el('div', { className: 's-assistant__avatar', 'aria-hidden': 'true' }, [icon('sparkles', 16)]),
@@ -550,7 +502,7 @@
       if (reply.rows && reply.rows.length) { body.appendChild(queryRows(reply.rows)); }
       if (reply.link) { body.appendChild(linkButton(reply.link)); }
     } else if (kind === 'insight') {
-      /* 2.25.0（合并 2.24.3）：本地洞察答案卡 —— 口径/结论/指标/原因/证据/假设/操作 */
+
       body.appendChild(insightCard(reply));
     } else if (kind === 'targets') {
       body.appendChild(targetList(reply));
@@ -579,7 +531,6 @@
       }
     }
 
-    /* 模式说明：回落必须说清原因（A27），纯本地与在线都不打扰 */
     var reasonLine = '';
     if (turn.mode === 'fallback') {
       reasonLine = REASON_TEXT[turn.reason] || '在线解析没有成功，已改用本地解析';
@@ -587,13 +538,13 @@
       reasonLine = REASON_TEXT[turn.reason] || '未启用在线模型，当前用本地解析';
     }
     if (reasonLine) {
-      /* 2.38.0：回落文案后挂服务端错误细节（core 已掩码密钥），点名地址/模型/密钥哪个错 */
+
       if (turn.detail) {
         var detailText = String(turn.detail);
         reasonLine += '（' + (detailText.length > 60 ? detailText.slice(0, 60) + '…' : detailText) + '）';
       }
       body.appendChild(el('p', { className: 's-assistant__text s-assistant__text--dim', text: reasonLine }));
-      /* privacy（已配置未告知）：一行说明 + 一键去设置，闭环迭代3 的分码（2.26.9 迭代4） */
+
       if (turn.reason === 'privacy') {
         var privacyJump = el('div', { className: 's-assistant__opts' });
         privacyJump.appendChild(el('button', {
@@ -624,7 +575,6 @@
     ]);
   }
 
-  /* 2.32.5：账户不重要，成功气泡不再显示默认账户名；转账只显示类型/金额/备注 */
   function recordedRowText(row) {
     if (row.type === 'transfer') {
       return [row.typeText || '转账', row.amountText, row.note && row.note !== '转账' ? row.note : '']
@@ -681,8 +631,7 @@
     var okText = turn.undone ? '已撤销，这笔没有入账' : (rows.length > 1 ? '已记 ' + rows.length + ' 笔' : '已记');
     var p = el('p', { className: 's-assistant__text' });
     p.appendChild(el('span', { text: okText }));
-    /* 2.47.1：✓ 字符换成注册表 check 图标——原字符会被读屏念成「勾」，图标走 aria-hidden。
-       图标取不到就不加：文案「已记」本身已说明状态，不需要字符图标兜底。 */
+
     if (!turn.undone) {
       var okIcon = icon('check', 14);
       if (okIcon && okIcon.nodeName && okIcon.nodeName.toLowerCase() === 'svg') {
@@ -714,7 +663,6 @@
     ]);
   }
 
-  /* 失败按因分流 + 保留原文：三个出口都留着（AS-4） */
   function failureActions(turn) {
     var raw = String(turn.raw || '');
     return el('div', { className: 's-assistant__actions' }, [
@@ -739,14 +687,13 @@
     ]);
   }
 
-  /* target 缺省一级设置页；privacy chip 深链 AI 子页（2.26.9 迭代6） */
   function gotoSettings(target) {
     var hash = target || '#/settings';
     if (host && host.ctx && typeof host.ctx.go === 'function') {
       host.ctx.go(hash);
       return;
     }
-    try { global.location.hash = hash; } catch (error) { /* 忽略 */ }
+    try { global.location.hash = hash; } catch (error) {  }
   }
 
   function noticeCard(turn) {
@@ -789,7 +736,7 @@
       } catch (error) { saved = false; }
     }
     if (!saved) {
-      /* 2.28.0：告知没落盘就不能发请求，否则 respondRemote 重读 noticeAt=0 又会按隐私回落 */
+
       turn.noticeAnswer = '隐私告知没有保存成功，这一句仍用本地解析；稍后可再试。';
       paint();
       sendLocal(String(turn.raw || ''), 'none');
@@ -802,8 +749,7 @@
 
   function declineNotice(turn) {
     if (!turn || turn.noticeAnswer) { return; }
-    /* 2.28.1：只作用于这一句（turn.noticeAnswer 已挡住本句重复询问）。
-       下一句若仍「已配置未告知」，告知卡照常再问——按句生效，不再会话级静默。 */
+
     turn.noticeAnswer = '这次只用本地解析；想开联网随时去「我的 → 小助手与联网」。';
     paint();
     sendLocal(String(turn.raw || ''), 'none');
@@ -841,7 +787,6 @@
     return wrap;
   }
 
-  /* 空态示例句（AS-8）：点了只填进输入框，不替用户发出去 */
   function exampleList(list) {
     var wrap = el('div', { className: 's-assistant__opts' });
     list.forEach(function (text) {
@@ -863,11 +808,10 @@
     try {
       host.input.focus();
       if (host.input.setSelectionRange) { host.input.setSelectionRange(host.input.value.length, host.input.value.length); }
-    } catch (error) { /* 忽略 */ }
+    } catch (error) {  }
     scrollToEnd(false);
   }
 
-  /* 结果卡片标题（AS-2）：条数 + 合计 */
   function previewHeadline(reply) {
     var rows = reply.rows || [];
     var count = rows.length || (reply.totals && reply.totals.count) || 0;
@@ -885,7 +829,7 @@
         el('span', { className: 's-assistant__tr-cat', text: mainLabel }),
         el('span', { className: 's-assistant__tr-amount ' + (row.type === 'income' ? 'is-income' : 'is-expense'), text: (row.type === 'income' ? '+' : (row.type === 'transfer' ? '' : '−')) + money(row.amountCents) })
       ]);
-      /* 2.32.5：账户不重要，预览也不显示默认账户/转入转出账户 */
+
       var metaBits = [row.dateText];
       if (row.note && row.note !== '转账') { metaBits.push(row.note); }
       var sub = el('div', { className: 's-assistant__tr-meta', text: metaBits.join(' · ') });
@@ -912,7 +856,6 @@
     return wrap;
   }
 
-  /* 对称二选一（AS-2）：[再改改] [确认记 N 笔]；主按钮不自动抢焦点 */
   function previewActions(reply, turn) {
     var wrap = el('div', { className: 's-assistant__actions' });
     var plan = reply.plan;
@@ -953,7 +896,6 @@
     return wrap;
   }
 
-  /* 「再改改」：把原话放回输入框，用户接着改，不替他再发一次 */
   function dismissPreview(turn, plan) {
     var raw = String((plan && plan.raw) || (turn && turn.raw) || '');
     if (turn) { turn.dismissed = true; }
@@ -986,10 +928,6 @@
     ]));
     return wrap;
   }
-
-  /* ============================== 洞察答案卡（P0-2） ==============================
-   * 结构固定：口径 → 结论 → 指标 → 原因/证据 → 假设 → 操作/追问。
-   * 所有数字都是 insight-qa 本地算好后传进来的，这里只渲染、不计算。 */
 
   function insightMetricsBlock(metrics) {
     if (!metrics || !metrics.length) { return null; }
@@ -1024,7 +962,6 @@
     var metrics = insightMetricsBlock(reply.metrics);
     if (metrics) { wrap.appendChild(metrics); }
 
-    /* 原因分类（环比卡）：每类一条，金额 + 对比 + 证据流水 */
     if (reply.causes && reply.causes.length) {
       var causeList = el('div', { className: 's-assistant__causes' });
       reply.causes.forEach(function (cause) {
@@ -1046,7 +983,6 @@
       wrap.appendChild(causeList);
     }
 
-    /* 证据流水（分类下钻 / 最大的三笔） */
     if (reply.rows && reply.rows.length) {
       wrap.appendChild(queryRows(reply.rows));
     }
@@ -1121,8 +1057,6 @@
     ]);
   }
 
-  /* ============================== 忙碌态（异步边界） ============================== */
-
   function beginBusy(label, phase, delayTyping) {
     session.busy = true;
     session.state = phase === 'writing' ? 'writing' : 'parsing';
@@ -1131,7 +1065,7 @@
       host.send.disabled = true;
       host.send.setAttribute('aria-busy', 'true');
     }
-    /* ≥200ms 才出「正在解析…」，避免本地/快速返回时闪一下（DESIGN §3.1） */
+
     session.typing = delayTyping ? null : { label: label || '正在解析…', soft: false };
   }
 
@@ -1148,15 +1082,12 @@
     }
   }
 
-  /* ============================== 提交 / 回复 ============================== */
-
   function submit(text, opts) {
     if (!host || !text || !String(text).trim()) { return; }
     var raw = String(text).trim();
     var display = opts && opts.display ? String(opts.display).trim() : raw;
     if (!display) { display = raw; }
 
-    /* 忙的时候不静默吞掉：排进队列，并明确告诉用户（A1） */
     if (session.busy) {
       session.queue.push({ raw: raw, display: display });
       pushTurn({ who: 'bot', reply: { kind: 'hint', text: '上一条还在处理，这条先排在后面，等它完我接着记。' } });
@@ -1165,7 +1096,6 @@
       return;
     }
 
-    /* 2.32.3：按钮的 value 可能只是 keep/drop 或账户 id；聊天记录里要显示人话标签 */
     pushTurn({ who: 'user', text: display });
     if (host.input) {
       host.input.value = '';
@@ -1179,8 +1109,7 @@
 
   function queueNext() {
     if (!session.queue.length) { return; }
-    /* 2.28.2：离屏（host 已卸载）不再取队首——旧版先 shift 再 submit，host 为空时
-       话语被静默吞掉，兑现不了「排在后面」。留在队列，回屏后由下一条回复带出。 */
+
     if (!host) { return; }
     var next = session.queue.shift();
     if (typeof next === 'string') { next = { raw: next, display: next }; }
@@ -1199,8 +1128,7 @@
     }
 
     var cfg = configNow();
-    /* 2.44.10：洞察问句直走本地 insight-qa（口径与统计页一致、离线可答、不上传），
-       不再先绕云端失败再回落——内置默认服务失效时那条回落横幅会把联动显得像坏了。 */
+
     var insightLocal = as.detectIntent(raw) === 'insight';
     if (!opts.local && !insightLocal && shouldNotice(cfg)) {
       pushTurn({ who: 'bot', notice: true, raw: raw });
@@ -1216,7 +1144,6 @@
     sendLocal(raw, opts.reason || localReason(cfg));
   }
 
-  /* 异步边界：远端解析 + 5s 软提示 + 令牌防过期（硬 6s/总 8s 由 core 保证） */
   function sendRemote(raw) {
     var as = assistant();
     var cx = cxNow();
@@ -1227,13 +1154,11 @@
 
     session.token += 1;
     var token = session.token;
-    session.pendingRaw = raw; /* 「取消等待」的作废目标（2.28.2） */
+    session.pendingRaw = raw;
     beginBusy('正在解析…', 'parsing', true);
     paint();
     scrollToEnd(true);
 
-    /* 200ms 后才把「正在解析…」画出来；8s 时追加「模型响应较慢，继续等…」（R-04 软提示）
-       2.26.11：软提示从 5s 挪到 8s——解析硬超时已是 20s，5s 就喊「本地模式」会误导。 */
     later(function () {
       if (token !== session.token) { return; }
       session.typing = { label: '正在解析…', soft: false };
@@ -1259,12 +1184,12 @@
     }
 
     Promise.resolve(pending).then(function (out) {
-      /* 过期响应一律丢弃（用户已经发了新的一句） */
+
       if (token !== session.token) { return; }
       endBusy();
       var reply = (out && out.reply) || { kind: 'hint', text: '我这边没有拿到结果，再说一次试试。' };
       session.core = (out && out.state) || session.core;
-      /* 2.29.2：'local' 是本地快车道（鲨鱼式秒回），不是回落——不得套「回落」文案 */
+
       var mode = out && (out.mode === 'online' || out.mode === 'local') ? out.mode : 'fallback';
       var reason = (out && out.reason) || 'bad';
       setMode(mode, mode === 'online' ? '' : reason);
@@ -1276,8 +1201,6 @@
     });
   }
 
-  /* 2.28.2：「取消等待」——作废在途云端响应（token 机制），当句立刻转本地解析。
-     不静默吞掉这一句：云端结果回来时已过期丢弃，本地结果马上顶上。 */
   function cancelRemoteWait() {
     var raw = session.pendingRaw || '';
     session.pendingRaw = '';
@@ -1287,7 +1210,6 @@
     paint();
   }
 
-  /* 远端彻底失败（正常不会走到：respondRemote 自带回落，这里只是兜底） */
   function finishFallback(raw, reason) {
     var as = assistant();
     var out = null;
@@ -1298,7 +1220,6 @@
     afterReply(raw, reply, { mode: 'fallback', reason: reason });
   }
 
-  /* 本地解析：不经网络，同步返回 */
   function sendLocal(raw, reason) {
     var as = assistant();
     var cx = cxNow();
@@ -1319,7 +1240,6 @@
     afterReply(raw, reply, { mode: 'local', reason: reason || 'none' });
   }
 
-  /* 「改用本地解析」按钮：跳过联网，直接跑规则引擎 */
   function submitLocalOnly(raw) {
     var cfg = configNow();
     sendLocal(raw, localReason(cfg));
@@ -1343,13 +1263,11 @@
   function afterReply(raw, reply, meta) {
     var as = assistant();
 
-    /* 2.29.2：鲨鱼式直记——干净的 create 预览不停留，直接写入并给撤销气泡 */
     if (directReplyOk(reply, meta)) {
       doConfirm(reply.plan, { direct: true });
       return;
     }
 
-    /* 草稿是否需要写进 prefs：只在「待确认」时留，确认/放弃后清掉 */
     if (reply && reply.kind === 'preview' && reply.plan && as && as.draft && as.draft.save) {
       as.draft.save(reply.plan, { note: 'waiting-confirm' });
     }
@@ -1372,8 +1290,6 @@
     queueNext();
   }
 
-  /* 直记闸门：只对「可直接确认的干净 create 预览」放行；
-     疑似重复（needDupConfirm）、云端回落（fallback）、非 create 一律照旧走确认卡。 */
   function directReplyOk(reply, meta) {
     if (!directOn()) { return false; }
     if (!reply || reply.kind !== 'preview' || reply.canConfirm !== true) { return false; }
@@ -1422,7 +1338,7 @@
         return;
       }
       var result = res.result || {};
-      /* 写入成功后：草稿作废、这一屏的确认按钮收掉，否则横幅会一直说「上次还有 N 笔没确认」 */
+
       if (session.core) { session.core.draft = null; session.core.pending = null; }
       if (as.draft && as.draft.clear) { as.draft.clear(); }
       markConsumed(plan);
@@ -1434,7 +1350,7 @@
       if (updated) { parts.push('修改 ' + updated + ' 笔'); }
       if (deleted) { parts.push('删除 ' + deleted + ' 笔'); }
       var doneText = res.already ? '这几笔之前已经记过了，没有重复入账' : ('搞定，' + (parts.join('、') || '已写入'));
-      /* 2.29.2：鲨鱼式直记成功——明细气泡 + 8 秒撤销窗 + 成功音；普通确认仍走旧文案 */
+
       if (opts && opts.direct === true && created > 0) {
         var view = as.previewRows ? as.previewRows(plan, cx) : null;
         var rows = (view && view.rows ? view.rows : []).filter(function (row) {
@@ -1461,17 +1377,16 @@
           try {
             var sound = (XZB.ui && XZB.ui.sound) || (XZB.UI && XZB.UI.sound);
             if (sound && typeof sound.fire === 'function') { sound.fire('success'); }
-          } catch (error) { /* 音效失败绝不影响记账 */ }
+          } catch (error) {  }
         }, 160);
       } else {
         pushTurn({ who: 'bot', text: doneText, tone: 'ok', mode: 'local' });
       }
       paint();
       scrollToEnd(true);
-      /* 2.29.2：写入后必须刷新横幅——草稿已清，横幅若不刷会一直挂着
-         「上次还有 N 笔没确认」，再点「继续→确认」就撞「这几笔之前已经记过了」（用户实测）。 */
+
       refreshBanner();
-      /* 2.28.8：撤销历史机制移除，写入成功不再出屏内撤销条。 */
+
       queueNext();
     }, function () {
       endBusy();
@@ -1482,8 +1397,6 @@
       queueNext();
     });
   }
-
-  /* ============================== 头部横幅 / 快捷示例 ============================== */
 
   function refreshBanner() {
     if (!host) { return; }
@@ -1561,8 +1474,7 @@
             });
             paint();
             scrollToEnd(true);
-            /* 2.29.2：预览已上屏，横幅必须收掉——否则它一直挂着，
-               再点一次「继续→确认」就会撞「这几笔之前已经记过了」（用户实测）。 */
+
             banner.hidden = true;
           }
         }, ['继续'])
@@ -1571,7 +1483,6 @@
     }
   }
 
-  /* 2.29.2：鲨鱼式快捷标签——近 60 天高频支出分类 top6 常驻；点一下填词，补个金额就发送 */
   function topChips() {
     var cx = cxNow();
     var out = [];
@@ -1616,8 +1527,6 @@
     });
   }
 
-  /* ============================== 语音（可选增强） ============================== */
-
   function makeVoice(handlers) {
     var Ctor = global.SpeechRecognition || global.webkitSpeechRecognition;
     var available = typeof Ctor === 'function';
@@ -1635,7 +1544,7 @@
       available: true,
       toggle: function (onState) {
         if (running) {
-          try { rec && rec.stop(); } catch (error) { /* 忽略 */ }
+          try { rec && rec.stop(); } catch (error) {  }
           return;
         }
         try {
@@ -1666,13 +1575,9 @@
     };
   }
 
-  /* 2.28.8：撤销历史屏与清空入口随机制整体移除。 */
-
   function toast(ctx, msg, type) {
     if (XZB.ui && XZB.ui.toast) { XZB.ui.toast.show(msg, { type: type || 'info' }); }
   }
-
-  /* ============================== 收尾 ============================== */
 
   function autoGrow(input) {
     if (!input || !input.style) { return; }
@@ -1692,7 +1597,7 @@
         log.scrollTop = log.scrollHeight;
       }
     } catch (error) {
-      try { log.scrollTop = log.scrollHeight; } catch (ignore) { /* 忽略 */ }
+      try { log.scrollTop = log.scrollHeight; } catch (ignore) {  }
     }
   }
 

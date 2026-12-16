@@ -1,29 +1,9 @@
-/* ============================================================================
-   小账本 2.0 · js/core/assistant.js · owner: 助手（T-AS）
-   文件：src/js/core/assistant.js
-   挂载：window.XZB.core.assistant（Node 下可 require，便于无浏览器单测）
-   依赖（全部懒取，缺失即降级）：XZB.core.nl / dates / money / schema / stats
-
-   职责：本地记账助手的「大脑」——意图识别、多笔分句、字段解析、补问、
-         预览、目标定位（改/删）、只读查询、未提交草稿。**不碰 DOM、不碰存储**。
-
-   硬规则（来自实施规格，逐条可测）：
-   1. 全离线：不发起任何网络请求；意图不确定时追问，不猜着执行。
-   2. 解析失败不得跳到写入；确认前调用方不得改库（本文件只产出 plan）。
-   3. 金额一律正整数分；不做算术表达式求值。
-   4. 单批最多 20 笔，超限报 E_AS_BATCH_TOO_LARGE，**不静默截断**。
-   5. 分类未识别 → 支出 ca_other_expense / 收入 ca_other_income，并在预览标「默认」。
-   6. 转账必须两个不同有效账户、categoryId=null、不计收支；缺转入账户时自动补默认账户，不追问。
-   7. 日期只用 core.dates；缺省今天；月日缺年取当前年；非法日期追问，不静默改成今天。
-   8. 预分配 id（tx_…），重试复用；写入前按 id 对账。
-   ============================================================================ */
+/* 小账本 2.0 · js/core/assistant.js · owner: 助手（T-AS） */
 (function (global) {
   'use strict';
 
   var XZB = global.XZB || (global.XZB = {});
   var core = XZB.core || (XZB.core = XZB.Core = XZB.Core || XZB.core || {});
-
-  /* ============================== 常量 ============================== */
 
   var MAX_BATCH = 20;
   var MAX_NOTE = 80;
@@ -32,7 +12,6 @@
   var DRAFT_KEY = 'assistant.draft.v1';
   var DRAFT_TTL_MS = 24 * 3600 * 1000;
 
-  /* 联网：DECISIONS R-04 —— 软 5s（界面提示）/ 硬 6s（AbortController 兜底）/ 总预算 8s / 重试 0 次 */
   var AI_KEY = 'xzb.ai.v1';
   var AI_VERSION = 1;
   var AI_MAX_BYTES = 4096;
@@ -40,38 +19,25 @@
   var AI_MAX_MODEL = 100;
   var AI_MAX_KEY = 300;
   var LLM_TIMEOUT_MS = 6000;
-  /* 2.26.11：记账解析（llmPlan）不再共用 6s。6s 只是「测试连接」这类 16 token 探测
-     的合理上限；真实解析要带系统提示词 + 最多 60 条分类清单，云端 qwen 一类模型常在
-     6-10s 才吐完第一个字，共用一个 6s 会把「正在生成」误判成失败并静默回落本地
-     （用户主诉：测试连接能过，小助手还是本地——回落总发生在第 5-6 秒）。 */
+
   var LLM_PLAN_TIMEOUT_MS = 20000;
-  /* 2.29.2：免费预设（OVH 匿名档）正常 2-4 秒，偶发排队会拖满超时——预设解析
-     单独用 12s 上限，排队时尽快回落本地确认卡，不陪它等满 20s。 */
+
   var LLM_PRESET_PLAN_TIMEOUT_MS = 12000;
   var LLM_SOFT_MS = 8000;
   var LLM_BUDGET_MS = 24000;
-  /* 重试脚手架保留但 LLM_RETRY=0（关闭）：可重试错误的重试已上移到 httpOnce（400 剥可选字段）
-     与调用方（ai-insights 超时/限流各重试一次）。这里只是兜底入口，勿当死代码删除。 */
+
   var LLM_RETRY = 0;
   var LLM_BACKOFF_MS = 600;
   var LLM_RETRY_AFTER_CAP = 1500;
   var LLM_MAX_RAW = 512;
   var LLM_MAX_BODY = 4096;
-  /* 2.28.0：800 承载不了 20 笔批次的 JSON 信封，长批次会 finish_reason=length
-     被误判成 E_NET_BAD 并整批回落本地；对齐 AI 解读的 1500。 */
+
   var LLM_MAX_TOKENS = 1500;
   var LLM_MAX_ACCOUNTS = 12;
   var LLM_MAX_CATEGORIES = 60;
   var LLM_NAME_MAX = 24;
   var LLM_MAX_CENTS = 999999999999;
 
-  /* 2.29.2：内置免费预设（免密钥档）。OVH AI Endpoints 匿名层：免 key、CORS 全开、
-     每模型 2 次/分钟——只用非推理 Llama-3.3-70B（实测解析 3-8 秒）。
-     2.32.1：撤掉 Qwen3.5-9B 备用档——它已变推理模型，12s 解析上限内拿不到内容
-     （实测 45s 仍 0 字节），切过去只会把「限流快失败」拖成「12s 空等」，然后
-     还被界面误报成网络超时；现在 429/5xx 直接回落本地，如实报「服务繁忙」。
-     原 Pollinations 匿名档（gpt-oss-20b 推理模型，10-20s + 45s 限流）因过慢被
-     替换，旧配置在读入时自动迁移（见 LEGACY_PRESET）。 */
   var AI_PRESET = {
     id: 'ovh-free',
     baseURL: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
@@ -82,16 +48,6 @@
     model: 'openai'
   };
 
-  /* 2.47.5（止损）：内置默认服务已撤除。2.41.0 起随公开仓库内置的千问 MaaS 端点 +
-     qwen4-max + 明文密钥，密钥已进 git 历史，视为已泄露并应吊销：不再随代码发布，
-     也不再有「零配置即用」。老设备上已播种的那把密钥由启动链内联的
-     scrubLeakedAiKey()（index.html）按指纹清掉；本模块不再播种、不再内置端点。
-     要用在线模型：在「我的 → 助手 → 在线模型」自填地址/模型/密钥，或一键应用免密钥免费档。 */
-
-  /* 2.29.2：快车道分类兜底 id（竞品口径）——nl 对词表有把握时给出具体分类，
-     没把握时落 ca_other_expense/ca_other_income 兜底并警告「未识别分类」。
-     在线模式下兜底结果升级给模型定分类（用户实测「炒土鸡20」主诉）；
-     纯本地模式不经过快车道，维持原有直记体验。 */
   var OTHER_CATEGORY_IDS = { 'ca_other_expense': true, 'ca_other_income': true };
 
   var E = {
@@ -109,7 +65,7 @@
     INVALID: 'E_AS_INVALID',
     DATE_INVALID: 'E_AS_DATE',
     UNKNOWN: 'E_AS_UNKNOWN',
-    /* 联网（DESIGN §0.8 / §2.3）：新增码只增不改，既有 15 个码名与文案保持原样 */
+
     NOT_CONFIGURED: 'E_AS_NOT_CONFIGURED',
     AI_DISABLED: 'E_AS_AI_DISABLED',
     NOT_ACKED: 'E_AS_NOT_ACKED',
@@ -117,10 +73,9 @@
     NET_TIMEOUT: 'E_AS_NET_TIMEOUT',
     NET_RATE: 'E_AS_NET_RATE',
     NET_BAD: 'E_AS_NET_BAD',
-    /* 2.28.1：断网必须有独立码——settings 的 E_AS_NET_OFFLINE 文案一直是死键，
-       断网时用户看到的是「配置不合法」，会被带去反复删改本来正确的配置 */
+
     NET_OFFLINE: 'E_AS_NET_OFFLINE',
-    /* 2.26.13：https 页面里配 http:// 接口地址，浏览器按混合内容直接拦，必须点名 */
+
     MIXED: 'E_AS_NET_MIXED'
   };
 
@@ -152,12 +107,8 @@
   var WEEK_CN = ['日', '一', '二', '三', '四', '五', '六'];
 
   var SPLIT_RE = /[，,；;、\n]+/;
-  /* 2.38.0：连接词前不再要求空白/行首——中文输入没有空格，
-     「午饭28然后打车15」旧版整句不分段，只记最后一笔。这些词是显式连接词，
-     出现在哪都该断句（疑问/查账路径不走这里，误伤面极小）。 */
-  var BRIDGE_RE = /(?:然后|还有|另外|再记一笔|再加上|以及)\s*/;
 
-  /* ============================== 依赖 ============================== */
+  var BRIDGE_RE = /(?:然后|还有|另外|再记一笔|再加上|以及)\s*/;
 
   function dep(name) {
     return core[name] || null;
@@ -211,9 +162,6 @@
     return '¥' + ((Number(cents) || 0) / 100).toFixed(2);
   }
 
-  /* 2.38.0：同一句话会在 detectIntent / fastLocalReply / parseCreate / 云端 seg 对齐
-     里被反复要金额，nl.parseAmount 是纯函数——加有界缓存，超上限整表清空，
-     不做 LRU（句子短、条目少，简单够用，也绝不无界增长）。 */
   var CENTS_CACHE = {};
   var CENTS_CACHE_N = 0;
   var CENTS_CACHE_MAX = 256;
@@ -236,16 +184,12 @@
         else if (typeof mout === 'number' && Number.isInteger(mout)) { out = mout; }
       }
     }
-    /* 2.44.9（F52）：裸数字兜底已删——旧版把非数字剥掉当元，会将 nl 明确拒绝的
-       「3号/15号」日期数字复活成金额（改错账/删错目标）。nl 与 money 都拒绝即返回
-       null，由上层 NO_AMOUNT 补问或日期分支承接；「35」这类裸数字 nl 本就接受。 */
+
     if (CENTS_CACHE_N >= CENTS_CACHE_MAX) { CENTS_CACHE = {}; CENTS_CACHE_N = 0; }
     CENTS_CACHE[raw] = out;
     CENTS_CACHE_N += 1;
     return out;
   }
-
-  /* ============================== 文本 ============================== */
 
   function norm(text) {
     var s = String(text === undefined || text === null ? '' : text);
@@ -269,9 +213,6 @@
     return h.toString(36);
   }
 
-  /* ============================== 上下文 ============================== */
-
-  /* 内部上下文：把屏幕传入的 {db, bookId, today, nowTime, settings, readonly} 整理成可用形状 */
   function contextOf(input) {
     var raw = input || {};
     var db = raw.db || {};
@@ -293,8 +234,7 @@
       nowTime: /^\d{2}:\d{2}$/.test(String(raw.nowTime || '')) ? raw.nowTime : nowTime(),
       settings: settings,
       readonly: raw.readonly === true,
-      /* 2.44.9（F9）：洞察开关接设置项（默认开）——旧版 insightsEnabled 全仓无赋值方，
-         handleInsight 的死门永远不生效。settings.insightsEnabled=false 时回落普通查账。 */
+
       insightsEnabled: settings.insightsEnabled !== false,
       accounts: accounts,
       categories: categories,
@@ -303,11 +243,6 @@
     };
   }
 
-  /* 2.38.0：cx 级索引缓存——一条消息里 contextOf 只建一次 cx，但按 id 找账户/分类、
-     默认账户、最近使用账户会被每笔反复调用。旧实现每次 findIn 线性扫、
-     recentAccountId 每笔重扫流水。现在每个 cx 建一次索引（不可枚举属性，
-     不污染 JSON 序列化），后续查找 O(1)。流水条数变了（execute 写入后复用同一 cx）
-     自动作废账户类缓存；对象被冻结时退化为每次现算，正确性不受影响。 */
   function cxIndex(cx) {
     if (!cx || typeof cx !== 'object') { return null; }
     if (cx.__idx) { return cx.__idx; }
@@ -336,7 +271,7 @@
     idx.txLen = ((cx.db && cx.db.transactions) || []).length;
     try {
       Object.defineProperty(cx, '__idx', { value: idx, enumerable: false, writable: true, configurable: true });
-    } catch (e) { return idx; /* 冻结对象：不缓存，每次现算 */ }
+    } catch (e) { return idx;  }
     return idx;
   }
 
@@ -377,10 +312,6 @@
     return cat ? String(cat.name || '分类') : '';
   }
 
-  /* 最近使用账户：全库里 createdAt 最大的有效账户。
-     2.38.0 修复：旧版 slice(0, 400)——流水按插入序存放（最旧在前），
-     超过 400 笔的库实际取的是「最旧 400 笔里最新的」，默认账户会补错。
-     改为全量扫描 + cx 级缓存（一条消息只算一次，写入后自动作废）。 */
   function recentAccountId(cx) {
     var idx = cxIndex(cx);
     if (idx) {
@@ -419,8 +350,6 @@
     return out;
   }
 
-  /* 转账的转入账户也不问：取一个和转出不同的默认账户。
-     只有一个账户时才真的记不了（需要用户先添加账户）。 */
   function defaultToAccountId(cx, fromId) {
     var list = cx.liveAccounts || [];
     for (var i = 0; i < list.length; i += 1) {
@@ -434,31 +363,24 @@
     return 'ca_other_expense';
   }
 
-  /* ============================== 意图 ============================== */
-
   var INTENT_RULES = [
-    /* 2.28.8：撤销历史机制移除；「撤销」口令保留一条规则，只回固定引导，不再读历史。
-       「把刚才那笔删掉」这类删账口令由 delete 规则承接。 */
+
     { intent: 'undo', re: /^(撤销|撤回|回退|反悔|undo)/i },
     { intent: 'update', re: /(改成|改为|改到|修改|调成|换成|更正|改一下)/ },
     { intent: 'delete', re: /(删除|删掉|去掉|移除)(这|那|刚才|上一)?笔?|把.{1,6}删了|将.{1,6}删了/ },
-    /* P0-2 本地洞察：必须排在 query 之前——「月底会超多少」同时命中两个意图，
-     * 「预算还能用多少」应走预算预测而不是普通查账。规则收紧，防止吞掉记账句。 */
+
     { intent: 'insight', re: /(为什么|啥原因|什么原因|差在哪|差在哪儿|多在哪|多在哪里|环比|贡献|变化)/ },
     { intent: 'insight', re: /(预算|超支|超不超|照这样|按这样|照这个花法|还能用|还能花)/ },
     { intent: 'insight', re: /(每天|一天|每日).{0,6}(少花|省)|(能省|省下)/ },
     { intent: 'insight', re: /(最大|最高|排行|最多).{0,6}(三笔|3笔|几笔|几条|哪些)/ },
     { intent: 'insight', re: /(趋势|走势|连续.{0,4}(涨|升|增))/ },
-    /* 2.44.10：结构问句（「支出结构是什么样的？」）旧版无规则命中，
-       detectIntent 兜底把年份「2026」当金额误归 create，弹出 ¥2026 的记账草稿。 */
+
     { intent: 'insight', re: /(结构|分布|构成|是什么样的|什么样|长什么样)/ },
     { intent: 'insight', re: /(小钱|高频|容易忽略|零碎|零零碎碎)/ },
-    /* 裸追问：「那交通呢？」「餐饮呢」——短句 + 呢结尾；太长的句子（比如「…花了多少呢」）
-       不进这条，仍走普通查账。解析失败会在 handleInsight 里回落 query。 */
+
     { intent: 'insight', re: /^那?.{2,8}呢[?？]*$/ },
     { intent: 'query', re: /(超过|大于|高于|不到|低于|少于|不少于|至多|不多于)\s*\d+\s*(?:元|块)?\s*(?:的)?(支出|收入|花销|开销|转账|账)/ },
-    /* 2.44.9（F34）：金额区间问句（「100到200的支出」）——旧版无单位区间不被任何
-       规则命中，detectIntent 兜底把末位数字当金额误归 create。 */
+
     { intent: 'query', re: /\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:到|至)\s*\d+(?:\.\d+)?\s*(?:元|块)?\s*(?:的)?(支出|收入|花销|开销|转账|账)/ },
     { intent: 'query', re: /(多少|几笔|几笔账|统计|汇总|合计|平均|查询|查一下|查一查|看看.*(账|花|支出|收入)|排行|占比)/ }
   ];
@@ -466,28 +388,19 @@
   function detectIntent(text) {
     var s = norm(text);
     if (!s) { return 'unknown'; }
-    /* 2.38.0：金额只解析一次（旧版守卫和兜底各调一次 parseCents） */
+
     var cents = parseCents(s);
-    /* 记账守卫（在 insight 之前）：明确的记账句式即使带「预算/少花」等词也归 create，
-     * 例如「记一笔 加油 300 从预算出」「记一笔 少花点」——不能被吞成洞察问答。
-     * 2.44.9（F54）：去掉 cents 条件——「记一笔工资」（无金额）旧版归 unknown 回「没听懂」，
-     * 现在归 create 由 parseCreate 的 NO_AMOUNT 补问承接（本地补问状态机完备）。
-     * 同批允许「请/帮我/帮忙」前缀（与 stripKnown 同口径），「帮我记一笔」不再掉聊天。 */
+
     if (/^(请|帮我|帮忙)?记(一笔|一记|个|上|下|一笔账)/.test(s)) { return 'create'; }
     for (var i = 0; i < INTENT_RULES.length; i += 1) {
       if (INTENT_RULES[i].re.test(s)) { return INTENT_RULES[i].intent; }
     }
-    /* 2.44.10：疑问句兜底不进记账——带问号的句子哪怕含数字也是提问，
-       归 insight（insight-qa 解析不了会在 handleInsight 回落 query），绝不产记账草稿。 */
+
     if (/[?？]$/.test(s)) { return 'insight'; }
     if (cents) { return 'create'; }
     return 'unknown';
   }
 
-  /* ============================== 分句 ============================== */
-
-  /* 只在该分句能独立表达一笔时才拆；小数、日期、时间、「从…转到…」内部的分隔符要保护。
-     2.38.0：保护逻辑抽成 guardText，多笔无分隔拆分（splitAmountPairs）复用同一套守卫。 */
   function guardText(s) {
     var guards = [];
     function guard(pattern) {
@@ -496,13 +409,13 @@
         return '\u0001' + (guards.length - 1) + '\u0002';
       });
     }
-    /* 1) 小数 / 金额：12.5、12.50 元 */
+
     guard(/\d+\.\d+/g);
-    /* 2) 日期与时间：8月1日、2026-08-01、12:30 */
+
     guard(/\d{4}-\d{2}-\d{2}/g);
     guard(/\d{1,2}月\d{1,2}[日号]/g);
     guard(/\d{1,2}[:：]\d{2}/g);
-    /* 3) 从 A 转/转到 B：整段视为一笔 */
+
     guard(/从[^，。；;\n]{0,12}?(?:转|转到|转到账)[^，。；;\n]{0,16}/g);
     return { s: s, guards: guards };
   }
@@ -524,15 +437,14 @@
         var piece = restore(bridges[b], guards).trim();
         if (!piece) { continue; }
         if (!/\d/.test(piece) && out.length) {
-          /* 没有数字的碎片并入前一句（「午饭 35，地铁」→ 地铁没有金额，留在前句待补问） */
+
           out[out.length - 1] = out[out.length - 1] + '，' + piece;
         } else {
           out.push(piece);
         }
       }
     }
-    /* 2.38.0：无分隔多笔（「午饭28打车15」）——有上下文才做保守拆分，
-       独立调用（无 cx）保持旧行为。 */
+
     if (cx) {
       var expanded = [];
       for (var k = 0; k < out.length; k += 1) {
@@ -544,18 +456,13 @@
     return out;
   }
 
-  /* 2.38.0：「午饭28打车15」旧版只记最后一笔（用户主诉，竞品都能拆）。
-     保守策略：段内出现 ≥2 组「词+金额」且拆出的每一段都能解析出金额、
-     都能落到已知分类，才拆。“苹果13手机壳50”（物品名带数字）、
-     “充话费100送20”（赠送不是账）这类落不到分类的不会误拆。
-     小数/日期/时间/转账先走与 splitSegments 相同的守卫，内部数字不参与配对。 */
   function splitAmountPairs(piece, cx) {
     var g = guardText(piece);
     var re = /(\u0001\d+\u0002)|([\u4e00-\u9fa5A-Za-z]{1,12}?)(\d+(?:\.\d+)?)(块钱|元|块)?/g;
     var pairs = [];
     var m;
     while ((m = re.exec(g.s)) !== null) {
-      if (m[1]) { continue; /* 占位符（小数/日期/时间/转账），不是金额 */ }
+      if (m[1]) { continue;  }
       pairs.push({ start: m.index });
       if (pairs.length > MAX_BATCH) { return [piece]; }
     }
@@ -578,8 +485,6 @@
     });
   }
 
-  /* ============================== 字段解析 ============================== */
-
   var TYPE_HINTS = {
     income: /(收入|工资|奖金|红包收|进账|到账|退款|报销到账|利息|分红|卖出|收到)/,
     expense: /(支出|花了|花费|消费|付了|买了|交|缴|充值)/,
@@ -599,12 +504,8 @@
     return { type: hit, conflict: null };
   }
 
-  /* 分类：最长匹配（分类名 + aliases），再看 nl 的别名表（借 nl.parse 拿不到别名表，这里自带一份最小集合） */
   var EXTRA_ALIASES = {
-    /* 2.38.0：本表降级为「兜底 + 补充」——运行时与 nl.categoryAliases 取并集
-       （nl 是 system 分类唯一权威词表），双词表漂移由此消灭。
-       2.38.0：ca_salary 摘掉「奖金」——nl 一直把 奖金 路由到 ca_bonus（额外收入），
-       两边各指一个分类是语义冲突，以 nl 为准。 */
+
     ca_food: ['吃饭', '午饭', '晚饭', '早饭', '外卖', '咖啡', '奶茶', '零食',
       '麦当劳', '肯德基', '星巴克', '瑞幸', '喜茶', '奈雪', '烧烤', '火锅', '美团', '饿了么',
       '炒菜', '炒饭', '炒面', '米线', '米粉', '宵夜'],
@@ -617,12 +518,11 @@
     ca_social: ['红包', '请客'],
     ca_salary: ['工资', '薪水'],
     ca_daily: ['日用', '纸巾', '洗衣液'],
-    /* 2.38.0：摘掉「奶茶」——nl 权威表把 奶茶 归 ca_food（golden 固化），
-       这里再挂 ca_snack 是跨表漂移；种子 ca_snack 别名里的 奶茶 由 sort 决胜，行为不变 */
+
     ca_snack: ['甜品', '蛋糕'],
-    /* 2.28.2：ca_veg 是 ca_veggie（蔬菜）改名前的残留——死键让 买菜/菜市场 永远路由失败 */
+
     ca_veggie: ['买菜', '菜市场', '水果', '生鲜'],
-    /* 2.26.9 扩充分类：与种子/nl 词表同步（礼物/随礼已从 ca_social 摘除归新分类） */
+
     ca_books: ['书籍', '买书', '图书', '小说', '漫画', '纸质书', '电子书'],
     ca_gift_money: ['礼金', '随礼', '份子钱', '喜宴', '红包支出'],
     ca_gift: ['礼物', '礼品', '生日礼物', '节日礼物', '伴手礼'],
@@ -637,9 +537,6 @@
     ca_settings: ['设置', '系统设置', '软件设置', '配置服务']
   };
 
-  /* 2.38.0：运行时词表 = EXTRA_ALIASES ∪ nl.categoryAliases（nl 权威，逐词去重）。
-     nl 缺席（独立加载/单测桩）时退回 EXTRA 本表，行为与旧版一致。
-     只有拿到 nl 表后才缓存合并结果——nl 是懒加载 chunk，先合并会缓存到残缺表。 */
   var MERGED_ALIASES = null;
   function mergedAliases() {
     var nl = nlApi();
@@ -663,10 +560,6 @@
     return out;
   }
 
-  /* 2.26.9 迭代2：别名匹配大小写不敏感，与 nl.findCategoryMatches 同语义——
-     等长小写副本匹配（个别 Unicode 小写会变长则回退精确匹配）；纯 ASCII
-     关键词要求两侧不是 ASCII 字母数字（'email' 里的 'ai' 不误中），
-     CJK 关键词维持子串语义。 */
   function isAsciiAlnumCh(ch) {
     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
   }
@@ -679,9 +572,6 @@
     return true;
   }
 
-  /* 2.38.0：token 预计算——旧版每次 resolveCategory 都对全部分类×别名做
-     trim/toLowerCase/findIn，多笔批量时是热路径。现在每个 cx 只建一次 token 表
-     （含合并词表），匹配语义（最长优先、等长 sort 小者胜、ASCII 边界）逐条保留。 */
   function aliasTokens(cx) {
     var idx = cxIndex(cx);
     if (idx && idx.tokens) { return idx.tokens; }
@@ -728,8 +618,7 @@
       if (ci && tok.lw) { pos = hay.indexOf(tok.lw); }
       if (pos < 0) { pos = s.indexOf(tok.t); }
       if (pos < 0) { continue; }
-      /* 边界检查对精确/小写两条命中路径同样生效（种子名 'ai' 在 'email' 内
-         的老坑在精确路径下本就会误中）。 */
+
       if (tok.ascii) {
         var before = pos > 0 ? s.charAt(pos - 1) : '';
         if (isAsciiAlnumCh(before) || isAsciiAlnumCh(s.charAt(pos + tok.t.length))) { continue; }
@@ -785,8 +674,6 @@
     return { ok: false, id: cx.bookId };
   }
 
-  /* 查询用日期范围 */
-  /* 周末锚点：周六（2.29.2 补齐竞品口径——「上周末/本周末/下周末」此前会静默落回本月） */
   function weekendRange(cx, offset) {
     var wr = weekRange(cx, offset);
     var sat = addDays(wr.from, 5);
@@ -797,14 +684,12 @@
   function resolveRange(text, cx) {
     var s = String(text || '');
     var today = cx.today;
-    /* 顺序即正确性：长词必须先于其子串判定（大前天<前天、上周末<周末<本周、上上周<上周） */
+
     if (/今天|今日/.test(s)) { return { key: 'today', from: today, to: today, label: '今天' }; }
     if (/昨天|昨日/.test(s)) { var y = addDays(today, -1); return { key: 'yesterday', from: y, to: y, label: '昨天' }; }
     if (/大前天/.test(s)) { var d3 = addDays(today, -3); return { key: 'd3', from: d3, to: d3, label: '大前天' }; }
     if (/前天/.test(s)) { var q = addDays(today, -2); return { key: 'before', from: q, to: q, label: '前天' }; }
-    /* 2.44.9（F45）：单日词委托 nl 日期引擎（明天/后天/大后天/周X/上周X/下周X/N号/
-       M月D日/组合月日等），必须先于「上周/本月」等范围词——否则「上周三」被「上周」
-       吞掉答整周。nl 缺失时退回下方手写词表（ resilience）。 */
+
     var nl = nlApi();
     if (nl && typeof nl.resolveDay === 'function') {
       var day = nl.resolveDay(s, { today: today });
@@ -836,7 +721,6 @@
     if (/近\s*7\s*天|最近一周|近一周/.test(s)) { return { key: '7d', from: addDays(today, -6), to: today, label: '近 7 天' }; }
     if (/近\s*30\s*天|最近一个月|近一月/.test(s)) { return { key: '30d', from: addDays(today, -29), to: today, label: '近 30 天' }; }
 
-    /* 2026年8月 / 2026-08 / 8月 */
     var ymd = s.match(/(\d{4})[-年/](\d{1,2})(?:[-月/](\d{1,2})[日号]?)?/);
     if (ymd) {
       var y = Number(ymd[1]);
@@ -900,8 +784,6 @@
     return { key: offset === 0 ? 'week' : (offset === 1 ? 'nweek' : 'lweek'), from: from, to: to, label: (offset === 0 ? '本周' : (offset === 1 ? '下周' : '上周')) + '（' + from.slice(5) + '–' + to.slice(5) + '）' };
   }
 
-  /* ============================== 记账计划 ============================== */
-
   function fingerprint(text, cx, salt) {
     return 'ap_' + hash32(norm(text) + '|' + cx.today + '|' + cx.bookId + '|' + String(salt || ''));
   }
@@ -939,7 +821,6 @@
     };
   }
 
-  /* 单句 → 一条 item（尽量复用 core.nl，失败时保留已识别字段） */
   function buildItem(segText, cx, planId, index) {
     var nl = nlApi();
     var hint = typeFromText(segText);
@@ -962,8 +843,7 @@
       issues: [],
       matches: null,
       confidence: 0,
-      /* 2.44.9（F53）：nl 的多金额/多日期/非法日期回落等警告与多解释候选不再丢弃，
-         挂到 item 上由 previewRows 汇总上屏——last-wins 口径的唯一缓解措施接通。 */
+
       warnings: [],
       candidates: null
     };
@@ -1008,17 +888,14 @@
       }
     }
 
-    /* --- 金额 --- */
     if (!item.amountCents) {
       item.issues.push({ field: 'amount', code: E.NO_AMOUNT, message: M.E_AS_NO_AMOUNT });
     }
 
-    /* --- 类型冲突 --- */
     if (hint.conflict) {
       item.issues.push({ field: 'type', code: E.UNKNOWN, message: '收支类型有冲突，选一个', options: ['expense', 'income'] });
     }
 
-    /* --- 账户兜底：账户不重要，一律落到默认账户，不再让用户选账户 --- */
     if (!item.accountId || !findIn(cx.liveAccounts, item.accountId)) {
       item.accountId = defaultAccountId(cx);
       item.defaulted.account = true;
@@ -1027,7 +904,6 @@
       item.issues.push({ field: 'accountId', code: E.AMBIGUOUS_ACCOUNT, message: '还没有可用账户，先在小账本里添加一个' });
     }
 
-    /* --- 转账：账户不重要，系统自动补一个不同的默认账户，不再追问 --- */
     if (item.type === 'transfer') {
       item.categoryId = '';
       if (!item.toAccountId && item.accountId) {
@@ -1047,7 +923,6 @@
       }
     }
 
-    /* --- 分类兜底 / 类型对齐 --- */
     if (item.type !== 'transfer') {
       var kind = item.type === 'income' ? 'income' : 'expense';
       var cat = item.categoryId ? categoryById(cx, item.categoryId) : null;
@@ -1062,7 +937,6 @@
       }
     }
 
-    /* --- 日期 --- */
     if (!isValidDate(item.date)) {
       item.date = cx.today;
       item.issues.push({ field: 'date', code: E.DATE_INVALID, message: M.E_AS_DATE });
@@ -1074,7 +948,6 @@
       item.future = true;
     }
 
-    /* --- 备注清理 --- */
     item.note = short(item.note, MAX_NOTE);
     if (!item.note) { item.note = short(stripKnown(segText), MAX_NOTE); }
     return item;
@@ -1097,7 +970,6 @@
     return '';
   }
 
-  /* 去掉命令词/金额/账户连接词后的备注；保留原始消费语义（「午饭」而不是空） */
   function stripKnown(text) {
     var s = norm(text);
     s = s.replace(/^(请|帮我|帮忙|记一笔|记账|记一下|记录|添加|新增)\s*/g, '');
@@ -1109,8 +981,6 @@
     s = s.replace(/[,，。；;、\s]+/g, ' ').trim();
     return s;
   }
-
-  /* ============================== 预览 ============================== */
 
   function previewRows(plan, cx) {
     var rows = [];
@@ -1146,7 +1016,7 @@
       });
       var j;
       for (j = 0; j < item.issues.length; j += 1) { warnings.push('第 ' + (i + 1) + ' 笔：' + item.issues[j].message); }
-      /* 2.44.9（F53）：nl 警告上屏（多金额取最后一个/多日期/非法日期回落等） */
+
       var iw = item.warnings || [];
       for (j = 0; j < iw.length; j += 1) { warnings.push('第 ' + (i + 1) + ' 笔：' + iw[j]); }
       if (item.candidates && item.candidates.length > 1) { warnings.push('第 ' + (i + 1) + ' 笔可能有多种理解，已按最可能的一种记账，请核对'); }
@@ -1176,11 +1046,6 @@
     return out;
   }
 
-  /* ============================== 解析入口 ============================== */
-
-  /* 2.29.2：每次提交一枚 nonce——plan id 若只由「原话+日期」指纹生成，同一句
-     记→撤销（软删留 id）→再记 会撞 E_AS_CONFLICT_ID（直记+撤销让这条路变成高频）。
-     重试复用只针对同一个 plan 对象（草稿/重确认），不受影响。 */
   var submitSeq = 0;
 
   function submitNonce() {
@@ -1213,9 +1078,6 @@
     return { ok: true, plan: plan, segments: segments };
   }
 
-  /* 兜底分类的备注相似：两笔都只是「其他」时，同日同金额不代表同一笔
-     （麻辣烫50 和 烧鹅饭50 会被误报相似——用户实测主诉），备注有包含
-     关系（≥2 字）才认作相似。 */
   function noteSimilar(a, b) {
     var x = String(a || '').replace(/[\s，。；;、,.!！?？]+/g, '');
     var y = String(b || '').replace(/[\s，。；;、,.!！?？]+/g, '');
@@ -1223,8 +1085,6 @@
     return x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0;
   }
 
-  /* 相似账：同账本 + 同日期 + 同类型 + 同金额 + 同分类（严格口径，用户已确认）；
-     兜底分类（其他）额外要求备注相似（2.29.2） */
   function markDuplicates(plan, cx) {
     var list = (cx.db.transactions || []).filter(function (tx) { return tx && tx.deleted !== true; });
     for (var i = 0; i < plan.items.length; i += 1) {
@@ -1244,8 +1104,6 @@
     }
   }
 
-  /* ============================== 目标定位（改 / 删） ============================== */
-
   function findTargets(text, cx, state) {
     var s = norm(text);
     var recent = state && Array.isArray(state.recentIds) ? state.recentIds.slice() : [];
@@ -1253,24 +1111,22 @@
     var i;
     var ids = [];
 
-    /* 1) 明确点名的 id（内部使用：候选点选后回传 id） */
     var explicit = s.match(/tx_[a-z0-9_]+/i);
     if (explicit) {
       var one = findIn(cx.db.transactions || [], explicit[0]);
       if (one) { return { ok: true, matches: [one], exact: true }; }
     }
-    /* 2) 最近引用的账目 */
+
     for (i = 0; i < recent.length; i += 1) {
       var hitRecent = findIn(cx.db.transactions || [], recent[i]);
       if (hitRecent && hitRecent.deleted !== true) { ids.push(hitRecent); }
     }
-    /* 3) 条件筛选；「把 28 那笔改成 30」里改成后面的金额是新值，不是筛选条件 */
+
     var directive = String(s).replace(/(改成|改为|调成|换成|更正为|变成)\s*[^，,；;、\s]*$/, '');
     var basis = directive === s ? s : directive;
     var cents = parseCents(basis);
     var kind = typeFromText(s).type;
-    /* 2.44.9（F52/F45）：日期门委托 resolveRange（含 nl 单日词），fallback=无日期条件；
-       basis 已剥「改成…」尾巴——新值不参与目标筛选，「删除15号那笔」按日期定位。 */
+
     var rr = resolveRange(basis, cx);
     var range = rr.fallback ? null : rr;
     var cat = resolveCategory(s, kind || null, cx);
@@ -1288,7 +1144,7 @@
       return { ok: true, matches: ids.slice(0, MAX_TARGETS), exact: ids.length === 1 };
     }
     if (!cents && !kind && !range && !cat.ok) {
-      /* 只有「刚才那笔」时直接用最近引用；没有引用就取今天最后一笔 */
+
       var todayList = (cx.db.transactions || []).filter(function (tx) {
         return tx && tx.deleted !== true && tx.bookId === cx.bookId && tx.date === cx.today;
       }).sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
@@ -1311,9 +1167,7 @@
     var cents = parseCents(replaceText) || parseCents(s);
     var cat = resolveCategory(s, target.type, cx);
     var acct = resolveAccount(s, cx);
-    /* 2.44.9（F52/F45）：日期门委托 resolveRange；replaceText 里的有效日期（新值）
-       优先于整句，避免「把昨天那笔改成明天」被目标描述里的日期吞掉。
-       「改成3号」的金额污染由 parseCents 裸兜底移除根治（nl 掩码日期 span）。 */
+
     var rre = replaceText ? resolveRange(replaceText, cx) : null;
     var rr = (rre && !rre.fallback) ? rre : resolveRange(s, cx);
     var range = rr.fallback ? null : rr;
@@ -1321,8 +1175,7 @@
     var newType = typeFromText(s).type;
     var patch = {};
     var issues = [];
-    /* 2.44.9（F52）：replaceText 是日期样但解析不出有效日期（如「32号」）→ 明确报日期错，
-       不再静默落成金额修改或「没听出要改哪个字段」。 */
+
     if (dateish && !(rre && !rre.fallback)) {
       issues.push({ field: 'date', code: E.DATE_INVALID, message: M.E_AS_DATE });
     }
@@ -1331,7 +1184,7 @@
     if (acct.ok && acct.id !== target.accountId) { patch.accountId = acct.id; }
     if (range && range.from === range.to && range.from !== target.date) { patch.date = range.from; }
     if (!patch.amountCents && !patch.categoryId && !patch.accountId && !patch.date) {
-      /* 「把刚才那笔改成收入」：类型替换（已有日期等 issue 时不抢先成功） */
+
       if (newType && newType !== target.type && !issues.length) {
         return {
           ok: true,
@@ -1395,8 +1248,6 @@
     };
   }
 
-  /* ============================== 校验与写入 ============================== */
-
   function txOfItem(item, plan, cx) {
     var schema = schemaApi();
     var input = {
@@ -1412,8 +1263,7 @@
       note: short(item.note, MAX_NOTE),
       tags: item.tags || [],
       photoIds: [],
-      /* 2.44.9（F20）：来源标记随 item——云端装配标 'remote'，本地 nl 标 'nl'，
-         不再一律 'nl'（来源审计失真）。schema SOURCES 已含 'remote'。 */
+
       source: item.source === 'remote' ? 'remote' : 'nl',
       reimburse: 'none'
     };
@@ -1502,8 +1352,7 @@
         var exist = findIn(cx.db.transactions || [], tx.id);
         if (exist) {
           if (exist.deleted === true) {
-            /* 2.44.9（F18）：同 id 已软删 → 按新建重建（applyPlan 原位复活），
-               不再报「这笔账已经存在且内容不同」让用户困惑。 */
+
           } else if (sameTx(exist, tx)) { existing.push({ index: i, id: tx.id, same: true }); }
           else { errors.push({ index: i, field: 'id', code: E.CONFLICT_ID, message: M.E_AS_CONFLICT_ID }); }
         }
@@ -1529,7 +1378,6 @@
     return a.deleted !== true;
   }
 
-  /* applyPlan：在 app.commit 的整库克隆上同步执行；只改 transactions */
   function applyPlan(plan, working, cx) {
     var result = { ok: true, created: [], updated: [], deleted: [], skipped: [] };
     if (!working || !Array.isArray(working.transactions)) {
@@ -1542,7 +1390,7 @@
         var tx = txOfItem(item, plan, cx);
         var exist = findIn(working.transactions, tx.id);
         if (exist && exist.deleted === true) {
-          /* 2.44.9（F18）：软删同 id 原位复活，避免 push 出重复 id（findIn 只取首条）。 */
+
           working.transactions[working.transactions.indexOf(exist)] = tx;
           result.created.push(tx.id);
           continue;
@@ -1556,14 +1404,13 @@
     if (plan.kind === 'update') {
       var target = findIn(working.transactions, plan.edit.ids[0]);
       if (!target) { return { ok: false, code: E.STALE, message: M.E_AS_STALE }; }
-      /* 2.44.9（F19）：staleness/deleted 复核移入 commit 克隆内——preflight 与 commit
-         之间若云端 sync restore 改写同笔，旧版照改不误（竞态窗）。preflight 保留做快速失败。 */
+
       if (target.deleted === true) { return { ok: false, code: E.TARGET_MISSING, message: M.E_AS_TARGET_MISSING }; }
       if (plan.edit.base && plan.edit.base.updatedAt && target.updatedAt !== plan.edit.base.updatedAt) {
         return { ok: false, code: E.STALE, message: M.E_AS_STALE };
       }
       if (plan.edit.replaceType && plan.edit.replaceType !== target.type) {
-        /* 类型替换：同一事务里软删旧账 + 新建账目 */
+
         var stamp = nowIso();
         target.deleted = true;
         target.deletedAt = stamp;
@@ -1598,7 +1445,7 @@
     if (plan.kind === 'delete') {
       var victim = findIn(working.transactions, plan.edit.ids[0]);
       if (!victim) { return { ok: false, code: E.STALE, message: M.E_AS_STALE }; }
-      /* 2.44.9（F19）：commit 克隆内复核 deleted/staleness（同 update）。 */
+
       if (victim.deleted === true) { return { ok: false, code: E.TARGET_MISSING, message: M.E_AS_TARGET_MISSING }; }
       if (plan.edit.base && plan.edit.base.updatedAt && victim.updatedAt !== plan.edit.base.updatedAt) {
         return { ok: false, code: E.STALE, message: M.E_AS_STALE };
@@ -1612,8 +1459,6 @@
     }
     return { ok: false, code: E.UNKNOWN, message: '未知操作' };
   }
-
-  /* ============================== 查询 ============================== */
 
   function parseQuery(text, cx, prev) {
     var s = norm(text);
@@ -1646,9 +1491,6 @@
     var quoted = s.match(/[「“"『]([^」”"』]{1,20})[」”"』]/);
     if (quoted) { filter.keyword = quoted[1]; }
 
-    /* 2.44.9（F34）：下界扫描前先掩码上界词——旧版「不超过100」里的「超过」被下界
-       正则命中，min=max=10000 变等值筛选；「不少于」里的「少于」同理污染上界。
-       区间第二数单位改可选（「100到200」不带单位也认），但排除日期语境（3到5号/8月到9月）。 */
     var ge = s.replace(/不超过|不多于|不大于|不高于/g, ' ').match(/(?:超过|大于|高于|至少|不少于|>=?)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
     if (ge) { filter.minCents = Math.round(Number(ge[1]) * 100); }
     var le = s.replace(/不少于|不低于/g, ' ').match(/(?:不到|低于|少于|不超过|至多|<=?)\s*(\d+(?:\.\d+)?)\s*(?:元|块)?/);
@@ -1661,7 +1503,6 @@
     }
     filter.rangeFallback = !!range.fallback;
 
-    /* 多轮：这句没说的维度沿用上一轮 */
     if (prev && prev.filter) {
       var prevFilter = prev.filter;
       if (!kind && !/(支出|收入|转账)/.test(s)) { filter.type = prevFilter.type || null; }
@@ -1696,16 +1537,13 @@
     for (i = 0; i < list.length; i += 1) {
       var tx = list[i];
       if (!tx || tx.deleted === true) { continue; }
-      /* 2.44.9（F39）：与 sumWindow/统计页/洞察同口径——「不计收支」的账不进查询合计。
-         findTargets 不加此过滤（不计收支的账仍是真实账，要能改能删）。 */
+
       if (tx.excludeStats === true) { continue; }
       if (filter.bookId && tx.bookId !== filter.bookId) { continue; }
       if (tx.date < filter.from || tx.date > filter.to) { continue; }
       if (filter.type && tx.type !== filter.type) { continue; }
       if (filter.categoryId && (tx.categoryId || '') !== filter.categoryId) { continue; }
-      /* 2.44.9（F36）：转账账户筛选双边——「微信转出去多少」旧版只匹配 accountId，
-         漏掉现金→微信的转账。转账匹配 accountId 或 toAccountId（账户参与口径）；
-         非转账仍只匹配 accountId。 */
+
       if (filter.accountId) {
         if (tx.type === 'transfer') {
           if (tx.accountId !== filter.accountId && tx.toAccountId !== filter.accountId) { continue; }
@@ -1770,7 +1608,6 @@
     return parts.join(' · ');
   }
 
-  /* 深链：只有明细屏能完整表达同一口径时才给（month / 单日 / 单分类） */
   function deepLink(filter) {
     if (!filter || !filter.from || !filter.to) { return null; }
     if (filter.accountId || filter.keyword || filter.minCents || filter.maxCents) { return null; }
@@ -1782,8 +1619,6 @@
     if (filter.categoryId) { hash += '&ca=' + encodeURIComponent(filter.categoryId); }
     return hash;
   }
-
-  /* ============================== 草稿 ============================== */
 
   function prefsOf() {
     var app = XZB.app;
@@ -1831,8 +1666,6 @@
     }
   }
 
-  /* ============================== 对话控制器 ============================== */
-
   function initialPlanState() {
     return {
       draft: null,
@@ -1840,12 +1673,10 @@
       lastQuery: null,
       recentIds: [],
       lastBoard: null,
-      /* 2.25.0（合并 2.24.3）：洞察问答上下文——裸追问「那交通呢」复用上次范围；
-         情境入口带来的 from/month/cat 也放这里 */
+
       lastInsight: null,
       contextChip: null,
-      /* 2.32.2：草稿冲突时暂存「用户这次真正想记的新句子」。
-         没有它，「放弃并重新解析」只能清掉旧草稿，新句子丢了，用户得重打。 */
+
       conflictText: ''
     };
   }
@@ -1854,14 +1685,10 @@
     return Object.assign(initialPlanState(), state || {});
   }
 
-  /* 2.32.2：补问/草稿状态下的通用「取消」与冲突文案。
-     旧版 pending 有绝对优先权：只要还有一个补问没答完，任何新句子都会被当成
-     对旧问题的回答，用户说「烟14.09」只会再被问一次「转到哪个账户」。 */
   function isCancelText(input) {
     return /^(取消|算了|不用了|不了|不要了|不记了|先不|重来|清空)(吧|了|啦)?$/.test(input);
   }
 
-  /* 草稿冲突气泡的两个 value + 对应中文口语/按钮文案；联网模式也必须认它们 */
   function isResumeControl(input) {
     return /^(继续|接着|再改|保留|不放弃|keep|放弃|丢掉|取消|重新|重来|清空|drop)(编辑上一批|并重新解析|上一批|这次)?$/.test(input);
   }
@@ -1880,9 +1707,6 @@
     };
   }
 
-  /* 补答失败时，判断用户是不是其实在说一笔新账。
-     例：补问「转到哪个账户」，用户回「烟14.09」——这不是账户名，
-     而是一笔完整的烟钱，不能再把人家按回旧问题。 */
   function looksLikeNewEntry(input, pending, cx) {
     var s = norm(input);
     if (!s || !pending) { return false; }
@@ -1903,10 +1727,6 @@
     return true;
   }
 
-  /* 2.32.4：补问还没答完，用户直接说了一句完整的新账（如「转账500」问到一半
-     又说「烟14.09」）时，不再弹「继续编辑/放弃」让用户做决定——旧补问先放下，
-     直接解析新账。旧补问本来就是未完成的草稿，留着只会「瞻前顾后」；
-     回复里点明旧句子，用户想补可以重新说一遍。 */
   function switchToNewEntry(input, state, cx) {
     var oldRaw = state && state.draft && state.draft.raw ? String(state.draft.raw) : '';
     state.pending = null;
@@ -1921,10 +1741,6 @@
     return out;
   }
 
-  /* 2.44.9（F29）：云端追问的持久补问态承接。
-     need_clarify 落 pending.field='remote-clarify'（带原话 raw + 选项），下一轮把
-     「原话 + 补答」合并交本地状态机解析——仍是用户自己的话，不涉历史流水（R-11 不破）。
-     选项 value 为 tx_id 时转目标选择（answerTarget）。参照 Rasa collect / LangGraph resume。 */
   function resumeRemoteClarify(input, state, cx) {
     var p = state.pending;
     var s = norm(input);
@@ -1958,7 +1774,6 @@
     return respond(merged, state, cx);
   }
 
-  /* respond(text, state, cx) → { state, reply }；纯计算，不写库、不写 DOM。 */
   function respond(text, state, cx) {
     var next = cloneState(state);
     var input = norm(text);
@@ -1966,7 +1781,6 @@
       return { state: next, reply: { kind: 'hint', text: '说说这笔账，比如「午饭 35」或「这个月餐饮花了多少」' } };
     }
 
-    /* 0) 补问/草稿状态下先说「取消」：任何补问都不能把用户锁死 */
     if ((next.pending || next.draft) && isCancelText(input)) {
       next.pending = null;
       next.draft = null;
@@ -1978,32 +1792,25 @@
       };
     }
 
-    /* 1c) 2.44.9（F29）：云端追问的补答——合并原话+补答交本地承接，
-       必须先于 detectIntent（否则选项 value 如 expense 被判 unknown 掉进聊天）。 */
     if (next.pending && next.pending.field === 'remote-clarify') {
       var remoteResume = resumeRemoteClarify(input, next, cx);
       if (remoteResume) { return remoteResume; }
     }
 
-    /* 1b) 草稿冲突的按钮/口语指令要先于补问处理：
-       否则 pending 会把 keep 当成「账户名」再问一遍，按钮永远出不去。 */
     if (next.draft && isResumeControl(input)) {
       var resumeCtrl = tryResume(input, next, cx);
       if (resumeCtrl) { return resumeCtrl; }
     }
 
-    /* 1a) 「选一笔」待答（修改/删除的候选） */
     if (next.pending && next.pending.field === 'target') {
       var pickedTarget = answerTarget(input, next, cx);
       if (pickedTarget) { return pickedTarget; }
     }
 
-    /* 1) 补问回答 */
     if (next.pending) {
       var answered = answerClarify(input, next, cx);
       if (answered) {
-        /* 2.32.4：补答没吃进去，但这句本身是一笔完整新账：旧补问先放下，
-           直接解析新账，不再让用户在「继续编辑/放弃」之间做决定 */
+
         if (answered.reply && answered.reply.kind === 'clarify' && looksLikeNewEntry(input, next.pending, cx)) {
           return switchToNewEntry(input, next, cx);
         }
@@ -2013,10 +1820,8 @@
 
     var intent = detectIntent(input);
 
-    /* 2) 待确认草稿 + 新指令 → 先问「继续编辑 / 放弃草稿」 */
     if (next.draft && intent !== 'undo') {
-      /* 2.44.9（F3）：控制词+新账尾巴的复合句（「算了，记午饭35」「继续记一笔午饭35」）
-         直接丢旧草稿、解析新账，不再弹冲突气泡或只回「不记了」让新账蒸发。 */
+
       var compound = input.match(/^(算了|不用了|不记了|不要了|放弃|丢掉|重来|取消|继续|接着|保留)[，,、\s]*(.*)$/);
       if (compound && compound[2]) {
         var tail = compound[2].replace(/^(记一笔|再记一笔|记|再记)\s*/, '');
@@ -2037,8 +1842,6 @@
     if (intent === 'delete') { return handleDelete(input, next, cx); }
     if (intent === 'create') { return handleCreate(input, next, cx); }
 
-    /* 口语式放弃：「算了 / 不用了 / 不了 / 不要了」在没有草稿时也要有个像样的回应，
-     * 否则会掉进「没听懂」的兜底提示里，显得助手很笨。 */
     if (/^(算了|不用了|不了|不要了|不记了|先不)/.test(input)) {
       next.draft = null;
       next.pending = null;
@@ -2063,12 +1866,10 @@
   }
 
   function tryResume(input, state, cx) {
-    /* 2.32.2：按钮传的是 value（keep/drop），旧版只认中文，点了没反应。
-       2.44.9（F3）：改全锚定，与 isCancelText/isResumeControl 同口径——
-       旧版前缀匹配会把「算了，记午饭35」的尾巴吞掉，新账蒸发。 */
+
     if (/^(继续|接着|再改|保留|不放弃|keep)(编辑上一批|上一批|这次)?$/.test(input)) {
       state.conflictText = '';
-      /* 旧批还有没补完的字段：把原来的补问连同选项一起端回来 */
+
       if (state.pending && state.draft) {
         return {
           state: state,
@@ -2094,7 +1895,7 @@
       state.conflictText = '';
       draftClear();
       if (retryRaw) {
-        /* 2.32.2：不能固定走 handleCreate——用户丢掉草稿后想查账/改账也要能走对路由 */
+
         var retry = respond(retryRaw, state, cx);
         if (retry && retry.reply) {
           if (retry.reply.kind === 'preview') {
@@ -2194,7 +1995,6 @@
     return state;
   }
 
-  /* 用户从候选里挑了一笔：把原句（含「改成 30」这类新值）重新套到这笔账上 */
   function answerTarget(input, state, cx) {
     var pending = state.pending;
     var chosen = null;
@@ -2209,7 +2009,7 @@
       if (nth) { id = nth.value; }
     }
     if (!id) {
-      /* 没点选：当作换了个说法，交回正常流程重解析 */
+
       state.pending = null;
       return null;
     }
@@ -2241,7 +2041,6 @@
     var item = plan.items[pending.itemIndex];
     if (!item) { state.pending = null; return null; }
 
-    /* 点选候选 */
     var chosen = null;
     for (var o = 0; o < pending.options.length; o += 1) {
       var opt = pending.options[o];
@@ -2249,10 +2048,7 @@
     }
 
     if (pending.field === 'amount') {
-      /* 2.44.9（F6）：金额分支只认当前字段——旧版 /^(金额|钱)/ 与字段无关，
-         补问账户时答「钱包」被「钱」劫持进金额分支报 NO_AMOUNT。
-         2.44.9（F6b）：补金额时答的是另一笔完整账（不同分类+金额，如旧午饭笔答「打车15」）
-         → 转新账，不再把金额吸收进旧笔、分类却不切换。 */
+
       var probeCents = parseCents(input);
       var probeCat = resolveCategory(input, item.type === 'income' ? 'income' : 'expense', cx);
       if (probeCents && probeCat.ok && item.categoryId && probeCat.id !== item.categoryId) {
@@ -2264,7 +2060,7 @@
       }
       item.amountCents = cents;
       item.issues = item.issues.filter(function (x) { return x.field !== 'amount'; });
-      /* 「午饭 35」这种补答顺带把分类也认了；纯数字就只改金额 */
+
       var withCat = resolveCategory(input, item.type === 'income' ? 'income' : 'expense', cx);
       if (withCat.ok && !item.categoryId) { item.categoryId = withCat.id; item.defaulted.category = false; }
       if (!item.note) { item.note = short(stripKnown(input), MAX_NOTE); }
@@ -2309,7 +2105,7 @@
       item.issues = item.issues.filter(function (x) { return x.field !== 'type'; });
       item.categoryId = type === 'transfer' ? '' : fallbackCategoryId(cx, type);
     } else {
-      /* 字段不吃这个回答：把它当成补充信息整体重解析 */
+
       state.pending = null;
       return handleCreate(plan.raw + '，' + input, state, cx);
     }
@@ -2329,10 +2125,6 @@
     return { state: state, reply: previewReply(plan, cx, '') };
   }
 
-  /* ============================== 本地洞察问答（P0-2） ============================== */
-
-  /* 洞察类问题走 XZB.core.insightqa（纯本地计算）；模块缺失、功能关闭或解析不出
-   * 受限参数时一律回落普通查账——宁可少答，不可编。 */
   function handleInsight(input, state, cx) {
     var qa = (typeof XZB !== 'undefined' && XZB.core && XZB.core.insightqa) || null;
     if (!qa || typeof qa.fromQuestion !== 'function' || typeof qa.build !== 'function') {
@@ -2415,7 +2207,7 @@
 
   function buildQueryAnswer(totals, cx) {
     var head = analyzeFilterText(totals.filter, cx);
-    /* 2.44.9（F45）：没说时间词时明示「按本月统计」，不再静默拿本月数据作答。 */
+
     if (totals.filter.rangeFallback) { head += '（没说时间，按本月统计）'; }
     if (!totals.count) {
       return { text: head + '：没有匹配的账目。' };
@@ -2482,7 +2274,6 @@
     };
   }
 
-  /* 修改/删除的预览：展示「改成什么」或「要删哪笔」 */
   function previewEdit(plan, target, cx) {
     var row = briefTx(target);
     var rows = [{
@@ -2527,7 +2318,6 @@
     };
   }
 
-  /* 2.28.8：撤销历史机制移除；「撤销」口令只回固定引导（记错的那笔直接改/删），不再读历史。 */
   function handleUndo(input, state, cx) {
     return {
       state: state,
@@ -2538,8 +2328,6 @@
       }
     };
   }
-
-  /* ============================== 落库（唯一写入口） ============================== */
 
   function commitApi() {
     var app = XZB.app;
@@ -2553,7 +2341,6 @@
     return '助手记账';
   }
 
-  /* execute：预检 → app.commit（整库克隆 + 事务 + 校验）；失败一律整批中止 */
   function execute(plan, cx, options) {
     var opts = options || {};
     var commit = opts.commit || commitApi();
@@ -2573,7 +2360,7 @@
     }
     var allExist = plan.kind === 'create' && check.existing.length > 0 && check.existing.length === plan.items.length;
     if (allExist) {
-      /* 上次已经写进去了（重试 / 刷新后再点确认）：按 id 对账，不重复入账 */
+
       return Promise.resolve({
         ok: true,
         already: true,
@@ -2596,19 +2383,6 @@
       return { ok: false, code: E.INVALID, message: (error && error.message) || M.E_AS_INVALID };
     });
   }
-
-  /* 2.28.8：undoEntry 与统一撤销组（T10）随撤销历史机制整体移除。 */
-
-/* ============================== 联网模型（llm） ============================== */
-  /*
-   * 口径（DECISIONS D-10 / R-11，用户已拍板「全量原文不脱敏」）：
-   *   出站 = 当轮原话（硬截断到 LLM_MAX_RAW 字）+ 固定提示词 + 最小上下文（今天 / 账本 / 账户 / 分类名单）。
-   *   - 不发历史流水、不发余额、不发照片与备份、不带历史对话，只发当轮这一句；
-   *   - 不做字段脱敏（R-11 删掉了「脱敏档」，这里也不再读 ai.redact 决定行为）；
-   *   - 密钥只在本文件与 localStorage['xzb.ai.v1'] 之间流动：不进日志、不进错误文案、不进 URL、不进异常 message。
-   *
-   * 失败口径（DESIGN §3.2）：任何失败都落成「本地模式继续」，绝不静默失败；重试 0 次（DECISIONS R-04）。
-   */
 
   function hasOwn(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
@@ -2641,8 +2415,6 @@
     });
   }
 
-  /* ---------- 配置：独立键 xzb.ai.v1，只在本文件读写（R-01） ---------- */
-
   function lsApi() {
     try {
       var ls = global.localStorage;
@@ -2674,7 +2446,6 @@
     return s;
   }
 
-  /* 方案：只认 http / https；用切片比较，避免在源码里拼出完整的 URL 字面量串 */
   function aiSchemeOK(url) {
     var s = String(url || '').toLowerCase();
     if (s.indexOf('http') !== 0) { return false; }
@@ -2692,16 +2463,11 @@
     var rest = s.slice(cut + 3);
     if (!rest || rest.charAt(0) === '/') { return ''; }
     while (s.length && s.charAt(s.length - 1) === '/') { s = s.slice(0, -1); }
-    /* 最短 11 字符：http://a.io 这类合法短域名恰好 11 字符，旧值 12 会误拒（2.28.2） */
+
     if (s.length < 11) { return ''; }
     return s;
   }
 
-  /* 混合内容预检（2.26.13）：https 页面里 fetch 一个 http:// 地址，浏览器按混合内容
-     直接拦掉，控制台只留一条 ERR_* 记录，界面上的报错与真实原因无关。设置页因此提前
-     拦下并点名，免得用户对着「配置不合法」反复换密钥。
-     回环地址（localhost / 127.x / [::1]）按「潜在可信源」豁免，浏览器不拦，
-     本地跑 Ollama 这类反代仍可用。返回 '' 表示这条路走得通。 */
   function aiHostOf(url) {
     var s = String(url || '');
     var cut = s.indexOf('://');
@@ -2721,7 +2487,7 @@
 
   function aiLoopbackHost(host) {
     var h = String(host || '').toLowerCase();
-    /* 2.28.2：补 localhost.（FQDN 带尾点）与 IPv6 映射形 [::ffff:127.x.x.x]（aiHostOf 保留方括号） */
+
     if (h === 'localhost' || h === 'localhost.' || h === '::1' || h === '[::1]') { return true; }
     if (h.indexOf('[::ffff:127.') === 0 || h.indexOf('::ffff:127.') === 0) { return true; }
     return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
@@ -2742,7 +2508,6 @@
     return E.MIXED;
   }
 
-  /* 读取：缺键 / 损坏 JSON / 超长 / 形状不对 一律回落安全默认值，绝不抛 */
   function aiRead() {
     var cfg = aiDefault();
     var ls = lsApi();
@@ -2767,8 +2532,7 @@
     cfg.baseURL = aiNormalizeURL(raw.baseURL);
     cfg.model = aiTrim(raw.model, AI_MAX_MODEL);
     cfg.key = aiTrim(raw.key, AI_MAX_KEY);
-    /* 2.29.2：旧 Pollinations 免 key 配置静默迁移到 OVH 预设（带密钥的自定义
-       配置不动——那是用户自己在用 Pollen key 的场景）。 */
+
     if (!cfg.key && cfg.baseURL === LEGACY_PRESET.baseURL && cfg.model === LEGACY_PRESET.model) {
       cfg.baseURL = AI_PRESET.baseURL;
       cfg.model = AI_PRESET.model;
@@ -2811,8 +2575,6 @@
     return '••••' + key.slice(-4);
   }
 
-  /* 2.29.2：免费预设（免密钥）判定——地址与模型都等于内置预设且没贴密钥时，
-     不要求 key；一旦贴了密钥或改了地址/模型，立即回到「三样齐」的旧口径。 */
   function aiIsPreset(cfg) {
     return !!cfg && cfg.baseURL === AI_PRESET.baseURL && cfg.model === AI_PRESET.model && !cfg.key;
   }
@@ -2852,7 +2614,7 @@
       if (wantURL) {
         var normalized = aiNormalizeURL(wantURL);
         if (!normalized) { return { ok: false, code: E.NET_CONFIG, field: 'baseURL' }; }
-        /* 保存前就拦：https 页面填 http:// 注定发不出去，让它落盘只会让「测试连接」报错更难懂 */
+
         if (aiMixedBlock(normalized)) { return { ok: false, code: E.MIXED, field: 'baseURL' }; }
         cfg.baseURL = normalized;
       } else {
@@ -2866,14 +2628,13 @@
       cfg.model = aiTrim(p.model, AI_MAX_MODEL);
     }
     if (hasOwn(p, 'key')) {
-      /* key 相关失败归因 field:key，不再误标 model（2.26.9 迭代5） */
+
       if (typeof p.key !== 'string' && p.key !== null) {
         return { ok: false, code: E.NET_CONFIG, field: 'key' };
       }
       var wantKey = aiTrim(p.key, AI_MAX_KEY + 1);
       if (wantKey.length > AI_MAX_KEY) { return { ok: false, code: E.NET_CONFIG, field: 'key' }; }
-      /* T06 密钥边界：UI 把 getConfig 的掩码（••••尾4）原样回传时视为「不改」，
-         否则明文密钥会被自己的掩码覆盖（用户以为改成功，实际凭证已销毁） */
+
       if (wantKey.indexOf('••••') === 0) { wantKey = cfg.key; }
       cfg.key = wantKey;
     }
@@ -2884,13 +2645,11 @@
       var at = Number(p.noticeAt);
       cfg.noticeAt = (isFinite(at) && at > 0) ? at : 0;
     }
-    /* v / redact 不接受外部改写：R-11 已删除脱敏档，字段只为旧数据形状兼容保留 */
-    /* 写盘失败与任何表单字段无关，不误标 field（2.26.9 迭代5） */
+
     if (!aiWrite(cfg)) { return { ok: false, code: E.NET_CONFIG }; }
     return { ok: true, cfg: llmConfigView() };
   }
 
-  /* 清空数据（R-01 的 removeItem 落点）：整键删除、幂等；A30 要求 getItem 之后为 null */
   function llmClearKey() {
     var ls = lsApi();
     if (ls) {
@@ -2903,16 +2662,10 @@
     return { ok: true };
   }
 
-  /* 2.47.5：seedDefaultService 已随内置默认服务一并删除（见文件头常量区的说明）。
-     启动链不再播种任何默认 AI 配置；空配置即「未配置 · 纯本地」。 */
-
-  /* ---------- 传输层：单次 POST + 硬超时（AbortController） ---------- */
-
   function endpointOf(base) {
     var s = String(base || '');
     while (s.length && s.charAt(s.length - 1) === '/') { s = s.slice(0, -1); }
-    /* 2.28.2：粘贴完整端点 URL 不再双拼 /chat/completions——双拼 404 曾被归「地址错」，
-       用户会去改一个本来正确的地址 */
+
     if (/\/chat\/completions$/i.test(s)) { return s; }
     return s + '/chat/completions';
   }
@@ -2929,8 +2682,6 @@
     return 0;
   }
 
-  /* 2.38.0：错误响应体 → 人话细节（密钥掩码、限长）。只用于归因提示，
-     绝不再发回服务端；R-01 口径——服务端若回显密钥，整段掩掉后才许上屏。 */
   function errDetailOf(bodyText, key) {
     var s = String(bodyText || '').trim();
     if (!s) { return ''; }
@@ -2943,7 +2694,7 @@
         else if (typeof e === 'string') { msg = e; }
         else if (typeof j.message === 'string') { msg = j.message; }
       }
-    } catch (err) { /* 非 JSON：取原文片段 */ }
+    } catch (err) {  }
     if (!msg) { msg = s; }
     msg = msg.replace(/\s+/g, ' ').trim();
     if (key) {
@@ -2956,29 +2707,27 @@
     var detail = errDetailOf(bodyText, key);
     function withDetail(o) { if (detail) { o.detail = detail; } return o; }
     if (status === 429 || status === 402) {
-      /* 2.29.2：402 一并归限流——免费档的 402 是 FREE_LIMIT（约 45 秒一条），
-         归进「配置不合法」桶会让界面谎报「未启用在线模型」（用户实测主诉：
-         开着开关却被告知未启用）。 */
+
       return withDetail({ ok: false, code: E.NET_RATE, retryable: true, status: status, retryAfterMs: retryAfterMs(res), reason: 'rate' });
     }
     if (status >= 500) {
-      /* 5xx 是服务端故障，不是「限流」：文案方向不同（2.28.1），码保持 NET_RATE（同为可重试） */
+
       return withDetail({ ok: false, code: E.NET_RATE, retryable: true, status: status, retryAfterMs: retryAfterMs(res), reason: 'server' });
     }
-    /* 2.28.2：401/403 是密钥/权限问题，与「地址/模型名配错」方向不同，细分 reason 供文案点名 */
+
     if (status === 401 || status === 403) {
       return withDetail({ ok: false, code: E.NET_CONFIG, retryable: false, status: status, reason: 'auth' });
     }
-    /* 2.38.0：404/405 → 地址或路径不对（旧版一律归「配置不合法」，用户不知道改哪） */
+
     if (status === 404 || status === 405) {
       return withDetail({ ok: false, code: E.NET_CONFIG, retryable: false, status: status, reason: 'endpoint' });
     }
-    /* 2.38.0：400 且响应体点名模型不存在 → 模型名错，引导改模型字段而不是瞎删配置 */
+
     if (status === 400 && /model/i.test(detail) &&
         /(not found|does not exist|unknown|invalid|no such|not exist|不支持|不存在|无效)/i.test(detail)) {
       return withDetail({ ok: false, code: E.NET_CONFIG, retryable: false, status: status, reason: 'model' });
     }
-    /* 其余 4xx：配置兜底桶，重试无意义 */
+
     return withDetail({ ok: false, code: E.NET_CONFIG, retryable: false, status: status });
   }
 
@@ -2991,16 +2740,12 @@
         return { ok: false, code: E.NET_OFFLINE, retryable: false, status: 0, reason: 'offline' };
       }
     } catch (error2) {
-      /* navigator 不可用就算了 */
+
     }
-    /* DNS 失败/拒连/CORS：fetch 抛错但 onLine 为 true——不能归「配置不合法」误导用户删配置，
-       也不能谎报「没有网络」（2.28.1 拆出独立 reason 'net'，code 保持 NET_CONFIG 仍归配置兜底桶） */
+
     return { ok: false, code: E.NET_CONFIG, retryable: false, status: 0, reason: 'net' };
   }
 
-  /* 2.28.2：部分端点不认 response_format / enable_thinking 这类可选字段，会整请求 400，
-     旧版对所有 400 一律归「配置不合法」，用户怎么改配置都没用。剥掉可选字段重发一次，
-     仍 400 才按原结果返回。返回 '' 表示没有可剥字段（无需重试）。 */
   function stripOptionalBody(bodyStr) {
     try {
       var b = JSON.parse(bodyStr);
@@ -3014,12 +2759,9 @@
     }
   }
 
-  /* timeoutMs 可选：默认 LLM_TIMEOUT_MS（6s，测试连接等短探测用）。
-     记账解析（llmPlan）显式传 LLM_PLAN_TIMEOUT_MS（20s，2.26.11），AI 解读等长任务
-     也各自传值；不传时行为与旧版一致。 */
   function httpOnce(cfg, bodyStr, timeoutMs) {
     return new Promise(function (resolve) {
-      /* 混合内容预检放最前：这种请求浏览器根本发不出去，别浪费时间等超时 */
+
       if (aiMixedBlock(cfg && cfg.baseURL)) {
         resolve({ ok: false, code: E.MIXED, retryable: false, status: 0, reason: 'mixed' });
         return;
@@ -3031,26 +2773,25 @@
       var done = false;
       var timer = null;
       var ctrl = null;
-      var compatTried = false; /* 400 剥可选字段重试：最多一次，防循环 */
+      var compatTried = false;
       function end(res) {
         if (done) { return; }
         done = true;
         if (timer) {
-          try { clearTimeout(timer); } catch (error) { /* 已触发 */ }
+          try { clearTimeout(timer); } catch (error) {  }
           timer = null;
         }
         resolve(res);
       }
       timer = setTimeout(function () {
         if (ctrl && typeof ctrl.abort === 'function') {
-          try { ctrl.abort(); } catch (error) { /* 已结束 */ }
+          try { ctrl.abort(); } catch (error) {  }
         }
         end({ ok: false, code: E.NET_TIMEOUT, retryable: false, status: 0, reason: 'timeout' });
       }, Number(timeoutMs) > 0 ? Number(timeoutMs) : LLM_TIMEOUT_MS);
 
       function send(currentBody) {
-        /* 2.29.2：无密钥（内置免费预设）时整个省掉 Authorization——实测该档发
-           「Bearer 空」或假 key 会被按无效密钥 401，比不带头的匿名通道更严。 */
+
         var headers = { 'Content-Type': 'application/json' };
         if (cfg.key) { headers.Authorization = 'Bearer ' + cfg.key; }
         var options = {
@@ -3091,8 +2832,7 @@
                 return;
               }
             }
-            /* 2.38.0：读错误响应体（≤2KB）细分归因——404 地址/路径、400 模型名、
-               401 密钥不再一锅烩。读不到体（桩/旧端点）按旧归因兜底，绝不因此卡住。 */
+
             var errBody = '';
             try {
               errBody = (res && typeof res.text === 'function') ? res.text() : '';
@@ -3131,8 +2871,6 @@
       send(bodyStr);
     });
   }
-
-  /* ---------- 信封解析（V1~V4 / F9 / F10） ---------- */
 
   function parseJsonLoose(text) {
     var s = String(text || '');
@@ -3180,8 +2918,6 @@
     return { ok: true, proposal: parsed.value };
   }
 
-  /* ---------- 提示词与请求体（§2.4 / R-11） ---------- */
-
   function sysPromptLines() {
     return [
       '你是「小账本」记账解析器。用户只发中文自然语言账目，不闲聊。',
@@ -3218,8 +2954,6 @@
     ];
   }
 
-  /* withKind：分类清单序列化时标注收支方向——categoryPairs 已构造 kind，但旧版在这里
-     丢掉了，模型只能靠名字猜收支，收入类目（工资/奖金/理财）的云端分类收益被吃掉（2.28.1） */
   function pairText(list, withKind) {
     var out = [];
     var i;
@@ -3250,8 +2984,6 @@
     return out;
   }
 
-  /* 2.38.0：分类使用次数（当前账本、未删除）——云端词表按使用频度排序，
-     超体积裁剪时先砍最不常用的。一次远端解析只全量扫一遍。 */
   function categoryUsage(cx) {
     var use = Object.create(null);
     var list = (cx && cx.db && cx.db.transactions) || [];
@@ -3270,11 +3002,7 @@
     var i;
     var src = Array.isArray(list) ? list : [];
     var use = usage && typeof usage === 'object' ? usage : null;
-    /* 保底排序（2.28.1）：截断前先稳定重排——system 分类全部保底（保持原序），
-       其余按 sort 升序（无 sort 回落原序）。旧实现按数组序截断，而用户自建分类
-       追加在数组尾部，60 上限一到先被砍的永远是用户自己的分类。
-       2.38.0：带使用次数时，用户分类改按使用频度降序（并列仍按 sort 升序）——
-       fitBody 裁剪先砍最不常用的尾部，而不是用户刚建/正在用的分类。 */
+
     var order = [];
     for (i = 0; i < src.length; i += 1) { order.push({ one: src[i], idx: i }); }
     order.sort(function (a, b) {
@@ -3324,10 +3052,6 @@
     });
   }
 
-  /* 体积兜底：先砍分类清单，再砍账户清单，最后砍原话（硬截断），保证 ≤4KB。
-     2.38.0：精确裁剪——旧版每次对半砍（60→30→15），超 3 行也丢 30 行词表；
-     现在按每行字节数估算，只丢超出体积所需的尾部条数（分类保底 6、账户保底 2），
-     配合 categoryPairs 的使用频度排序，被裁的永远是最不常用的。 */
   function fitBody(cfg, payload, modelOverride) {
     var p = payload && typeof payload === 'object' ? payload : {};
     var raw = short(norm(p.raw || ''), LLM_MAX_RAW);
@@ -3355,7 +3079,7 @@
         }
         accts = accts.slice(0, accts.length - Math.max(1, drop));
       } else if (raw.length > 16) {
-        /* 中文 UTF-8 一字 3 字节：按超出量折算要砍的字数，ASCII 多时循环再补 */
+
         raw = raw.slice(0, Math.max(16, raw.length - Math.ceil(over / 3)));
       } else {
         cats = [];
@@ -3367,9 +3091,6 @@
     return { body: body, raw: raw };
   }
 
-  /* 2.32.1：免费预设只发主模型。备用档 Qwen3.5-9B 已变推理模型，12s 解析上限内
-     拿不到内容，切换只会把「限流快失败」拖成「12s 超时」；自定义服务同样单模型。
-     保留数组形态，未来有实测过关的备用模型再往这里加。 */
   function modelChainOf(cfg) {
     return [cfg.model];
   }
@@ -3379,8 +3100,7 @@
     var i = 0;
     function attempt() {
       return httpOnce(cfg, buildFor(models[i]), timeoutMs).then(function (res) {
-        /* 2.32.1：链已退化为单模型（见 modelChainOf），这里的切换循环留给未来实测
-           过关的备用档；只有限流/服务故障（快速失败）才切，超时一律直接回落。 */
+
         if (res && res.retryable && res.code !== E.NET_TIMEOUT && i < models.length - 1) {
           i += 1;
           return attempt();
@@ -3391,18 +3111,16 @@
     return attempt();
   }
 
-  /* ---------- llm.plan / llm.test ---------- */
-
   function llmNotReadyCode(cfg) {
     if (!aiConfigured(cfg)) { return E.NOT_CONFIGURED; }
-    /* 已配置但未同意隐私告知：分码提示真实缺口，不再混用「没配置」（2.26.9 迭代3） */
+
     if (Number(cfg.noticeAt) <= 0) { return E.NOT_ACKED; }
     if (cfg.enabled !== true) { return E.AI_DISABLED; }
     return '';
   }
 
   function llmPlan(payload, state, cx) {
-    /* 两种调用口径都收：plan(payload)（DESIGN §1.4）与 plan(text, state, cx)（任务书） */
+
     if (typeof payload === 'string' || payload === null || payload === undefined) {
       var ctx0 = safeCx(cx);
       var text0 = typeof payload === 'string' ? payload : '';
@@ -3446,10 +3164,9 @@
           code: (res && res.code) || E.NET_BAD,
           retryable: !!(res && res.retryable),
           status: (res && res.status) || 0,
-          /* 2.32.1：reason 必须透传——429 与 5xx 同码不同因，丢了 reason 后
-             「服务繁忙」会被 reasonOf 按最后的 NET_TIMEOUT 误报成「网络超时」 */
+
           reason: (res && res.reason) || '',
-          /* 2.38.0：服务端错误细节（已掩码）透传给界面，点名地址/模型/密钥哪个错 */
+
           detail: (res && res.detail) || ''
         };
       });
@@ -3463,14 +3180,11 @@
     if (!aiConfigured(cfg)) {
       return Promise.resolve({ ok: false, code: E.NOT_CONFIGURED });
     }
-    /* 测试连接同样是出站请求：没告知过（noticeAt=0）就不发（A28）；分码见迭代3 */
+
     if (Number(cfg.noticeAt) <= 0) {
       return Promise.resolve({ ok: false, code: E.NOT_ACKED });
     }
-    /* 免费预设走 20s 门；自定义服务维持 6s。
-       2.32.1：HTTP 200 不等于模型可用——推理模型会把 token 预算烧在 reasoning 上
-       返回空 content（finish_reason=length），旧版据此报「连接正常」是假阳性。
-       测试连接必须真的拿到非空内容才算连通。 */
+
     return httpChain(cfg, function (model) {
       return JSON.stringify({
         model: model,
@@ -3481,7 +3195,7 @@
       });
     }, aiIsPreset(cfg) ? LLM_PLAN_TIMEOUT_MS : LLM_TIMEOUT_MS).then(function (res) {
       if (!res || !res.ok) {
-        /* reason 透传：5xx（server）与 429（rate）同码不同因，设置页文案要能区分（2.28.1） */
+
         return { ok: false, code: (res && res.code) || E.NET_BAD, reason: res && res.reason, detail: (res && res.detail) || '' };
       }
       var choice = res.json && res.json.choices && res.json.choices[0];
@@ -3494,12 +3208,6 @@
     });
   }
 
-  /* ---------- llm.chat：通用对话出口（AI 月度解读等长任务用） ----------
-   * 传输仍走 httpOnce，不复制 fetch；与 llmPlan 的差异只在：请求体由调用方的
-   * messages/opts 组装、超时与 max_tokens 可单独传。
-   * R-01/T06 密钥边界：原始密钥不出本文件，故调用方不传 cfg——内部 aiRead()。
-   * opts：{ timeoutMs, maxTokens, extraBody }；extraBody 顶层合并进请求体
-   * （如 enable_thinking:false）。返回与 httpOnce 同形，永不 reject。 */
   function llmChat(messages, opts) {
     var o = opts && typeof opts === 'object' ? opts : {};
     var cfg = aiRead();
@@ -3509,7 +3217,7 @@
     if (!list.length) { return Promise.resolve({ ok: false, code: E.NET_BAD, retryable: false, status: 0 }); }
     var extra = o.extraBody;
     var timeoutMs = Number(o.timeoutMs) > 0 ? Number(o.timeoutMs) : LLM_TIMEOUT_MS;
-    /* 2.29.2：与 plan 共用 httpChain；2.32.1 起免费预设只剩主模型，不再切慢速备用。 */
+
     return httpChain(cfg, function (model) {
       var body = {
         model: model,
@@ -3532,8 +3240,6 @@
     }, timeoutMs);
   }
 
-  /* ---------- 值域校验（V9~V14） ---------- */
-
   function centsOf(value) {
     if (value === null || typeof value === 'undefined' || value === '') {
       return { ok: false, code: E.NO_AMOUNT };
@@ -3547,7 +3253,7 @@
     if (typeof value === 'string') {
       var s = value.trim();
       if (!s) { return { ok: false, code: E.NO_AMOUNT }; }
-      /* 单位是分：带小数点一律拒（35.5 分无意义） */
+
       if (!/^[0-9]+$/.test(s)) { return { ok: false, code: E.INVALID }; }
       var n = Number(s);
       if (!isFinite(n) || n === 0 || n > LLM_MAX_CENTS) { return { ok: false, code: E.INVALID }; }
@@ -3585,8 +3291,6 @@
     return out;
   }
 
-  /* ---------- 单笔装配（§2.2 逐字段：只有语义字段信模型，身份/归属/审计全本地） ---------- */
-
   function remoteItem(pitem, planId, index, cx, segText) {
     var item = {
       id: idFor(planId, index),
@@ -3610,7 +3314,6 @@
     var src = pitem && typeof pitem === 'object' ? pitem : {};
     var text = norm(segText || '');
 
-    /* V9 类型 */
     if (src.type === 'expense' || src.type === 'income' || src.type === 'transfer') {
       item.type = src.type;
     } else if (src.type !== null && typeof src.type !== 'undefined' && src.type !== '') {
@@ -3619,7 +3322,6 @@
       item.issues.push({ field: 'type', code: E.INVALID, message: '收支类型没给，选一个', options: ['expense', 'income', 'transfer'] });
     }
 
-    /* V10 / V11 金额 */
     var cents = centsOf(src.amountCents);
     if (cents.ok) {
       item.amountCents = cents.cents;
@@ -3632,7 +3334,6 @@
       });
     }
 
-    /* V12 日期 / V13 时间 / V14 备注 */
     var day = dateOf(src.date, cx);
     if (day.ok) {
       item.date = day.date;
@@ -3649,7 +3350,6 @@
     item.note = cut || short(stripKnown(text || segText || ''), MAX_NOTE);
     item.tags = tagsOf(src.tags);
 
-    /* V15 账户：账户不重要，只有和本地候选完全匹配才采纳，否则一律默认账户 */
     var wantAccount = typeof src.accountId === 'string' ? src.accountId.trim() : '';
     if (wantAccount && findIn(cx.liveAccounts, wantAccount)) {
       item.accountId = wantAccount;
@@ -3665,7 +3365,6 @@
       item.issues.push({ field: 'accountId', code: E.AMBIGUOUS_ACCOUNT, message: '还没有可用账户，先在小账本里添加一个' });
     }
 
-    /* V16 分类：kind 必须与 type 一致，否则 resolveCategory → fallbackCategoryId */
     if (item.type === 'transfer') {
       item.categoryId = '';
     } else {
@@ -3688,7 +3387,6 @@
       }
     }
 
-    /* V17 转账：转入账户也不问，自动补一个和转出不同的默认账户；V19 非转账清空 */
     if (item.type === 'transfer') {
       var wantTo = typeof src.toAccountId === 'string' ? src.toAccountId.trim() : '';
       if (wantTo && wantTo !== item.accountId && findIn(cx.liveAccounts, wantTo)) {
@@ -3717,8 +3415,6 @@
     return item;
   }
 
-  /* ---------- create / update / delete 装配（V5~V21） ---------- */
-
   function targetOptions(matches, cx) {
     return (matches || []).slice(0, MAX_TARGETS).map(function (tx) {
       return {
@@ -3745,8 +3441,7 @@
     if (list.length > MAX_BATCH) { return { ok: false, code: E.BATCH_TOO_LARGE }; }
     var segs = [];
     try { segs = splitSegments(raw, cx) || []; } catch (error) { segs = []; }
-    /* 2.29.2：与 parseCreate 同口径——云端装配的计划 id 也带 nonce，
-       否则「云端记→撤销→云端再记同句」会撞 E_AS_CONFLICT_ID。 */
+
     var planId = fingerprint(raw, cx, submitNonce());
     var plan = {
       id: planId,
@@ -3768,10 +3463,10 @@
       else if (list.length === 1) { seg = raw; }
       plan.items.push(remoteItem(pitem, planId, i, cx, seg));
     }
-    try { markDuplicates(plan, cx); } catch (error2) { /* 重复检测失败不影响装配 */ }
+    try { markDuplicates(plan, cx); } catch (error2) {  }
     var bad = plan.items.filter(function (it) { return it.issues.length > 0; });
     if (bad.length) {
-      /* 铁律：多笔里有一笔结构性问题 → 整批 B，绝不部分接受 */
+
       if (plan.items.length > 1) { return { ok: false, code: bad[0].issues[0].code }; }
       return { ok: true, plan: plan };
     }
@@ -3813,8 +3508,7 @@
     }
     if (hasOwn(p, 'date') && typeof p.date === 'string' && p.date.trim()) {
       var day = dateOf(p.date, cx);
-      /* 2.44.9（F25）：非法日期不再静默丢弃——旧版不进 patch 也不报错，回落本地
-         buildUpdatePlan 后叠加 F52 可能转成金额修改。现在明确报日期错。 */
+
       if (!day.ok) { return { ok: false, code: E.DATE_INVALID }; }
       if (day.given && day.date !== target.date) { out.date = day.date; }
     }
@@ -3824,8 +3518,7 @@
   function buildRemoteEdit(proposal, raw, cx, state, kind) {
     var edit = proposal.edit && typeof proposal.edit === 'object' && !Array.isArray(proposal.edit) ? proposal.edit : {};
     var hint = typeof edit.targetHint === 'string' ? short(edit.targetHint.replace(/\s+/g, ' ').trim(), 60) : '';
-    /* targetHint 是模型挑出来的「更精确的描述」，单独试比拼接更准；
-       拼接会把原话里的新金额/新日期当成筛选条件，反而筛空。 */
+
     var probes = hint ? [hint, raw, raw + ' ' + hint] : [raw];
     var found = null;
     var lastFail = null;
@@ -3853,7 +3546,7 @@
 
     if (kind === 'delete') {
       var del = buildDeletePlan(target, cx);
-      /* R-02：plan.raw 恒等于用户原话（本地 buildDeletePlan 保持不动） */
+
       del.raw = norm(raw);
       return { ok: true, plan: del, target: target };
     }
@@ -3870,7 +3563,7 @@
     }
     var local = null;
     if (!Object.keys(values).length && !replaceType) {
-      /* 模型没给出可用字段：整份交给本地解析器（本地语义不动） */
+
       try { local = buildUpdatePlan(raw, target, cx); } catch (error2) { local = null; }
       if (!local || !local.ok) {
         return askFail(E.UNKNOWN, '没听出要改哪个字段（金额/分类/账户/日期）', []);
@@ -3899,10 +3592,6 @@
     return { ok: true, plan: plan, target: target };
   }
 
-  /* buildPlan(proposal, raw, cx, state)：
-   *   → {ok:true, plan, target?} 正常装配
-   *   → {ok:false, ask:true, code, question, options} A 追问
-   *   → {ok:false, code} B 回落本地 / C 报错 */
   function looksLikeCx(value) {
     if (!value || typeof value !== 'object') { return false; }
     if (Array.isArray(value.liveAccounts) || Array.isArray(value.liveCategories)) { return true; }
@@ -3910,8 +3599,7 @@
   }
 
   function buildPlan(proposal, raw, a, b) {
-    /* 两种口径都收：buildPlan(proposal, text, cx, state)（DESIGN §2.2 / 任务书）
-       与 buildPlan(proposal, text, state, cx) 的书写顺序漂移。 */
+
     var cxIn = a;
     var stateIn = b;
     if (!looksLikeCx(cxIn) && looksLikeCx(stateIn)) {
@@ -3931,15 +3619,10 @@
     }
     if (intent === 'create') { return buildRemoteCreate(proposal, text, cx); }
     if (intent === 'update' || intent === 'delete') { return buildRemoteEdit(proposal, text, cx, state, intent); }
-    /* query / need_clarify 不经 buildPlan（respondRemote 里各自处理） */
+
     return { ok: false, code: E.UNKNOWN };
   }
 
-  /* ---------- intent 级装配 ---------- */
-
-  /* 2.29.2：账户类补问判定——免费模型爱为「没提账户」追问「用哪个账户」。
-     账户本来就有默认口径（defaultAccountId），问了也白问；且这类补问的选项
-     （ac_* / 账户名）被点回去会当成新话头落进聊天兜底，纯属添乱。一律不问。 */
   function isAccountClarify(proposal, ctx) {
     var src = proposal && proposal.clarify && typeof proposal.clarify === 'object' && !Array.isArray(proposal.clarify) ? proposal.clarify : null;
     if (!src) { return false; }
@@ -4058,18 +3741,15 @@
     };
   }
 
-  /* ---------- 失败 → 本地模式（绝不静默） ---------- */
-
   function reasonOf(code, res) {
-    /* httpOnce 层已标好的细分原因（'net'/'server'/'offline'/'timeout'/'mixed'）优先直通：
-       5xx 与 429 同码不同因，只有 res.reason 能区分（2.28.1） */
+
     if (res && typeof res.reason === 'string' && res.reason) { return res.reason; }
     if (code === E.NET_TIMEOUT) { return 'timeout'; }
     if (code === E.NET_RATE) { return 'rate'; }
     if (code === E.NET_BAD) { return 'bad'; }
     if (code === E.AI_DISABLED) { return 'disabled'; }
     if (code === E.NOT_ACKED) { return 'privacy'; }
-    /* 2.26.13：https 页面配了 http:// 地址，报「返回内容无法识别」会把用户带偏 */
+
     if (code === E.MIXED) { return 'mixed'; }
     if (code === E.NOT_CONFIGURED || code === E.NET_CONFIG) {
       var offline = false;
@@ -4093,7 +3773,7 @@
         reply: { kind: 'hint', text: M.E_AS_UNKNOWN, options: [] }
       };
     }
-    /* 2.38.0：detail 是服务端错误的人话细节（已掩码），界面挂在回落横幅后面 */
+
     return { state: out.state, reply: out.reply, mode: 'local-fallback', reason: reason || '', detail: detail || '' };
   }
 
@@ -4108,10 +3788,6 @@
     }
   }
 
-  /* ---------- 自由对话兜底（2.29.2） ----------
-   * 本地听不懂的句子（无金额、无改/删/查特征）不再硬回「没听懂」：联网就绪时把
-   * 当轮原话交给模型自然回答。仍然只发这一句话（不发账户/分类名单），失败照常
-   * 回落本地——与 respondRemote 同一个「绝不静默」口径。 */
   var CHAT_MAX_REPLY = 300;
 
   function chatSystemText(today) {
@@ -4125,7 +3801,6 @@
     ].join('\n');
   }
 
-  /* 模型偶尔会带围栏/引号/前后空行，聊天回复只留干净的短文本 */
   function chatClean(text) {
     var s = String(text || '').trim();
     s = s.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim();
@@ -4138,10 +3813,9 @@
     }
     s = s.replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
     if (!s) { return ''; }
-    /* 2.44.9（F51）：模型把聊天当解析任务误返 plan JSON 时，不得把裸 JSON 上屏——
-       识别为合法 JSON 即清空，交回 localReply 兜底。 */
+
     if (s.charAt(0) === '{' || s.charAt(0) === '[') {
-      try { JSON.parse(s); return ''; } catch (error) { /* 不是合法 JSON，照常当文本 */ }
+      try { JSON.parse(s); return ''; } catch (error) {  }
     }
     return short(s, CHAT_MAX_REPLY);
   }
@@ -4178,17 +3852,11 @@
       }
       resolve(localReply(text, state, cx, reasonOf(res && res.code, res), res && res.detail));
     }, function () {
-      /* 2.38.0：聊天出口也绝不静默——链路意外 reject 时照常回落本地 */
+
       resolve(localReply(text, state, cx, 'bad'));
     });
   }
 
-  /* ---------- 本地快车道（2.29.2，竞品吸收：鲨鱼记账「3 秒记一笔」） ----------
-   * 联网开启也不再每句都等云端：明确记账句（intent=create）先跑本地解析，
-   * 整批干净（金额齐、无补问项）就直接秒回预览卡——零延迟、零限流，预览卡
-   * 本身就是纠错口。本地拿不准（缺金额/多笔画分不清/类型冲突）的难句才交给
-   * 模型。查询/改/删不上快车道：本地日期口径有盲区（如「上上周」），答错比
-   * 答慢更伤，维持云端优先。 */
   function fastLocalReply(text, state, cx) {
     if (detectIntent(text) !== 'create') { return null; }
     var out = null;
@@ -4199,16 +3867,12 @@
     }
     var reply = out && out.reply;
     if (!reply) { return null; }
-    /* 2.32.2：草稿冲突也在本地秒回——旧版把冲突丢给云端，模型会答非所问
-       （用户实测：明确一句「烟14.09」，云端却问「14.09 是什么意思」）。 */
+
     if (reply.kind === 'conflict') {
       return { state: out.state, reply: reply, mode: 'local', reason: '' };
     }
     if (reply.kind !== 'preview' || reply.canConfirm !== true) { return null; }
-    /* 2.29.2：鲨鱼式分档收口——nl 落到「其他」兜底分类（本地词表认不出，如
-       「炒土鸡」）说明没把握，在线模式升级给模型定分类，不拿「其他」直记糊弄
-       （用户实测主诉）。nl 缺席的沙箱/极端降级同口径。云端失败照旧回落本地，
-       绝不阻塞记账。 */
+
     var fastItems = (reply.plan && reply.plan.items) || [];
     for (var fi = 0; fi < fastItems.length; fi += 1) {
       var fitem = fastItems[fi];
@@ -4219,9 +3883,6 @@
     return { state: out.state, reply: reply, mode: 'local', reason: '' };
   }
 
-  /* 查询快车道（2.29.2，鲨鱼式置信分档）：句子带显式时间词（今天/大前天/上上周/
-     本周末/上月/近7天…）时本地统计秒答且口径确定；无时间词的「本月兜底」是猜测，
-     猜错比答慢更伤——这类仍交云端。 */
   function fastLocalQueryReply(text, state, cx) {
     if (detectIntent(text) !== 'query') { return null; }
     var probe = resolveRange(text, cx);
@@ -4237,22 +3898,18 @@
     return { state: out.state, reply: reply, mode: 'local', reason: '' };
   }
 
-  /* respondRemote(text, state, cx) → Promise<{state, reply, mode:'online'|'local-fallback', reason}>
-   * 软提示（LLM_SOFT_MS，2.26.11 起 8s）由界面消费；这里只负责硬 20s 兜底与回落，永不 reject。 */
   function respondRemote(text, state, cx) {
     var ctx = safeCx(cx);
     return new Promise(function (resolve) {
       var cfg = aiRead();
       if (!aiConfigured(cfg) || cfg.enabled !== true || Number(cfg.noticeAt) <= 0) {
-        /* 回落原因三分：关了=disabled、没配齐=config、配齐但未告知=privacy（迭代3） */
+
         var gateReason = cfg.enabled !== true ? 'disabled'
           : (!aiConfigured(cfg) ? 'config' : 'privacy');
         resolve(localReply(text, state, ctx, gateReason));
         return;
       }
-      /* 2.32.2：补问/草稿的「取消/继续/放弃」是控制词，不是聊天。
-         它们的 detectIntent 都是 unknown，旧版会走下面的聊天出口，
-         结果联网模式下按钮/取消还是没反应——必须先本地处理。 */
+
       var ctrlInput = norm(text);
       var hasOpenState = !!(state && (state.pending || state.draft));
       if (hasOpenState && (isCancelText(ctrlInput) || isResumeControl(ctrlInput))) {
@@ -4262,8 +3919,7 @@
           return;
         }
       }
-      /* 2.44.9（F29）：云端追问/多目标待答时，补答先交本地承接（合并原话+补答 / 点选目标），
-         不得让选项 value（expense/income/tx_id）掉进自由聊天把原账丢了。 */
+
       if (state && state.pending && (state.pending.field === 'remote-clarify' || state.pending.field === 'target')) {
         var rcOut = respond(text, state, ctx);
         if (rcOut && rcOut.reply) {
@@ -4271,13 +3927,12 @@
           return;
         }
       }
-      /* 2.29.2：自由对话兜底——本地意图听不懂的句子直接走聊天出口（先本地判意图，
-         不为这类句子白等一次解析）；失败照常回落本地。 */
+
       if (detectIntent(text) === 'unknown') {
         chatFallback(text, state, ctx, resolve, cfg);
         return;
       }
-      /* 2.29.2：本地快车道——简单记账句秒回，不吃云端延迟与限流 */
+
       var fast = fastLocalReply(text, state, ctx);
       if (fast) {
         resolve(fast);
@@ -4318,8 +3973,7 @@
     var proposal = res.proposal;
     var intent = typeof proposal.intent === 'string' ? proposal.intent : '';
     if (intent === 'need_clarify') {
-      /* 2.29.2：账户类补问不问——回落本地解析（本地会填默认账户，直接出预览/直记）。
-         mode 用 'local'：这不是云端失败，不得套「回落」提示。 */
+
       if (isAccountClarify(proposal, ctx)) {
         var localFall = null;
         try { localFall = respond(text, state, ctx); } catch (error) { localFall = null; }
@@ -4330,8 +3984,7 @@
       }
       var ask = remoteClarify(proposal);
       if (!ask) { return null; }
-      /* 2.44.9（F29）：追问落持久 pending——旧版 cloneState 不写 pending，
-         下一轮选项 value 被判 unknown 掉进聊天，原账永久丢失。 */
+
       var nextClarify = cloneState(state);
       var askOpts = ask.options || [];
       var hasTxOpt = askOpts.some(function (o) { return o && /^tx_/i.test(String(o.value)); });
@@ -4352,8 +4005,7 @@
     if (intent === 'query') {
       var q = remoteQuery(proposal, text, ctx, state);
       if (q) { return q; }
-      /* 2.38.0：云端判查询但本地装配失败——转本地继续处理（mode local），
-         不再落回落桶被误报「返回的内容看不懂」（旧版 reason 'bad' 归因错位）。 */
+
       var qLocal = null;
       try { qLocal = respond(text, state, ctx); } catch (error) { qLocal = null; }
       if (qLocal && qLocal.reply) {
@@ -4364,8 +4016,7 @@
     var built = buildPlan(proposal, text, ctx, state);
     if (!built || built.ok !== true) {
       if (built && built.ask) {
-        /* 2.44.9（F29）：装配阶段的追问（多目标/非法日期等）同样落持久 pending，
-           多目标选项可点选（answerTarget），其余走 remote-clarify 合并承接。 */
+
         var nextAsk = cloneState(state);
         var bOpts = built.options || [];
         var bHasTx = built.code === E.TARGET_MULTI || bOpts.some(function (o) { return o && /^tx_/i.test(String(o.value)); });
@@ -4421,8 +4072,6 @@
     return { state: next, reply: previewEdit(plan, built.target, ctx), mode: 'online', reason: '' };
   }
 
-  /* ============================== 导出 ============================== */
-
   var api = {
     version: '1.0.0',
     MAX_BATCH: MAX_BATCH,
@@ -4476,8 +4125,7 @@
     previewEdit: previewEdit,
     planLabel: planLabel,
     execute: execute,
-    /* 2.28.8：revertEntry/undoEntry/undo 组随撤销历史机制移除。 */
-    /* 联网段：配置读写 + 两条出站入口（传输层只在本文件，NET_ALLOW 只放这一个文件） */
+
     llm: {
       getConfig: llmGetConfig,
       setConfig: llmSetConfig,
@@ -4488,7 +4136,7 @@
       plan: llmPlan,
       buildPlan: buildPlan,
       respondRemote: respondRemote,
-      /* 2.29.2：内置免费预设视图 + 当前配置是否命中预设（供设置页一键应用与开关门判定） */
+
       preset: function () {
         return { id: AI_PRESET.id, baseURL: AI_PRESET.baseURL, model: AI_PRESET.model, keyless: true };
       },

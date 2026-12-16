@@ -1,29 +1,4 @@
-/* 小账本 2.43.0 · js/modules/inline-edit.js · 首页/明细行内编辑（2.42.0 新增）
- * ------------------------------------------------------------------
- * 流水行四个热区（图标→种类 / 文字→批注 / 金额→金额 / 时间→日期时间）的
- * 共享底座：校验与 commit mutator 是纯函数（Node 可测），浮层与行内输入是
- * 通用 DOM 件；接线在 ledger.js buildItem，写通道仍唯一走 ctx.commit。
- *
- * 公开：XZB.Core.inlineEdit（纯函数）与 XZB.ui.inlineEdit / XZB.UI.inlineEdit（DOM 件 + 纯函数转口）
- *   纯函数：
- *     parseAmountText(text) -> { ok:true, cents } | { ok:false, code:'E_AMOUNT_INVALID' }
- *     isValidDateStr(s) / isValidTimeStr(s) -> boolean
- *     normalizeNote(raw) -> trim 后截断 80 字的字符串
- *     validatePatch(input) -> { ok:true, patch } | { ok:false, code }
- *     buildTxPatchMutator(txId, patch, nowIso, normalize) -> commit mutator
- *     categoriesForKind(list, kind) -> 同收支 kind 的未删分类数组
- *   DOM 件（无 document 时恒返回 null，Node 沙箱安全）：
- *     openPopover(anchor, width, build) -> { element, close }；全局单实例，点外部/Esc/滚动/resize 关闭
- *     closePopover()
- *     mountNoteInput(host, value, { onCommit, onCancel }) -> { destroy }
- *     mountAmountInput(host, cents, sign, { onCommit, onCancel, onInvalid }, beforeNode) -> { destroy }
- *       2.43.0：回车提交且金额无效 → 编辑器保留（红下划线+轻晃+行内提示）并重新全选；
- *       失焦提交且无效 → 关闭并回调 onInvalid({ via:'blur' })。onInvalid 收到 { via:'enter'|'blur' }。
- *     flashRow(node)
- *
- * 约束：金额只用整数分；日期只用本地字符串；用户数据一律 textContent；
- *       不碰 IndexedDB / localStorage；类名走 s-ledger-* 封闭集合。
- */
+/* 小账本 2.43.0 · js/modules/inline-edit.js · 首页/明细行内编辑（2.42.0 新增） */
 (function (global) {
   'use strict';
 
@@ -31,10 +6,8 @@
   var Core = XZB.Core || (XZB.Core = {});
   var UI = XZB.UI || (XZB.UI = {});
 
-  var NOTE_MAX = 80;            /* 与 schema LIMITS.txNote、add.js、bill-import.js 一致（2.44.1 修 P2-1：原 30 会静默截断既有长批注） */
-  var CENTS_MAX = 99999999999;   /* 9 位整数元 + 2 位小数，与 keypad 口径一致 */
-
-  /* ---------------- 纯函数 ---------------- */
+  var NOTE_MAX = 80;
+  var CENTS_MAX = 99999999999;
 
   function parseAmountText(text) {
     var raw = String(text === undefined || text === null ? '' : text).trim();
@@ -62,8 +35,6 @@
     return String(raw === undefined || raw === null ? '' : raw).trim().slice(0, NOTE_MAX);
   }
 
-  /* input 只认五个键：categoryId / note / amountText / amountCents / date / time；
-     未出现的键不进 patch（mutator 只改目标字段，其余原样保留）。 */
   function validatePatch(input) {
     var o = input || {};
     var patch = {};
@@ -93,8 +64,6 @@
     return { ok: true, patch: patch };
   }
 
-  /* 与 doDelete 同款 mutator 形态：定位 → 软删守卫 → 全字段拷贝 → 只覆写 patch →
-     updatedAt → 可选 schema.normalizeTransaction。找不到 / 已软删恒 abort。 */
   function buildTxPatchMutator(txId, patch, nowIso, normalize) {
     var id = String(txId || '');
     var fields = patch || {};
@@ -143,13 +112,10 @@
   };
   Core.inlineEdit = pure;
 
-  /* ---------------- DOM 件（浏览器专属） ---------------- */
-
   function doc() {
     return typeof global.document !== 'undefined' ? global.document : null;
   }
 
-  /* 2.43.0：提示语分设备——触屏没有回车/Esc 键，恒显示「点空白处保存」。 */
   function isCoarsePointer() {
     try {
       return !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
@@ -184,8 +150,7 @@
     d.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && popHandle) { closePopover(); }
     }, true);
-    /* 2.43.0：浮层 position:fixed 只定位一次，列表一滚就脱离锚点行——滚动/resize 即关。
-       浮层内部自身的滚动（事件目标在浮层内）不算，避免误关。 */
+
     d.addEventListener('scroll', function (event) {
       if (!popHandle) { return; }
       var t = event.target;
@@ -199,7 +164,6 @@
     }
   }
 
-  /* 锚定浮层：视口内 clamp（下方放不下翻到上方），全局单实例。 */
   function openPopover(anchor, width, build) {
     var d = doc();
     if (!d || !anchor || typeof build !== 'function') { return null; }
@@ -228,7 +192,6 @@
     event.stopPropagation();
   }
 
-  /* 行内批注输入：回车/失焦保存，Esc 取消；点击不冒泡到行热区。 */
   function mountNoteInput(host, value, handlers) {
     var d = doc();
     if (!d || !host) { return null; }
@@ -268,9 +231,6 @@
     };
   }
 
-  /* 行内金额输入：sign 由调用方给（'-¥' / '+¥' / '¥'）。
-     2.43.0：回车提交且无效 → 不丢输入，红下划线+轻晃+行内提示，重新全选待改；
-     失焦提交且无效 → 关闭并走 onInvalid({ via:'blur' })（调用方还原+提示）。 */
   function mountAmountInput(host, cents, sign, handlers, beforeNode) {
     var d = doc();
     if (!d || !host) { return null; }
@@ -295,7 +255,7 @@
       errHint = null;
     }
     function markInvalid() {
-      /* 重触发晃动动画：先摘类、强制回流、再挂回 */
+
       wrap.classList.remove('is-invalid');
       void wrap.offsetWidth;
       wrap.classList.add('is-invalid');
@@ -321,7 +281,7 @@
         return;
       }
       if (via === 'enter') {
-        /* 编辑器保留：标红提示并重新全选，用户刚打的字不丢 */
+
         markInvalid();
         if (typeof hs.onInvalid === 'function') { hs.onInvalid({ via: 'enter', value: input.value }); }
         input.focus();

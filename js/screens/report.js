@@ -1,11 +1,4 @@
-/* 小账本 2.40.0 · js/screens/report.js
- * 解读报告：存档列表（#/report）与报告详情（#/report?id=）。
- * 报告是生成时的只读快照（纯数据 payload），详情按快照渲染，不随账单变动；
- * 「重新生成」深链回统计页覆盖当天同账期记录；「删除」只删快照，不动账单。
- * 契约：XZB.screens.register('report', { title, subtitle, render, destroy })
- * 依赖：XZB.core.{dates,money}、XZB.ui.{icons,charts,sheet}、XZB.app.reports
- * 硬规则：不碰 IndexedDB / localStorage；金额一律整数分；存档读写只经 XZB.app.reports。
- */
+/* 小账本 2.40.0 · js/screens/report.js */
 (function (global) {
   'use strict';
 
@@ -38,8 +31,6 @@
     error: ''
   };
 
-  /* ---------------- 小工具 ---------------- */
-
   function el(tag, attrs, kids) {
     var node = document.createElement(tag);
     var options = attrs || {};
@@ -63,14 +54,14 @@
 
   function iconNode(name, size) {
     if (icons && typeof icons.node === 'function') {
-      try { return icons.node(name, { size: size || 16 }); } catch (error) { /* 回落 */ }
+      try { return icons.node(name, { size: size || 16 }); } catch (error) {  }
     }
     return el('span', { className: 's-report-glyph', text: String(name || '').slice(0, 1) });
   }
 
   function fmt(cents) {
     if (money && typeof money.formatCents === 'function') {
-      try { return String(money.formatCents(cents, {})); } catch (error) { /* 回落 */ }
+      try { return String(money.formatCents(cents, {})); } catch (error) {  }
     }
     return '¥' + (Math.round(Number(cents) || 0) / 100).toFixed(2);
   }
@@ -130,8 +121,6 @@
     return card;
   }
 
-  /* ---------------- 存档列表 ---------------- */
-
   function listView() {
     var wrap = el('div', { className: 's-report' });
     var card = moduleCard('报告存档', '每日解读快照 · 点按查看', 's-report-listcard');
@@ -174,8 +163,6 @@
     return wrap;
   }
 
-  /* ---------------- 报告详情 ---------------- */
-
   function sumCell(label, cents, tone) {
     var cell = el('div', { className: 's-insights-sum__cell' });
     cell.appendChild(el('span', { className: 's-insights-sum__label', text: label }));
@@ -201,7 +188,6 @@
     head.appendChild(el('p', { className: 's-insights-ai__hint', text: meta }));
     wrap.appendChild(head);
 
-    /* 核心结论 */
     if (Array.isArray(p.core) && p.core.length) {
       var core = el('section', { className: 'c-card s-insights-core' });
       var coreList = el('ul', { className: 's-insights-core__list' });
@@ -215,7 +201,6 @@
       wrap.appendChild(core);
     }
 
-    /* 收支摘要 */
     if (p.totals) {
       var sum = moduleCard('收支摘要', null, 's-insights-summary');
       var net = Number(p.netCents) || 0;
@@ -228,8 +213,7 @@
       grid.appendChild(sumCell('收入', p.totals.incomeCents, 'income'));
       grid.appendChild(sumCell('支出', p.totals.expenseCents, 'expense'));
       var mom = el('div', { className: 's-insights-sum__cell' });
-      /* 2.44.13：多月存档的基期是前 N 个月同长窗口，措辞跟窗口走；
-         旧存档没有 months 字段时从 rangeLabel 回退解析 */
+
       var spanMonths = Number(p.months) > 1 ? Number(p.months) : (function () {
         var mm = /近(\d+)个月/.exec(String(p.rangeLabel || ''));
         return mm ? Number(mm[1]) : 1;
@@ -263,7 +247,6 @@
       wrap.appendChild(sum);
     }
 
-    /* 消费结构（环图＋清单，清单可跳回统计页钻取） */
     if (Array.isArray(p.cats) && p.cats.length) {
       var structure = moduleCard('消费结构', null, 's-insights-structure');
       var body = el('div', { className: 's-insights-structure__body' });
@@ -280,7 +263,7 @@
         var dot = el('span', { className: 's-insights-legend__dot', 'aria-hidden': 'true' });
         dot.style.background = 'var(' + (c.colorVar || '--c-text-3') + ')';
         row.appendChild(dot);
-        /* 2.44.13：快照清单单行对齐——类别名左，金额·占比·笔数右同一基线 */
+
         row.className += ' is-folded';
         var main = el('span', { className: 's-insights-legend__main' });
         main.appendChild(el('span', { className: 's-insights-legend__name', text: c.name }));
@@ -300,10 +283,9 @@
             return { label: c.name, amountCents: c.amountCents, color: c.colorVar || '--c-text-3' };
           }), { height: 196, thickness: 22, centerSub: '总支出', ariaLabel: '支出分类构成快照' });
         }
-      } catch (error) { /* 图失败不影响其余快照内容 */ }
+      } catch (error) {  }
     }
 
-    /* 收支趋势（快照折线） */
     if (p.trend && Array.isArray(p.trend.labels) && p.trend.labels.length) {
       var trendCard = moduleCard('收支趋势', '生成时的近 12 月窗口', 's-report-trend');
       var box = el('div', { className: 's-stats-trend__box' });
@@ -325,10 +307,9 @@
             ariaLabel: '收支趋势快照'
           });
         }
-      } catch (error) { /* 同上 */ }
+      } catch (error) {  }
     }
 
-    /* AI / 本地解读 */
     if (p.ai && (p.ai.summary || (Array.isArray(p.ai.items) && p.ai.items.length))) {
       var aiCard = moduleCard(p.ai.source === 'ai' ? 'AI 解读' : '本地解读', null, 's-insights-ai');
       var aiBody = el('div', { className: 's-insights-ai__body' });
@@ -360,7 +341,6 @@
       wrap.appendChild(aiCard);
     }
 
-    /* 值得留意 */
     if (Array.isArray(p.tips) && p.tips.length) {
       var tips = moduleCard('值得留意', null, 's-insights-tips');
       var tipList = el('div', { className: 's-insights-tips__list' });
@@ -377,9 +357,6 @@
       wrap.appendChild(tips);
     }
 
-    /* 2.44.12：体检段退场（与统计页同步）；本轮 起新报告不再采集体检数据，旧存档里的 audit 字段只读不渲染 */
-
-    /* 行动建议（快照里的深链） */
     if (Array.isArray(p.actions) && p.actions.length) {
       var actions = moduleCard('行动建议', null, 's-insights-actions');
       var actList = el('div', { className: 's-insights-actions__list' });
@@ -398,7 +375,6 @@
       text: '报告是 ' + rec.generatedOn + ' 生成时的快照，不随账单变动；如需最新结论，请重新生成。'
     }));
 
-    /* 底部操作：重新生成（仅今天的报告）＋删除 */
     var ops = el('div', { className: 's-report-ops' });
     if (rec.generatedOn === todayStr()) {
       ops.appendChild(el('a', {
@@ -444,8 +420,6 @@
     row.appendChild(ok);
     body.appendChild(row);
   }
-
-  /* ---------------- 渲染 ---------------- */
 
   function paint() {
     if (S.dead || !S.root) { return; }
