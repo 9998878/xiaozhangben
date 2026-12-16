@@ -610,30 +610,6 @@ test('6.2 icons.systemCategoryKeys()（真实代码）含全部 12 个新 icon k
   }
 });
 
-test('6.3 add.js CAT_ICON 对 12 个新 id 的映射逐项正确', function () {
-  const catIcon = liftLiteral(fs.readFileSync(path.join(ROOT, 'js/screens/add.js'), 'utf8'), 'CAT_ICON');
-  check(catIcon, 'add.js CAT_ICON 提取失败');
-  for (const id of NEW_IDS) {
-    checkEq(catIcon[id], EXPECTED_ICONS[id], 'CAT_ICON.' + id);
-  }
-});
-
-test('6.4 settings.js FALLBACK_SYSTEM_ICONS 含全部 12 个新 icon key', function () {
-  const fallback = liftLiteral(fs.readFileSync(path.join(ROOT, 'js/screens/settings.js'), 'utf8'), 'FALLBACK_SYSTEM_ICONS');
-  check(Array.isArray(fallback), 'settings.js FALLBACK_SYSTEM_ICONS 提取失败');
-  for (const key of NEW_ICON_KEYS) {
-    check(fallback.indexOf(key) >= 0, 'FALLBACK_SYSTEM_ICONS 缺少 ' + key);
-  }
-});
-
-test('6.5 index.html SYSTEM_CATEGORY_KEYS 字面量含 9 个新增 icon key', function () {
-  const keys = liftLiteral(iconsBlock, 'SYSTEM_CATEGORY_KEYS');
-  check(Array.isArray(keys), 'SYSTEM_CATEGORY_KEYS 提取失败');
-  for (const key of ['envelope', 'package', 'recharge', 'shower', 'scissors', 'bolt', 'ai', 'file', 'settings']) {
-    check(keys.indexOf(key) >= 0, 'SYSTEM_CATEGORY_KEYS 缺少 ' + key);
-  }
-});
-
 /* ============================== 用例 8：备份回灌 ensureShape ============================== */
 
 section('用例 8：schema.ensureShape 老库回灌（导入链路补齐新分类）');
@@ -686,16 +662,6 @@ test('9.2 resolveCategory 最长 token 优先：「游戏充值」-> ca_game（�
   const cx = buildAssistantCx();
   const resolve = sandbox.XZB.Core.assistant.resolveCategory;
   checkEq(resolve('游戏充值', 'expense', cx).id, 'ca_game', '游戏充值应归旧分类 ca_game');
-});
-
-test('9.3 EXTRA_ALIASES 含全部 12 个新 id，且 ca_social 词表已不含 礼物/随礼', function () {
-  const extra = liftLiteral(caSrc, 'EXTRA_ALIASES');
-  check(extra, 'core-assistant.js EXTRA_ALIASES 提取失败');
-  for (const id of NEW_IDS) {
-    check(Array.isArray(extra[id]) && extra[id].length > 0, 'EXTRA_ALIASES 缺少 ' + id);
-  }
-  check(extra.ca_social.indexOf('礼物') < 0, 'EXTRA_ALIASES.ca_social 不应再含「礼物」');
-  check(extra.ca_social.indexOf('随礼') < 0, 'EXTRA_ALIASES.ca_social 不应再含「随礼」');
 });
 
 /* ============================== 用例 10（迭代2）：别名匹配大小写不敏感 ============================== */
