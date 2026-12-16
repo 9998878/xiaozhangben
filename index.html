@@ -13816,8 +13816,6 @@ textarea::selection {
   var SOURCES = ['manual', 'nl', 'recurring', 'import', 'remote'];
 
   var REIMBURSE_STATES = ['none', 'pending', 'done'];
-  var SNAPSHOT_REASONS = ['auto', 'manual', 'pre-import', 'pre-restore', 'pre-migrate'];
-
   var ACCOUNT_TYPE_META = Object.freeze({
     cash: Object.freeze({ label: '现金', sign: 1, icon: 'wallet', color: '#34C759' }),
     debit: Object.freeze({ label: '银行卡', sign: 1, icon: 'card', color: '#007AFF' }),
@@ -15622,9 +15620,8 @@ textarea::selection {
 
   var schema = Core.schema;
   var dates = Core.dates;
-  var money = Core.money;
   if (!schema || !dates) {
-    throw new Error('store.js 依赖 money.js / dates.js / schema.js，请按 core 加载顺序引入');
+    throw new Error('store.js 依赖 schema.js / dates.js，请按 core 加载顺序引入');
   }
 
   var DB_NAME = 'xzb2';
@@ -15804,32 +15801,11 @@ textarea::selection {
     return factory;
   }
 
-  function requestDone(req) {
-    return new Promise(function (resolve, reject) {
-      req.onsuccess = function () { resolve(req.result); };
-      req.onerror = function () { reject(req.error || new Error('IndexedDB request failed')); };
-    });
-  }
-
   function txDone(tx) {
     return new Promise(function (resolve, reject) {
       tx.oncomplete = function () { resolve(true); };
       tx.onerror = function () { reject(tx.error || new Error('IndexedDB transaction error')); };
       tx.onabort = function () { reject(tx.error || new Error('IndexedDB transaction aborted')); };
-    });
-  }
-
-  function readAllWithCursor(store) {
-    return new Promise(function (resolve, reject) {
-      var items = [];
-      var req = store.openCursor();
-      req.onsuccess = function () {
-        var cursor = req.result;
-        if (!cursor) { resolve(items); return; }
-        items.push(cursor.value);
-        cursor.continue();
-      };
-      req.onerror = function () { reject(req.error || new Error('IndexedDB cursor failed')); };
     });
   }
 
@@ -17336,10 +17312,6 @@ textarea::selection {
     return 'E_INVALID_INPUT';
   }
 
-  function abortWith(code, path) {
-    return { abort: true, code: code, path: path };
-  }
-
   function findIndexById(listValue, id) {
     if (!Array.isArray(listValue)) { return -1; }
     for (var i = 0; i < listValue.length; i++) {
@@ -18514,7 +18486,6 @@ textarea::selection {
       (function (kind) {
         var meta = KIND_META[kind];
         var plural = meta.plural;
-        var cap = function (text) { return text.charAt(0).toUpperCase() + text.slice(1); };
         api['list' + plural] = function (filter) { return list(kind, filter); };
         api['get' + meta.label] = function (id) { return getOne(kind, id); };
         api['create' + meta.label] = function (input) { return create(kind, input); };
@@ -18530,7 +18501,6 @@ textarea::selection {
   })();
 
   api.__test.persistOnce = persistOnceReset;
-  function persistOnce() { return persistedOnce; }
 
   Core.store = api;
   if (XZB.core && XZB.core !== Core) { XZB.core.store = api; }
@@ -18721,7 +18691,6 @@ textarea::selection {
     for (var j = 0; j < v1Categories.length; j++) {
       v1Declared[String(v1Categories[j].item.id)] = v1Categories[j];
     }
-    var customCache = Object.create(null);
     var nextSort = 0;
     for (var k = 0; k < base.categories.length; k++) {
       var sortValue = Number(base.categories[k].sort);
@@ -28365,7 +28334,6 @@ textarea::selection {
   var PINCH_FLOOR = 0.8;
   var HINT_TEXT = '双击放大 · 左右滑动切换';
   var HINT_LOCKED_TEXT = '这张照片未能压缩，已按原件保存。';
-  var CONFIRM_TITLE = '删除这张照片？';
   var CONFIRM_TEXT = '删除后仅移除这张照片，流水、金额与其它照片不受影响。';
   var CONFIRM_CANCEL = '取消';
   var CONFIRM_DELETE = '删除';
