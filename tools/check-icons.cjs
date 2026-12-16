@@ -3,7 +3,7 @@
  * 但仓库里并不存在——约束只靠注释，形同虚设。本脚本把图标系统的硬约束机器化：
  *   1. 自定义候选 ∩ 系统分类 = 0（用户新建分类时看到的永远是新造型，不「自己抄自己」）
  *   2. 系统分类图标统一双色（A 局部填充），不许再退回单色
- *   3. 无死数据：v2 块的 key 不得在 PATHS 字面量里重复定义
+ *   3. 单一真源：系统分类图标只在 PATHS 字面量定义一次，不得在字面量外后置覆盖
  *   4. 无 legacy 画法：不得出现 fill="currentColor"（v2 块历史遗留的实心块）
  *   5. 尺寸档位白名单：JS 侧 iconNode(name, N) 的 N 只能取体系内档位
  *   6. 小尺寸线宽补偿生效：任何尺寸下实际渲染线宽 ≥ 1 物理像素
@@ -63,18 +63,19 @@ const ALLOWED_MONO = ['dots', 'ellipsis']; /* 三点图标：实心点即其全�
 const badMono = monoCat.filter((k) => ALLOWED_MONO.indexOf(k) < 0);
 check(badMono.length === 0, '分类图标退回单色（应带 ic-a 填充）：' + badMono.join(' '));
 
-/* ---- 3. 无死数据 ---- */
-const i1 = html.indexOf('图标 v2：系统分类图标统一双色线性');
-const i2 = html.indexOf('图标 v2 结束');
-check(i1 > 0 && i2 > i1, '找不到图标 v2 块');
-if (i1 > 0 && i2 > i1) {
-  const v2keys = [...html.slice(i1, i2).matchAll(/PATHS\['([a-z0-9-]+)'\]/g)].map((m) => m[1]);
-  const p1 = html.indexOf('var PATHS = {');
-  const p2 = html.indexOf('自定义图标库');
-  const litkeys = [...html.slice(p1, p2).matchAll(/'([a-z0-9-]+)':/g)].map((m) => m[1]);
-  const dead = v2keys.filter((k) => litkeys.indexOf(k) >= 0);
-  check(dead.length === 0, 'v2 块的 key 在 PATHS 字面量里重复定义（死数据）：' + dead.join(' '));
-  check(v2keys.length === sys.length, 'v2 块键数 ' + v2keys.length + ' 与 systemCategoryKeys ' + sys.length + ' 不一致');
+/* ---- 3. 单一真源：系统分类图标只在 PATHS 字面量定义一次，无后置覆盖 ---- */
+const litStart = code.indexOf('var PATHS = {');
+const litEnd = code.indexOf('\n  };', litStart);
+check(litStart >= 0 && litEnd > litStart, '找不到 PATHS 字面量');
+if (litStart >= 0 && litEnd > litStart) {
+  const litSrc = code.slice(litStart, litEnd);
+  const litKeys = [...litSrc.matchAll(/^\s{4}'([a-z0-9-]+)':/gm)].map((m) => m[1]);
+  const dupKeys = [...new Set(litKeys.filter((k, i) => litKeys.indexOf(k) !== i))];
+  check(dupKeys.length === 0, 'PATHS 字面量里重复定义：' + dupKeys.join(' '));
+  const overrides = [...code.matchAll(/PATHS\['([a-z0-9-]+)'\]\s*=/g)].map((m) => m[1]);
+  check(overrides.length === 0, '图标定义不得在字面量外后置覆盖：' + overrides.join(' '));
+  const missing = sys.filter((k) => litKeys.indexOf(k) < 0);
+  check(missing.length === 0, '系统分类 key 未在 PATHS 字面量定义：' + missing.join(' '));
 }
 
 /* ---- 4. 无 legacy fill="currentColor" ---- */

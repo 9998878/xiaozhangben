@@ -563,25 +563,21 @@
 html {
   height: 100%;
   font-size: 100%;
-  background: var(--c-bg);
   color: var(--c-text);
-  -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-overflow-scrolling: touch;
+  background: var(--c-bg);
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   min-height: 100vh;
   min-height: 100dvh;
-  margin: 0;
-  background: var(--c-bg);
-  color: var(--c-text);
   font-family: var(--font-sans);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   letter-spacing: var(--ls-cn);
   font-weight: var(--fw-regular);
-  overflow-x: hidden;
   overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -590,6 +586,10 @@ body {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+  margin: 0;
+  overflow: hidden;
+  background: var(--c-bg);
+  color: var(--c-text);
 }
 
 body.is-sheet-open {
@@ -1011,6 +1011,7 @@ textarea::selection {
   border-radius: var(--r-card);
   background: var(--c-bg-elev);
   overflow: hidden;
+  box-shadow: none;
 }
 
 .c-list__header {
@@ -1626,7 +1627,6 @@ textarea::selection {
   max-height: calc(var(--vvh) - var(--safe-top) - var(--sp-3));
   max-height: min(92dvh, calc(var(--vvh) - var(--safe-top) - var(--sp-3)));
   padding-bottom: calc(var(--sp-5) + env(safe-area-inset-bottom, 0px));
-  border-radius: var(--r-3xl) var(--r-3xl) 0 0;
   background: var(--c-bg-elev);
   color: var(--c-text);
   overflow: hidden;
@@ -1634,6 +1634,7 @@ textarea::selection {
   transform: translateY(100%);
   will-change: transform;
   transition: transform var(--dur-3) var(--ease-ios);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
 }
 
 .c-sheet-layer.is-open .c-sheet {
@@ -2339,13 +2340,13 @@ textarea::selection {
 .c-tabbar__compose-dot {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
   border-radius: var(--r-full);
   background: var(--c-tint);
   box-shadow: 0 2px 8px #0000001F;
   transition: transform var(--dur-press-out) var(--ease-spring),
     box-shadow var(--dur-press-out) var(--ease-spring);
+  width: var(--size-compose);
+  height: var(--size-compose);
 }
 
 .c-tabbar__compose:active .c-tabbar__compose-dot,
@@ -3097,21 +3098,8 @@ textarea::selection {
   }
 }
 
-.c-list {
-  box-shadow: none;
-}
-
-.c-sheet {
-  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-}
-
 .c-sheet:focus-visible {
   outline: none;
-}
-
-.c-tabbar__compose-dot {
-  width: var(--size-compose);
-  height: var(--size-compose);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3687,6 +3675,7 @@ textarea::selection {
   font-weight: var(--fw-semibold);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-base) var(--ease-standard);
 }
 
 .s-home-due__link:active,
@@ -3713,10 +3702,6 @@ textarea::selection {
   outline: var(--focus-width) solid var(--c-focus);
   outline-offset: calc(var(--focus-offset) * -1);
   border-radius: var(--r-lg);
-}
-
-.s-home-due__link {
-  transition: background-color var(--dur-base) var(--ease-standard);
 }
 
 .s-home-budget[aria-disabled="true"] {
@@ -4422,6 +4407,7 @@ textarea::selection {
 
 .s-add-grid-wrap {
   margin: 0 calc(-1 * var(--sp-1));
+  position: relative;
 }
 .s-add-grid {
   display: grid;
@@ -5041,9 +5027,6 @@ textarea::selection {
   color: var(--c-text-3);
 }
 
-.s-add-grid-wrap {
-  position: relative;
-}
 .s-add-presets-pop {
   position: absolute;
   z-index: var(--z-sticky);
@@ -5286,15 +5269,6 @@ textarea::selection {
   z-index: var(--z-sticky);
   background: var(--c-bg);
   padding-bottom: var(--sp-1);
-}
-
-.s-ledger-monthrow {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  box-sizing: border-box;
-  padding: var(--sp-1) calc(var(--page-x) + var(--safe-left)) 0
-    calc(var(--page-x) + var(--safe-left));
 }
 
 .s-ledger-monthrow {
@@ -6957,7 +6931,9 @@ textarea::selection {
 }
 
 .s-stats-trend__seg {
-  margin-bottom: var(--sp-3);
+  width: auto;
+  flex: 0 1 auto;
+  margin: 0;
 }
 
 .s-stats-trend__box {
@@ -7023,12 +6999,14 @@ textarea::selection {
   top: calc(var(--h-nav) + var(--safe-top));
   z-index: 40;
   display: flex;
-  flex-direction: column;
   gap: var(--sp-2);
   margin: 0 var(--page-x) var(--sp-3);
   padding: var(--sp-2) 0;
   background: var(--c-bg);
   border-bottom: var(--hairline) solid var(--c-stroke);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 .s-insights-head__top {
@@ -7037,6 +7015,7 @@ textarea::selection {
   justify-content: space-between;
   gap: var(--sp-2);
   min-height: 24px;
+  flex: 1 1 100%;
 }
 
 .s-insights-period {
@@ -7081,14 +7060,14 @@ textarea::selection {
 .s-insights-content {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
   min-width: 0;
+  gap: var(--sp-3);
 }
 
 .s-insights-mod {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
 }
 
 .s-insights-mod__head {
@@ -7104,11 +7083,12 @@ textarea::selection {
 }
 
 .s-insights-mod__title {
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-  font-weight: var(--fw-semibold);
   overflow: visible;
   white-space: normal;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--c-text-2);
+  font-weight: 600;
 }
 
 .s-insights-mod__sub {
@@ -7159,6 +7139,11 @@ textarea::selection {
   background: var(--c-tint-soft);
   box-shadow: none;
   border-color: transparent;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
 }
 
 .s-insights-core__list {
@@ -7167,6 +7152,8 @@ textarea::selection {
   margin: 0;
   padding: 0;
   list-style: none;
+  flex: 1 1 auto;
+  gap: var(--sp-1);
 }
 
 .s-insights-core__item {
@@ -7205,19 +7192,22 @@ textarea::selection {
 
 .s-insights-core__more {
   flex: 0 0 auto;
-  min-height: 28px;
   margin-top: -2px;
-  padding: 0 var(--sp-2);
-  border: 0;
   border-radius: var(--r-full);
-  background: transparent;
-  color: var(--c-tint-soft-text);
   font-family: var(--font-sans);
-  font-size: var(--fs-caption-1);
   line-height: var(--lh-caption-1);
   font-weight: var(--fw-semibold);
-  cursor: pointer;
   touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--tap);
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: none;
+  color: var(--c-text-2);
+  font-size: var(--fs-subhead);
+  cursor: pointer;
 }
 
 .s-insights-sum__hero {
@@ -7253,9 +7243,9 @@ textarea::selection {
 
 .s-insights-sum__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-3);
   padding: var(--sp-3) 0 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3) var(--sp-4);
 }
 
 .s-insights-sum__cell {
@@ -7315,10 +7305,10 @@ textarea::selection {
 }
 
 .s-insights-sum__sub {
+  white-space: nowrap;
   color: var(--c-text-3);
   font-size: var(--fs-caption-2);
   line-height: var(--lh-caption-2);
-  white-space: nowrap;
 }
 
 .s-insights-sum__saving {
@@ -7349,13 +7339,15 @@ textarea::selection {
 
 .s-insights-structure__body {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
   min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-3);
 }
 
 .s-insights-donut {
   position: relative;
+  flex: 0 0 auto;
   align-self: center;
   width: 100%;
   max-width: 240px;
@@ -7364,12 +7356,13 @@ textarea::selection {
 .s-insights-donut__chart {
   position: relative;
   width: 100%;
-  min-height: 196px;
+  min-height: 168px;
 }
 
 .s-insights-legend {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -7378,7 +7371,6 @@ textarea::selection {
   align-items: center;
   gap: var(--sp-2);
   width: 100%;
-  min-height: var(--tap);
   padding: 0 var(--sp-1);
   border: 0;
   border-radius: var(--r-md);
@@ -7389,6 +7381,7 @@ textarea::selection {
   cursor: pointer;
   touch-action: manipulation;
   transition: background-color var(--dur-1) var(--ease-out);
+  min-height: 28px;
 }
 
 .s-insights-legend__row.is-selected,
@@ -7600,28 +7593,31 @@ textarea::selection {
 
 .s-insights-actions__list {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }
 
 .s-insights-act {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  width: 100%;
-  min-height: 48px;
-  padding: var(--sp-2) 0;
   border: 0;
-  border-top: var(--hairline) solid var(--c-stroke);
-  background: transparent;
   color: var(--c-text);
   font-family: var(--font-sans);
-  font-size: var(--fs-subhead);
-  line-height: var(--lh-subhead);
   font-weight: var(--fw-medium);
   text-align: left;
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
+  width: auto;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border-top: 0;
+  border-radius: var(--r-full);
+  background: var(--c-fill);
+  font-size: var(--fs-caption-1);
+  line-height: var(--lh-caption-1);
+  gap: var(--sp-2);
 }
 
 .s-insights-act:first-child { border-top: 0; padding-top: 0; }
@@ -7632,11 +7628,11 @@ textarea::selection {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
   border-radius: var(--r-full);
   background: var(--c-tint-soft);
   color: var(--c-tint-soft-text);
+  width: 22px;
+  height: 22px;
 }
 
 .s-insights-act__label {
@@ -7646,8 +7642,8 @@ textarea::selection {
 
 .s-insights-act__arrow {
   flex: 0 0 auto;
-  display: inline-flex;
   color: var(--c-text-3);
+  display: none;
 }
 
 .s-insights-foot {
@@ -7987,37 +7983,11 @@ textarea::selection {
 }
 
 @media (min-width: 560px) {
-  .s-insights-structure__body {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--sp-4);
-  }
-
-  .s-insights-donut {
-    flex: 0 0 220px;
-    max-width: 220px;
-  }
-
-  .s-insights-legend {
-    flex: 1 1 auto;
-  }
-
-  .s-insights-sum__grid {
-    gap: var(--sp-4);
-  }
 
   .s-insights-sum__money { font-size: var(--fs-subhead); }
 }
 
 @media (min-width: 768px) {
-  .s-insights-mod__title { font-size: var(--fs-title-2); line-height: var(--lh-title-2); }
-
-  .s-insights-structure__body {
-    align-items: flex-start;
-    gap: var(--sp-6);
-  }
-
-  .s-insights-donut { flex-basis: 260px; max-width: 260px; }
 
   .s-insights-tip__list {
     display: grid;
@@ -8039,8 +8009,7 @@ textarea::selection {
   }
 }
 
-.s-insights-core__ask { display: flex; justify-content: flex-end; margin-top: var(--sp-3); }
-.s-insights-core__more { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); padding: 0 var(--sp-2); border: 0; background: none; color: var(--c-text-2); font-size: var(--fs-subhead); cursor: pointer; }
+.s-insights-core__ask { display: flex; justify-content: flex-end; margin-top: 0; margin-left: auto; }
 
 .s-insights-monthbtn {
   position: relative;
@@ -8054,84 +8023,54 @@ textarea::selection {
   content: ""; position: absolute; inset: -6px; border-radius: var(--r-full);
 }
 .s-insights-monthbtn:disabled { opacity: 0.35; cursor: default; }
-.s-insights-kind { margin-top: var(--sp-2); }
+.s-insights-kind { flex: 0 0 auto; margin-top: 0; }
 .s-insights-legend__mom { display: block; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
 .s-insights-legend__toggle { margin-top: var(--sp-2); }
 .s-insights-tx__amt--income { color: var(--c-income); }
-.s-insights-report__go { display: flex; width: 100%; justify-content: center; margin-top: var(--sp-3); text-decoration: none; }
+.s-insights-report__go { display: flex; justify-content: center; text-decoration: none; width: auto; margin-top: 0; flex: 0 0 auto; min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); }
 .s-insights-report__archive {
-  display: inline-flex; align-items: center; min-height: var(--tap); margin-top: var(--sp-2);
-  color: var(--c-tint-soft-text); font-size: var(--fs-footnote); font-weight: var(--fw-semibold); text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--c-tint-soft-text);
+  font-size: var(--fs-footnote);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  margin-top: 0;
+  margin-left: 0;
 }
 .s-insights-ai__hint.is-red { color: var(--c-danger); }
 
-.s-insights-head { flex-direction: row; flex-wrap: wrap; align-items: center; }
-.s-insights-head__top { flex: 1 1 100%; }
 .s-insights-range { flex: 1 1 220px; }
-.s-insights-kind { flex: 0 0 auto; margin-top: 0; }
 
-.s-insights-content { gap: var(--sp-3); }
-.s-insights-mod { gap: var(--sp-2); }
-
-.s-insights-mod__title { font-size: var(--fs-footnote); line-height: var(--lh-footnote); color: var(--c-text-2); font-weight: 600; }
-
-.s-insights-sum__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
 .s-insights-sum__mom { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: 2px; }
 .s-insights-sum__mom .s-insights-sum__label { font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); color: var(--c-text-3); }
 .s-insights-sum__mom .s-insights-sum__value { font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
-.s-insights-sum__sub { color: var(--c-text-3); font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
 
 .s-insights-legend .s-stats-rank__mom--good,
 .s-insights-legend .s-stats-rank__mom--bad { color: var(--c-text-3); }
-.s-insights-donut__chart { min-height: 168px; }
 
-.s-insights-actions__list { flex-direction: row; flex-wrap: wrap; gap: var(--sp-2); }
-.s-insights-act {
-  width: auto; min-height: 36px; padding: 0 var(--sp-3);
-  border-top: 0; border-radius: var(--r-full); background: var(--c-fill);
-  font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); gap: var(--sp-2);
-}
-.s-insights-act__icon { width: 22px; height: 22px; }
-.s-insights-act__arrow { display: none; }
-
-.s-insights-report .s-insights-ai__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.s-insights-report .s-insights-ai__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); flex: 1 1 240px; min-width: 0; }
 .s-insights-report .s-insights-ai__hint { flex: 1 1 100%; margin: 0; }
-.s-insights-report__go { width: auto; margin-top: 0; min-height: 36px; padding: 0 var(--sp-4); }
-.s-insights-report__archive { margin-top: 0; margin-left: auto; }
 
-.s-insights-core { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3); }
-.s-insights-core__list { flex: 1 1 auto; gap: var(--sp-1); }
-.s-insights-core__ask { margin-top: 0; margin-left: auto; }
-
-.s-insights-structure__body { flex-direction: row; align-items: center; gap: var(--sp-3); }
-.s-insights-donut { flex: 0 0 132px; max-width: 132px; }
-.s-insights-donut__chart { min-height: 132px; }
-.s-insights-legend { flex: 1 1 auto; min-width: 0; }
-.s-insights-legend__row { min-height: 28px; }
 .s-insights-structure .s-insights-legend__mom,
 .s-insights-structure .s-insights-legend__count { display: none; }
 
-.s-insights-structure.is-expanded .s-insights-legend__row { min-height: 52px; padding: 6px var(--sp-1); }
-.s-insights-structure.is-expanded .s-insights-legend__main { flex-wrap: wrap; gap: 2px var(--sp-2); }
-.s-insights-structure.is-expanded .s-insights-legend__mom { display: block; flex-basis: 100%; }
+.s-insights-structure.is-expanded .s-insights-legend__row { min-height: 0; padding: 8px var(--sp-1); }
+.s-insights-structure.is-expanded .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
+.s-insights-structure.is-expanded .s-insights-legend__mom { display: block; flex-basis: auto; }
 .s-insights-structure.is-expanded .s-insights-legend__count { display: block; }
 .s-insights-structure.is-expanded .s-insights-legend .s-stats-rank__mom--good { color: var(--c-success); }
 .s-insights-structure.is-expanded .s-insights-legend .s-stats-rank__mom--bad { color: var(--c-danger); }
 
 .s-stats-trend .c-card__head { flex-wrap: wrap; gap: var(--sp-2); }
-.s-stats-trend__seg { width: auto; flex: 0 1 auto; margin: 0; }
 
 .s-insights-report { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
 .s-insights-report .s-insights-mod__head { flex: 1 1 100%; }
-.s-insights-report .s-insights-ai__body { flex: 1 1 240px; min-width: 0; }
-.s-insights-report__go { flex: 0 0 auto; min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-caption-1); line-height: var(--lh-caption-1); }
 .s-insights-report .s-insights-tip__action { margin-top: 0; }
-.s-insights-report__archive { margin-top: 0; margin-left: 0; }
 @media (min-width: 768px) {
   .s-insights-mod__title { font-size: var(--fs-title-2); line-height: var(--lh-title-2); color: var(--c-text-2); }
   .s-insights-sum__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .s-insights-donut { flex-basis: 200px; max-width: 200px; }
-  .s-insights-donut__chart { min-height: 200px; }
 }
 
 .s-insights-summary--strip { gap: var(--sp-2); padding: var(--sp-3) var(--card-pad); }
@@ -8143,37 +8082,24 @@ textarea::selection {
 }
 .s-insights-summary--strip .s-insights-sum__money { font-size: var(--fs-subhead); line-height: var(--lh-subhead); }
 .s-insights-summary--strip .s-insights-note { font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); color: var(--c-text-3); }
-.s-insights-structure__body { flex-direction: column; align-items: stretch; gap: var(--sp-3); }
-.s-insights-donut { flex: 0 0 auto; align-self: center; width: 100%; max-width: 240px; }
-/* R11（2.47.0）：环图容器 196px → 168px。实测标题→环图间距 gapHeadToDonut = 4px（已 ≤12px 目标），
-   「大片空白」来自图内 min-height，故只收容器高度，不动任何间距。 */
-.s-insights-donut__chart { min-height: 168px; }
-.s-insights-structure .s-insights-legend__row { min-height: 52px; padding: 6px var(--sp-1); border-radius: 0; }
+.s-insights-structure .s-insights-legend__row { border-radius: 0; display: flex; align-items: flex-start; gap: 0 var(--sp-2); min-height: 0; padding: 8px var(--sp-1); }
 .s-insights-structure .s-insights-legend__row + .s-insights-legend__row { border-top: var(--hairline) solid var(--c-stroke); }
-.s-insights-structure .s-insights-legend__main { flex-wrap: wrap; gap: 2px var(--sp-2); }
-.s-insights-structure .s-insights-legend__mom { display: block; flex-basis: 100%; }
-.s-insights-structure .s-insights-legend__count { display: block; }
+.s-insights-structure .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
+.s-insights-structure .s-insights-legend__mom { display: block; flex-basis: auto; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
+.s-insights-structure .s-insights-legend__count { display: block; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
 .s-insights-legend .s-stats-rank__mom--good { color: var(--c-success); }
 .s-insights-legend .s-stats-rank__mom--bad { color: var(--c-danger); }
 
-.s-insights-structure .s-insights-legend__row { display: flex; align-items: flex-start; gap: 0 var(--sp-2); min-height: 0; padding: 8px var(--sp-1); }
 .s-insights-structure .s-insights-legend__dot { margin-top: 6px; }
-.s-insights-structure .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
 .s-insights-structure .s-insights-legend__name { font-size: var(--fs-callout); line-height: var(--lh-callout); }
 .s-insights-structure .s-insights-legend__side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
 .s-insights-structure .s-insights-legend__meta { margin-left: 0; color: var(--c-text); font-size: var(--fs-callout); line-height: var(--lh-callout); font-weight: var(--fw-semibold); }
 .s-insights-structure .s-insights-legend__sub { color: var(--c-text-3); font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); white-space: nowrap; }
-.s-insights-structure .s-insights-legend__mom { display: block; flex-basis: auto; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
-.s-insights-structure .s-insights-legend__count { display: block; font-size: var(--fs-caption-2); line-height: var(--lh-caption-2); }
 
 .s-insights-structure .s-insights-legend__row.is-folded { align-items: center; }
 .s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__dot { margin-top: 0; }
 .s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__side { flex-direction: row; align-items: baseline; gap: var(--sp-2); }
 .s-insights-structure .s-insights-legend__row.is-folded .s-insights-legend__meta { color: var(--c-text-2); font-size: var(--fs-footnote); line-height: var(--lh-footnote); font-weight: var(--fw-medium); }
-
-.s-insights-structure.is-expanded .s-insights-legend__row { min-height: 0; padding: 8px var(--sp-1); }
-.s-insights-structure.is-expanded .s-insights-legend__main { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
-.s-insights-structure.is-expanded .s-insights-legend__mom { flex-basis: auto; }
 
 .s-stats-trend__kind {
   margin-left: auto;
@@ -8383,12 +8309,6 @@ textarea::selection {
 
 .s-accounts-toolbar {
   margin: var(--sp-5) var(--page-x) 0;
-}
-
-.s-accounts-toolbar__btn {
-  width: 100%;
-  min-height: var(--h-btn-md);
-  padding: 0 var(--sp-3);
 }
 
 .s-accounts-toolbar__btn {
@@ -12062,17 +11982,7 @@ textarea::selection {
   <title>小账本</title>
 
   <!-- 壳层样式：只负责 #app / 导航 / 大标题 / 滚动 / 安装提示，屏幕样式仍写在各自 css -->
-  <style>    html {
-      background: var(--c-bg);
-      -webkit-text-size-adjust: 100%;
-    }
-
-    body {
-      margin: 0;
-      overflow: hidden;
-      background: var(--c-bg);
-      color: var(--c-text);
-    }
+  <style>
 
     #app {
       height: 100vh;
@@ -12082,6 +11992,7 @@ textarea::selection {
 
     #view-root {
       height: 100%;
+      view-transition-name: app-view;
     }
 
     .app-screen {
@@ -12197,10 +12108,6 @@ textarea::selection {
     .app-tabbar .c-tabbar__icon {
       width: 28px;
       height: 28px;
-    }
-
-    #view-root {
-      view-transition-name: app-view;
     }
 
     #tabbar {
@@ -23980,6 +23887,293 @@ textarea::selection {
       + '<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294zM5 21h14"/>',
     'diamond': A('M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z')
       + '<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z"/>',
+
+    'ai': A('M8.8 6.4h6.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1-2.4 2.4H8.8a2.4 2.4 0 0 1-2.4-2.4V8.8a2.4 2.4 0 0 1 2.4-2.4Z')
+      + S('M8.8 6.4h6.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1-2.4 2.4H8.8a2.4 2.4 0 0 1-2.4-2.4V8.8a2.4 2.4 0 0 1 2.4-2.4Z')
+      + S('M10 2.8v3.6M14 2.8v3.6M10 17.6v3.6M14 17.6v3.6M2.8 10h3.6M2.8 14h3.6M17.6 10h3.6M17.6 14h3.6')
+      + C(12, 12, 2),
+    'baby': A('M9.4 8.6h5.2v4.8a3.4 3.4 0 0 1-3.4 3.4h-1.8a3.4 3.4 0 0 1-3.4-3.4V8.6Z')
+      + S('M9.4 8.6h5.2v4.8a3.4 3.4 0 0 1-3.4 3.4h-1.8a3.4 3.4 0 0 1-3.4-3.4V8.6Z')
+      + S('M10.6 8.6V6.8h2.8v1.8')
+      + S('M10.2 6.8V4.8h3.6v2')
+      + S('M9.4 11.2h5.2'),
+    'bag': A('M5.4 9.6h13.2l-1.2 10.4H6.6Z')
+      + S('M5.4 9.6h13.2l-1.2 10.4H6.6Z')
+      + S('M9.0 9.6V7.6a3 3 0 0 1 6 0v2'),
+    'beauty': A('M9.6 9.4h4.8v10.2H9.6Z')
+      + S('M9.6 9.4h4.8v10.2H9.6Z')
+      + S('M10.4 9.4V5.2h3.2v4.2')
+      + S('M10.4 6.4h3.2'),
+    'bolt': A('M13.4 2.8 5.8 13.6h5l-1 7.6 7.6-10.8h-5Z')
+      + S('M13.4 2.8 5.8 13.6h5l-1 7.6 7.6-10.8h-5Z'),
+    'bonus': A('M12 3.8a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 0 1 0-12.4Z')
+      + S('M12 3.8a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 0 1 0-12.4Z')
+      + S('M12 6.8v6.4M10 8.2h3.2M10 11.8h3.2')
+      + S('M8.6 15.4 7.4 20.6l4.6-2.4 4.6 2.4-1.2-5.2'),
+    'book': A('M6.4 4.4h9.4a2 2 0 0 1 2 2v13.2H8.4a2 2 0 0 1-2-2Z')
+      + S('M6.4 4.4h9.4a2 2 0 0 1 2 2v13.2H8.4a2 2 0 0 1-2-2Z')
+      + S('M6.4 15.6h11.4')
+      + S('M9.4 4.4v7.2l2.2-1.6 2.2 1.6V4.4'),
+    'box': A('M3.8 8.2 12 4.2l8.2 4-8.2 4Z')
+      + S('M3.8 8.2 12 4.2l8.2 4v8L12 20.2l-8.2-4Z')
+      + S('M3.8 8.2 12 12.2l8.2-4M12 12.2v8'),
+    'breakfast': A('M6.6 9.4h9.6v6.2a3.2 3.2 0 0 1-3.2 3.2h-3.2a3.2 3.2 0 0 1-3.2-3.2Z')
+      + S('M6.6 9.4h9.6v6.2a3.2 3.2 0 0 1-3.2 3.2h-3.2a3.2 3.2 0 0 1-3.2-3.2Z')
+      + S('M16.2 11.4h1.8a2.6 2.6 0 0 1 0 5.2h-1.8'),
+    'briefcase': A('M5.8 7.6h12.4a2.2 2.2 0 0 1 2.2 2.2v7a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2v-7a2.2 2.2 0 0 1 2.2-2.2Z')
+      + S('M5.8 7.6h12.4a2.2 2.2 0 0 1 2.2 2.2v7a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2v-7a2.2 2.2 0 0 1 2.2-2.2Z')
+      + S('M9 7.6V5.8a1.8 1.8 0 0 1 1.8-1.8h2.4A1.8 1.8 0 0 1 15 5.8v1.8')
+      + S('M3.6 12.4h16.8'),
+    'broadband': A('M3.02 9.62a12.7 12.7 0 0 1 17.96 0L12 18.6Z')
+      + S('M8.82 15.42a4.5 4.5 0 0 1 6.36 0')
+      + S('M5.92 12.52a8.6 8.6 0 0 1 12.16 0')
+      + S('M3.02 9.62a12.7 12.7 0 0 1 17.96 0')
+      + D(12, 18.6, 1.2),
+    'bus': A('M6.2 4.8h11.6a2.4 2.4 0 0 1 2.4 2.4v6.8a2.4 2.4 0 0 1-2.4 2.4H6.2a2.4 2.4 0 0 1-2.4-2.4V7.2a2.4 2.4 0 0 1 2.4-2.4Z')
+      + S('M6.2 4.8h11.6a2.4 2.4 0 0 1 2.4 2.4v6.8a2.4 2.4 0 0 1-2.4 2.4H6.2a2.4 2.4 0 0 1-2.4-2.4V7.2a2.4 2.4 0 0 1 2.4-2.4Z')
+      + S('M3.8 8.6h16.4')
+      + S('M12.8 8.6v7.8')
+      + C(7.6, 17.4, 1.4)
+      + C(16.4, 17.4, 1.4),
+    'cap': A('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
+      + S('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
+      + S('M6.4 11.4v4.2c0 1.6 2.5 2.8 5.6 2.8s5.6-1.2 5.6-2.8v-4.2')
+      + S('M21.2 9.6v5.2'),
+    'car': A('M3.6 16.4v-3.2c0-.9.7-1.6 1.6-1.6h1.3l1.5-2.9c.3-.5.8-.8 1.4-.8h5.2c.6 0 1.1.3 1.4.8l1.5 2.9h1.3c.9 0 1.6.7 1.6 1.6v3.2Z')
+      + S('M3.6 16.4v-3.2c0-.9.7-1.6 1.6-1.6h1.3l1.5-2.9c.3-.5.8-.8 1.4-.8h5.2c.6 0 1.1.3 1.4.8l1.5 2.9h1.3c.9 0 1.6.7 1.6 1.6v3.2')
+      + S('M3.6 16.4h16.8')
+      + S('M6.3 16.4a2.2 2.2 0 0 1 4.4 0')
+      + S('M13.3 16.4a2.2 2.2 0 0 1 4.4 0'),
+    'car-service': A('M14.6 4.4 19 8.8l-2 2-4.4-4.4Z')
+      + S('M14.6 4.4 19 8.8l-2 2-4.4-4.4Z')
+      + S('M14.8 8.6 5.2 18.2a1.7 1.7 0 0 1 2.4 2.4')
+      + S('M12.6 6.4 10.4 8.6'),
+    'car-wash': A('M3.2 16.2v-1.8c0-.8.6-1.4 1.4-1.4h1.6l1.3-2.6c.3-.6.9-1 1.5-1h6.4c.6 0 1.2.4 1.5 1l1.3 2.6h1.6c.8 0 1.4.6 1.4 1.4v1.8H18.9a2.2 2.2 0 0 1-4.4 0H9.5a2.2 2.2 0 0 1-4.4 0Z')
+      + S('M3.2 16.2v-1.8c0-.8.6-1.4 1.4-1.4h1.6l1.3-2.6c.3-.6.9-1 1.5-1h6.4c.6 0 1.2.4 1.5 1l1.3 2.6h1.6c.8 0 1.4.6 1.4 1.4v1.8H18.9a2.2 2.2 0 0 1-4.4 0H9.5a2.2 2.2 0 0 1-4.4 0Z')
+      + C(11, 5, 1.4)
+      + C(15.4, 4.4, 1),
+    'carrot': A('M9.4 9.2h5.2l-2.2 10.4a.8.8 0 0 1-1.6 0Z')
+      + S('M9.4 9.2h5.2l-2.2 10.4a.8.8 0 0 1-1.6 0Z')
+      + S('M12 9.2V3.8')
+      + S('M10.1 9.2 7.9 5.6')
+      + S('M13.9 9.2 16.1 5.6'),
+    'chat': A('M4.4 6.6h15.2v9.2H12l-4.4 3.4v-3.4H4.4Z')
+      + S('M4.4 6.6h15.2v9.2H12l-4.4 3.4v-3.4H4.4Z')
+      + S('M8.2 10.4h.01M12 10.4h.01M15.8 10.4h.01'),
+    'checkup': A('M7 3h10a2.8 2.8 0 0 1 2.8 2.8v12.4A2.8 2.8 0 0 1 17 21H7a2.8 2.8 0 0 1-2.8-2.8V5.8A2.8 2.8 0 0 1 7 3Z')
+      + S('M7 3h10a2.8 2.8 0 0 1 2.8 2.8v12.4A2.8 2.8 0 0 1 17 21H7a2.8 2.8 0 0 1-2.8-2.8V5.8A2.8 2.8 0 0 1 7 3Z')
+      + S('M8.2 12.6h1.6l1.4-3.2 2 6.4 1.4-3.2h1.2'),
+    'clinic': A('M18.6 16.2a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z')
+      + S('M6.6 3.8v4.6a5 5 0 0 0 5 5 5 5 0 0 0 5-5V3.8')
+      + S('M11.6 13.4v1.2a4 4 0 0 0 4 4h1.2')
+      + C(18.6, 18.6, 2.4),
+    'coins': A('M12 5a6.4 2.6 0 1 1 0 5.2A6.4 2.6 0 0 1 12 5Z')
+      + S('M12 5a6.4 2.6 0 1 1 0 5.2A6.4 2.6 0 0 1 12 5Z')
+      + S('M5.6 7.6v4c0 1.4 2.9 2.6 6.4 2.6s6.4-1.2 6.4-2.6v-4')
+      + S('M5.6 11.6v4c0 1.4 2.9 2.6 6.4 2.6s6.4-1.2 6.4-2.6v-4'),
+    'daily': A('M9.2 9h5.6v9.2a2 2 0 0 1-2 2h-1.6a2 2 0 0 1-2-2Z')
+      + S('M9.2 9h5.6v9.2a2 2 0 0 1-2 2h-1.6a2 2 0 0 1-2-2Z')
+      + S('M10.4 9V6.6h3.2V9')
+      + S('M12 6.6V4.2h2.6')
+      + S('M9.2 13.2h5.6'),
+    'dentist': A('M12 4.6c2.2 0 3.2 1.2 4.4 1.2 1.4 0 2.2 1 2.2 2.6 0 2.4-1 4-1.6 6.4-.4 1.6-.6 4.6-2 4.6-1 0-1.2-1.6-1.6-3.4-.3-1.4-.6-2-1.4-2s-1.1.6-1.4 2c-.4 1.8-.6 3.4-1.6 3.4-1.4 0-1.6-3-2-4.6C6.4 12.2 5.4 10.6 5.4 8.2 5.4 6.6 6.2 5.8 7.6 5.8 8.8 5.8 9.8 4.6 12 4.6Z')
+      + S('M12 4.6c2.2 0 3.2 1.2 4.4 1.2 1.4 0 2.2 1 2.2 2.6 0 2.4-1 4-1.6 6.4-.4 1.6-.6 4.6-2 4.6-1 0-1.2-1.6-1.6-3.4-.3-1.4-.6-2-1.4-2s-1.1.6-1.4 2c-.4 1.8-.6 3.4-1.6 3.4-1.4 0-1.6-3-2-4.6C6.4 12.2 5.4 10.6 5.4 8.2 5.4 6.6 6.2 5.8 7.6 5.8 8.8 5.8 9.8 4.6 12 4.6Z'),
+    'dots': D(6, 12, 1.35)
+      + D(12, 12, 1.35)
+      + D(18, 12, 1.35),
+    'elder': A('M8.8 20.2V8.4a3.4 3.4 0 0 1 6.8 0v1.4h-1.6V8.4a1.8 1.8 0 0 0-3.6 0v11.8Z')
+      + S('M8.8 20.2V8.4a3.4 3.4 0 0 1 6.8 0v1.4')
+      + S('M6.4 20.2h4.8'),
+    'ellipsis': D(6, 12, 1.45)
+      + D(12, 12, 1.45)
+      + D(18, 12, 1.45),
+    'envelope': A('M5.6 6h12.8a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2V8.2A2.2 2.2 0 0 1 5.6 6Z')
+      + S('M5.6 6h12.8a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2V8.2A2.2 2.2 0 0 1 5.6 6Z')
+      + S('M3.8 7.4 12 13l8.2-5.6'),
+    'ev-charge': A('M9.3 6.8h5.4a2.8 2.8 0 0 1 2.8 2.8v6.4a2.8 2.8 0 0 1-2.8 2.8H9.3a2.8 2.8 0 0 1-2.8-2.8V9.6a2.8 2.8 0 0 1 2.8-2.8Z')
+      + S('M9.3 6.8h5.4a2.8 2.8 0 0 1 2.8 2.8v6.4a2.8 2.8 0 0 1-2.8 2.8H9.3a2.8 2.8 0 0 1-2.8-2.8V9.6a2.8 2.8 0 0 1 2.8-2.8Z')
+      + S('M9.4 6.8V4M14.6 6.8V4')
+      + S('M12 18.8v2.2')
+      + S('M12.6 9.8 9.9 13.4h1.8l-.3 2.4 2.7-3.6h-1.8Z'),
+    'family': A('M5.4 9.2 12 3.6l6.6 5.6v10.4H5.4Z')
+      + S('M3.6 10.6 12 3.6l8.4 7')
+      + S('M5.4 9.2v10.4h13.2V9.2')
+      + D(9.8, 11.2, 1.2)
+      + D(14.2, 11.2, 1.2)
+      + D(9.8, 15.6, 1.2)
+      + D(14.2, 15.6, 1.2),
+    'file': A('M6.2 3.6h7.2l4.4 4.4v12.4H6.2Z')
+      + S('M6.2 3.6h7.2l4.4 4.4v12.4H6.2Z')
+      + S('M13.4 3.6V8h4.4')
+      + S('M9.2 12.4h5.6M9.2 16h3.8'),
+    'food': A('M4.6 10.8h14.8c0 3.6-3.3 6.6-7.4 6.6S4.6 14.4 4.6 10.8Z')
+      + S('M4.6 10.8h14.8c0 3.6-3.3 6.6-7.4 6.6S4.6 14.4 4.6 10.8Z')
+      + S('M3.2 10.8h17.6')
+      + S('M9.4 4.2c-.9 1.1-.9 2.1.1 3.2')
+      + S('M13.6 3.6c-.9 1.1-.9 2.1.1 3.2'),
+    'fruit': A('M12 8.2c3.4 0 6.2 2.6 6.2 6.2 0 3.4-2.6 6-6.2 6s-6.2-2.6-6.2-6c0-3.6 2.8-6.2 6.2-6.2Z')
+      + S('M12 8.2c3.4 0 6.2 2.6 6.2 6.2 0 3.4-2.6 6-6.2 6s-6.2-2.6-6.2-6c0-3.6 2.8-6.2 6.2-6.2Z')
+      + S('M12 8.2V5.4')
+      + S('M12 6.6c1.6-.4 2.8-1.4 3-3-1.6.2-2.8 1.2-3 3Z'),
+    'fun': A('M12 3.6a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z')
+      + S('M12 3.6a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z')
+      + S('M12 13.6v3.4')
+      + S('M10.7 19.6c.7.8 1.9.8 2.6 0'),
+    'gamepad': A('M8.4 8.2h7.2c2.6 0 4.4 2 4.6 4.6l.3 3.4c.1 1.4-1 2.4-2.3 2.2-1-.2-1.9-1-2.6-2l-.9-1.4h-5.4l-.9 1.4c-.7 1-1.6 1.8-2.6 2-1.3.2-2.4-.8-2.3-2.2l.3-3.4c.2-2.6 2-4.6 4.6-4.6Z')
+      + S('M8.4 8.2h7.2c2.6 0 4.4 2 4.6 4.6l.3 3.4c.1 1.4-1 2.4-2.3 2.2-1-.2-1.9-1-2.6-2l-.9-1.4h-5.4l-.9 1.4c-.7 1-1.6 1.8-2.6 2-1.3.2-2.4-.8-2.3-2.2l.3-3.4c.2-2.6 2-4.6 4.6-4.6Z')
+      + S('M9.2 11.4v2.4M8 12.6h2.4')
+      + D(15.2, 12.6, 1),
+    'gift': A('M4.6 9.4h14.8v3.2H4.6Z')
+      + S('M4.6 9.4h14.8v3.2H4.6Z')
+      + S('M6.2 12.6v7.6h11.6v-7.6')
+      + S('M12 9.4v10.8')
+      + S('M12 9.4C10.4 5.8 7.2 5.4 7.2 7.6c0 1.8 2.6 1.8 4.8 1.8Z')
+      + S('M12 9.4c1.6-3.6 4.8-4 4.8-1.8 0 1.8-2.6 1.8-4.8 1.8Z'),
+    'glass': A('M7.4 4.4h9.2l-1 7.2a3.6 3.6 0 0 1-7.2 0Z')
+      + S('M7.4 4.4h9.2l-1 7.2a3.6 3.6 0 0 1-7.2 0Z')
+      + S('M12 15.4v5M8.6 20.4h6.8'),
+    'hammer': '<g transform="rotate(-38 12 12)">' + A('M8.6 3.6h6.8v4.4H8.6Z') + S('M8.6 3.6h6.8v4.4H8.6Z') + S('M12 8v12.4') + '</g>',
+    'health': A('M12 3.6a8.4 8.4 0 1 1 0 16.8 8.4 8.4 0 0 1 0-16.8Z')
+      + S('M12 3.6a8.4 8.4 0 1 1 0 16.8 8.4 8.4 0 0 1 0-16.8Z')
+      + S('M12 8.2v7.6M8.2 12h7.6'),
+    'heart': A('M12 20.2S3.8 15 3.8 9.4A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 8.2 2.2c0 5.6-8.2 10.8-8.2 10.8Z')
+      + S('M12 20.2S3.8 15 3.8 9.4A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 8.2 2.2c0 5.6-8.2 10.8-8.2 10.8Z'),
+    'house': A('M6.2 9.6 12 4.8l5.8 4.8v10.4H6.2Z')
+      + S('M4 10.8 12 4l8 6.8')
+      + S('M6.2 9.6v10.4h11.6V9.6')
+      + S('M10.2 20v-5h3.6v5'),
+    'insurance': A('M12 3 19.4 5.8V12c0 4.2-3 7.2-7.4 8.6C7.6 19.2 4.6 16.2 4.6 12V5.8Z')
+      + S('M12 3 19.4 5.8V12c0 4.2-3 7.2-7.4 8.6C7.6 19.2 4.6 16.2 4.6 12V5.8Z')
+      + S('M8.9 12 11.2 14.3 15.4 10.1'),
+    'invest': A('M5.6 15.6 10 10.4l3.2 2.6 5.2-6.2v8.6H5.6Z')
+      + S('M3.6 19.4h16.8')
+      + S('M5.6 15.6 10 10.4l3.2 2.6 5.2-6.2')
+      + S('M15.2 6.8h3.4v3.4'),
+    'kit': A('M5.8 7.8h12.4a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2V10a2.2 2.2 0 0 1 2.2-2.2Z')
+      + S('M5.8 7.8h12.4a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2V10a2.2 2.2 0 0 1 2.2-2.2Z')
+      + S('M9 7.8V5.6h6v2.2')
+      + S('M12 10.6v5.4M9.3 13.3h5.4'),
+    'loan': A('M3 9.6 12 4.6l9 5Z')
+      + S('M3 9.6 12 4.6l9 5')
+      + S('M4.8 9.8v7.6M9.6 9.8v7.6M14.4 9.8v7.6M19.2 9.8v7.6')
+      + S('M3 19.4h18'),
+    'medicine': A('M12 9.6h5.6a2.4 2.4 0 0 1 0 4.8H12Z')
+      + S('M6.4 9.6h11.2a2.4 2.4 0 0 1 0 4.8H6.4a2.4 2.4 0 0 1 0-4.8Z')
+      + S('M12 9.6v4.8'),
+    'online-shopping': A('M5.6 8.6h11.2l-1 10H6.6Z')
+      + S('M5.6 8.6h11.2l-1 10H6.6Z')
+      + S('M8.8 8.6V6.9a2.4 2.4 0 0 1 4.8 0v1.7')
+      + S('M15.6 14.6v5.6l1.3-1.5h2l-3.3-4.1Z'),
+    'package': A('M6 7.6h12a1.8 1.8 0 0 1 1.8 1.8v8.4A1.8 1.8 0 0 1 18 19.6H6a1.8 1.8 0 0 1-1.8-1.8V9.4A1.8 1.8 0 0 1 6 7.6Z')
+      + S('M6 7.6h12a1.8 1.8 0 0 1 1.8 1.8v8.4A1.8 1.8 0 0 1 18 19.6H6a1.8 1.8 0 0 1-1.8-1.8V9.4A1.8 1.8 0 0 1 6 7.6Z')
+      + S('M4.2 11.2h15.6')
+      + S('M12 7.6v12'),
+    'parttime': A('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
+      + S('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
+      + S('M12 7.4V12l3.2 2'),
+    'pet': A('M8.4 20.2c-1.6 0-2.6-1.2-2.4-2.8.2-1.4 1.4-2.6 2.6-3.4 1-.7 2.2-1 3.4-1s2.4.3 3.4 1c1.2.8 2.4 2 2.6 3.4.2 1.6-.8 2.8-2.4 2.8Z')
+      + S('M8.4 20.2c-1.6 0-2.6-1.2-2.4-2.8.2-1.4 1.4-2.6 2.6-3.4 1-.7 2.2-1 3.4-1s2.4.3 3.4 1c1.2.8 2.4 2 2.6 3.4.2 1.6-.8 2.8-2.4 2.8Z')
+      + C(7.4, 8.6, 1.9)
+      + C(12, 6.6, 1.9)
+      + C(16.6, 8.6, 1.9),
+    'phone': A('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
+      + S('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
+      + S('M10.6 5.8h2.8')
+      + S('M11 18.4h2'),
+    'plane': A('M20.4 4.2 3.6 10.8l6.6 2.4 2.2 6.6Z')
+      + S('M20.4 4.2 3.6 10.8l6.6 2.4 2.2 6.6Z')
+      + S('M20.4 4.2 10.2 13.2'),
+    'plug': A('M4.4 14.6v-2.2a7.6 7.6 0 0 1 15.2 0v2.2Z')
+      + S('M4.4 14.6v-2.2a7.6 7.6 0 0 1 15.2 0v2.2')
+      + S('M4.9 13.6h.4a1.7 1.7 0 0 1 1.7 1.7v3.1a1.7 1.7 0 0 1-1.7 1.7h-.4a1.7 1.7 0 0 1-1.7-1.7v-3.1a1.7 1.7 0 0 1 1.7-1.7Z')
+      + S('M17.7 13.6h.4a1.7 1.7 0 0 1 1.7 1.7v3.1a1.7 1.7 0 0 1-1.7 1.7h-.4a1.7 1.7 0 0 1-1.7-1.7v-3.1a1.7 1.7 0 0 1 1.7-1.7Z'),
+    'recharge': A('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
+      + S('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
+      + S('M13.4 7.6 10.4 11.6h2.2l-1.4 3.4 3.4-3.9h-2.1Z')
+      + S('M10.9 17.8h2.2'),
+    'redpacket': A('M4.8 4.8h14.4v14.4H4.8Z')
+      + S('M4.8 4.8h14.4v14.4H4.8Z')
+      + S('M4.8 4.8c2.4 2.2 4.4 3.4 7.2 3.4s4.8-1.2 7.2-3.4')
+      + C(12, 13.4, 2.2),
+    'rent': A('M8.2 4.8a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z')
+      + S('M8.2 4.8a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z')
+      + S('M10.8 11 19.4 19.6')
+      + S('M15.4 15.6l2.2 2.2')
+      + S('M17.6 13.4l2.2 2.2'),
+    'salary': A('M5 6.4h14a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.4a2 2 0 0 1 2-2Z')
+      + S('M5 6.4h14a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.4a2 2 0 0 1 2-2Z')
+      + C(12, 12, 2.8)
+      + D(6.4, 9.4, 0.6)
+      + D(17.6, 14.6, 0.6),
+    'scissors': A('M6.4 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2ZM17.6 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z')
+      + S('M6.4 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z')
+      + S('M17.6 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z')
+      + S('M8.4 15.6 17.4 4.4M15.6 15.6 6.6 4.4'),
+    'secondhand': A('M14.6 6.6 16.8 8.8 14.6 11ZM9.4 13 7.2 15.2 9.4 17.4Z')
+      + S('M4.6 8.8h12.2')
+      + S('M14.6 6.6 16.8 8.8 14.6 11')
+      + S('M19.4 15.2H7.2')
+      + S('M9.4 13 7.2 15.2 9.4 17.4'),
+    'settings': S('M12 8.8a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4Z')
+      + S('M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8M5.3 5.3l2 2M16.7 16.7l2 2M18.7 5.3l-2 2M7.3 16.7l-2 2'),
+    'shirt': A('M8.4 4.6 4.2 7.2l1.8 3.6 2.2-1v9.6h7.6V9.8l2.2 1 1.8-3.6-4.2-2.6Z')
+      + S('M8.4 4.6 4.2 7.2l1.8 3.6 2.2-1v9.6h7.6V9.8l2.2 1 1.8-3.6-4.2-2.6')
+      + S('M9.4 4.6c0 1.6 1.2 2.6 2.6 2.6s2.6-1 2.6-2.6'),
+    'shower': A('M6.4 9.2h11.2l-2.8 3.6H9.2Z')
+      + S('M6.4 9.2h11.2l-2.8 3.6H9.2Z')
+      + S('M12 9.2V6.2a3 3 0 0 0-3-3H7.6')
+      + S('M9.6 16.2v1.6M12 17v1.6M14.4 16.2v1.6'),
+    'snack': A('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
+      + S('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
+      + D(9.6, 9.8, 1.2)
+      + D(14.4, 9.8, 1.2)
+      + D(9.6, 14.4, 1.2)
+      + D(14.4, 14.4, 1.2),
+    'sofa': A('M7.2 11.2h9.6v4.2H7.2Z')
+      + S('M5.2 11.2V8.6a2 2 0 0 1 2-2h9.6a2 2 0 0 1 2 2v2.6')
+      + S('M3.6 11.2a1.8 1.8 0 0 1 3.6 0v4.2h9.6v-4.2a1.8 1.8 0 0 1 3.6 0v6.2H3.6Z')
+      + S('M6.4 17.4v2M17.6 17.4v2'),
+    'software': A('M6.9 18.4h10.2a4.3 4.3 0 0 0 .5-8.6 5.6 5.6 0 0 0-10.7-1.6A3.9 3.9 0 0 0 6.9 18.4Z')
+      + S('M6.9 18.4h10.2a4.3 4.3 0 0 0 .5-8.6 5.6 5.6 0 0 0-10.7-1.6A3.9 3.9 0 0 0 6.9 18.4Z')
+      + S('M12 15.4V9.6')
+      + S('M9.8 11.8 12 9.6l2.2 2.2'),
+    'sport': A('M4.4 10.4h2.8v3.2H4.4ZM16.8 10.4h2.8v3.2h-2.8Z')
+      + S('M4.4 10.4v3.2M7.2 8.8v6.4')
+      + S('M19.6 10.4v3.2M16.8 8.8v6.4')
+      + S('M7.2 12h9.6'),
+    'stationery': '<g transform="rotate(45 12 12)">' + A('M9.4 17.2V5.6a1.2 1.2 0 0 1 1.2-1.2h2.8a1.2 1.2 0 0 1 1.2 1.2v11.6L12 20Z') + S('M9.4 17.2V5.6a1.2 1.2 0 0 1 1.2-1.2h2.8a1.2 1.2 0 0 1 1.2 1.2v11.6L12 20Z') + S('M9.4 8.6h5.2') + '</g>',
+    'subscription': A('M4.4 17.4 3.6 8.2l5.3 3.9L12 5.6l3.1 6.5 5.3-3.9-.8 9.2Z')
+      + S('M4.4 17.4 3.6 8.2l5.3 3.9L12 5.6l3.1 6.5 5.3-3.9-.8 9.2Z'),
+    'supermarket': A('M8.2 13.2h10l2.4-6.6H6.6Z')
+      + S('M3.2 4.4h2.6l2.4 8.8h10l2.4-6.6H6.6')
+      + C(9.4, 18.8, 1.6)
+      + C(17.2, 18.8, 1.6),
+    'takeout': A('M5.0 10.6h14l-1 9.6H6Z')
+      + S('M5.0 10.6h14l-1 9.6H6Z')
+      + S('M5.4 14.4h13.2')
+      + S('M9.2 6.8c.9-.9-.7-1.9.2-2.8')
+      + S('M14.4 6.8c.9-.9-.7-1.9.2-2.8'),
+    'ticket': A('M3.8 8.4V6.6h16.4v1.8a2.4 2.4 0 0 0 0 4.8v1.8H3.8v-1.8a2.4 2.4 0 0 0 0-4.8Z')
+      + S('M3.8 8.4V6.6h16.4v1.8a2.4 2.4 0 0 0 0 4.8v1.8H3.8v-1.8a2.4 2.4 0 0 0 0-4.8Z')
+      + S('M9.4 6.6v1.6M9.4 11.4v1.6M9.4 16.2v.8'),
+    'topup': A('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
+      + S('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
+      + S('M13.4 7.6 10.4 11.6h2.2l-1.4 3.4 3.4-3.9h-2.1Z')
+      + S('M10.9 17.8h2.2'),
+    'tuition': A('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
+      + S('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
+      + S('M6.4 11.4v4.2c0 1.6 2.5 2.8 5.6 2.8s5.6-1.2 5.6-2.8v-4.2')
+      + S('M21.2 9.6v5.2'),
+    'utility-bill': A('M7 4.6s3.6 4.6 3.6 7.4a3.6 3.6 0 0 1-7.2 0C3.4 9.2 7 4.6 7 4.6Z')
+      + S('M7 4.6s3.6 4.6 3.6 7.4a3.6 3.6 0 0 1-7.2 0C3.4 9.2 7 4.6 7 4.6Z')
+      + S('M19.6 5.4 14.8 12h2.6l-3 6.6 4.8-6.6h-2.6Z'),
+    'washer': A('M7.4 3.6h9.2a2.4 2.4 0 0 1 2.4 2.4v12a2.4 2.4 0 0 1-2.4 2.4H7.4A2.4 2.4 0 0 1 5 18V6a2.4 2.4 0 0 1 2.4-2.4Z')
+      + S('M7.4 3.6h9.2a2.4 2.4 0 0 1 2.4 2.4v12a2.4 2.4 0 0 1-2.4 2.4H7.4A2.4 2.4 0 0 1 5 18V6a2.4 2.4 0 0 1 2.4-2.4Z')
+      + S('M5 7.6h14')
+      + C(12, 14.2, 3.6)
+      + D(8.6, 5.6, 0.8),
+    'wrench': A('M15.8 4.2a4.6 4.6 0 0 0-4.2 6.4L4.4 17.8a1.9 1.9 0 0 0 2.7 2.7l7.2-7.2a4.6 4.6 0 0 0 5.5-6.3l-2.7 2.7-1.6-1.6Z')
+      + S('M15.8 4.2a4.6 4.6 0 0 0-4.2 6.4L4.4 17.8a1.9 1.9 0 0 0 2.7 2.7l7.2-7.2a4.6 4.6 0 0 0 5.5-6.3l-2.7 2.7-1.6-1.6Z'),
   };
 
   var CUSTOM_ICON_GROUPS = [
@@ -24569,316 +24763,12 @@ textarea::selection {
     'creditcard': 'credit'
   };
 
-  PATHS['bolt'] = '<path d="M13.5 2.5 5 13.2h5.3L10.5 21.5 19 10.8h-5.3l-.2-8.3Z"/>';
-
-  PATHS['recharge'] = A('M8 5.5h8v13H8z')
-    + S('M8 5.5h8A1.5 1.5 0 0 1 17.5 7v10A1.5 1.5 0 0 1 16 18.5H8A1.5 1.5 0 0 1 6.5 17V7A1.5 1.5 0 0 1 8 5.5Z')
-    + S('M12 9.2v4.2M9.9 11.3h4.2');
-  PATHS['shower'] = A('M5 10h9v3H5z')
-    + S('M4 10h11a3 3 0 0 0-6-4')
-    + S('M6 15v2M10 15v2M14 15v2');
-  PATHS['ai'] = A('M7 7.5h10v6H7z')
-    + S('M4 5h16v12H4zM9 20h6M12 17v3')
-    + S('M9.2 13.5 10.8 9.5l1.6 4M9.7 12h2.2')
-    + S('M14.6 9.5v4');
 
   /* ---------------- 自定义图标库落地 ----------------
    * 把 8 组 × 12 枚写进 PATHS，同时建一份元数据表：
    *   META[key] = { key, label, group, keywords, custom }
    * 分组 / 中文名 / 搜索词只活在这里，数据库仍然只存 icon 字符串。
    * 与已存在的 key 重名的一律跳过 —— 这是「自定义候选 ∩ 系统分类 = 0」的运行时兜底。 */
-/* ---- 图标 v2：系统分类图标统一双色线性（A 局部填充 + S 描边）----
-   * 与自定义图标库同一套画法：24×24、线宽 1.75、accent 面积占 20%~40%。
-   * 由 tools/gen-icon-v2.js 生成，勿手改；改画法改脚本后重跑。
-   * settings 有意保持单色描边——它不在 CATEGORY_KEYS，tab-settings 别名解析到同一 key。 */
-  PATHS['ai'] = A('M8.8 6.4h6.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1-2.4 2.4H8.8a2.4 2.4 0 0 1-2.4-2.4V8.8a2.4 2.4 0 0 1 2.4-2.4Z')
-    + S('M8.8 6.4h6.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1-2.4 2.4H8.8a2.4 2.4 0 0 1-2.4-2.4V8.8a2.4 2.4 0 0 1 2.4-2.4Z')
-    + S('M10 2.8v3.6M14 2.8v3.6M10 17.6v3.6M14 17.6v3.6M2.8 10h3.6M2.8 14h3.6M17.6 10h3.6M17.6 14h3.6')
-    + C(12, 12, 2);
-  PATHS['baby'] = A('M9.4 8.6h5.2v4.8a3.4 3.4 0 0 1-3.4 3.4h-1.8a3.4 3.4 0 0 1-3.4-3.4V8.6Z')
-    + S('M9.4 8.6h5.2v4.8a3.4 3.4 0 0 1-3.4 3.4h-1.8a3.4 3.4 0 0 1-3.4-3.4V8.6Z')
-    + S('M10.6 8.6V6.8h2.8v1.8')
-    + S('M10.2 6.8V4.8h3.6v2')
-    + S('M9.4 11.2h5.2');
-  PATHS['bag'] = A('M5.4 9.6h13.2l-1.2 10.4H6.6Z')
-    + S('M5.4 9.6h13.2l-1.2 10.4H6.6Z')
-    + S('M9.0 9.6V7.6a3 3 0 0 1 6 0v2');
-  PATHS['beauty'] = A('M9.6 9.4h4.8v10.2H9.6Z')
-    + S('M9.6 9.4h4.8v10.2H9.6Z')
-    + S('M10.4 9.4V5.2h3.2v4.2')
-    + S('M10.4 6.4h3.2');
-  PATHS['bolt'] = A('M13.4 2.8 5.8 13.6h5l-1 7.6 7.6-10.8h-5Z')
-    + S('M13.4 2.8 5.8 13.6h5l-1 7.6 7.6-10.8h-5Z');
-  PATHS['bonus'] = A('M12 3.8a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 0 1 0-12.4Z')
-    + S('M12 3.8a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 0 1 0-12.4Z')
-    + S('M12 6.8v6.4M10 8.2h3.2M10 11.8h3.2')
-    + S('M8.6 15.4 7.4 20.6l4.6-2.4 4.6 2.4-1.2-5.2');
-  PATHS['book'] = A('M6.4 4.4h9.4a2 2 0 0 1 2 2v13.2H8.4a2 2 0 0 1-2-2Z')
-    + S('M6.4 4.4h9.4a2 2 0 0 1 2 2v13.2H8.4a2 2 0 0 1-2-2Z')
-    + S('M6.4 15.6h11.4')
-    + S('M9.4 4.4v7.2l2.2-1.6 2.2 1.6V4.4');
-  PATHS['box'] = A('M3.8 8.2 12 4.2l8.2 4-8.2 4Z')
-    + S('M3.8 8.2 12 4.2l8.2 4v8L12 20.2l-8.2-4Z')
-    + S('M3.8 8.2 12 12.2l8.2-4M12 12.2v8');
-  PATHS['breakfast'] = A('M6.6 9.4h9.6v6.2a3.2 3.2 0 0 1-3.2 3.2h-3.2a3.2 3.2 0 0 1-3.2-3.2Z')
-    + S('M6.6 9.4h9.6v6.2a3.2 3.2 0 0 1-3.2 3.2h-3.2a3.2 3.2 0 0 1-3.2-3.2Z')
-    + S('M16.2 11.4h1.8a2.6 2.6 0 0 1 0 5.2h-1.8');
-  PATHS['briefcase'] = A('M5.8 7.6h12.4a2.2 2.2 0 0 1 2.2 2.2v7a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2v-7a2.2 2.2 0 0 1 2.2-2.2Z')
-    + S('M5.8 7.6h12.4a2.2 2.2 0 0 1 2.2 2.2v7a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2v-7a2.2 2.2 0 0 1 2.2-2.2Z')
-    + S('M9 7.6V5.8a1.8 1.8 0 0 1 1.8-1.8h2.4A1.8 1.8 0 0 1 15 5.8v1.8')
-    + S('M3.6 12.4h16.8');
-  PATHS['broadband'] = A('M3.02 9.62a12.7 12.7 0 0 1 17.96 0L12 18.6Z')
-    + S('M8.82 15.42a4.5 4.5 0 0 1 6.36 0')
-    + S('M5.92 12.52a8.6 8.6 0 0 1 12.16 0')
-    + S('M3.02 9.62a12.7 12.7 0 0 1 17.96 0')
-    + D(12, 18.6, 1.2);
-  PATHS['bus'] = A('M6.2 4.8h11.6a2.4 2.4 0 0 1 2.4 2.4v6.8a2.4 2.4 0 0 1-2.4 2.4H6.2a2.4 2.4 0 0 1-2.4-2.4V7.2a2.4 2.4 0 0 1 2.4-2.4Z')
-    + S('M6.2 4.8h11.6a2.4 2.4 0 0 1 2.4 2.4v6.8a2.4 2.4 0 0 1-2.4 2.4H6.2a2.4 2.4 0 0 1-2.4-2.4V7.2a2.4 2.4 0 0 1 2.4-2.4Z')
-    + S('M3.8 8.6h16.4')
-    + S('M12.8 8.6v7.8')
-    + C(7.6, 17.4, 1.4)
-    + C(16.4, 17.4, 1.4);
-  PATHS['cap'] = A('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
-    + S('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
-    + S('M6.4 11.4v4.2c0 1.6 2.5 2.8 5.6 2.8s5.6-1.2 5.6-2.8v-4.2')
-    + S('M21.2 9.6v5.2');
-  PATHS['car'] = A('M3.6 16.4v-3.2c0-.9.7-1.6 1.6-1.6h1.3l1.5-2.9c.3-.5.8-.8 1.4-.8h5.2c.6 0 1.1.3 1.4.8l1.5 2.9h1.3c.9 0 1.6.7 1.6 1.6v3.2Z')
-    + S('M3.6 16.4v-3.2c0-.9.7-1.6 1.6-1.6h1.3l1.5-2.9c.3-.5.8-.8 1.4-.8h5.2c.6 0 1.1.3 1.4.8l1.5 2.9h1.3c.9 0 1.6.7 1.6 1.6v3.2')
-    + S('M3.6 16.4h16.8')
-    + S('M6.3 16.4a2.2 2.2 0 0 1 4.4 0')
-    + S('M13.3 16.4a2.2 2.2 0 0 1 4.4 0');
-  PATHS['car-service'] = A('M14.6 4.4 19 8.8l-2 2-4.4-4.4Z')
-    + S('M14.6 4.4 19 8.8l-2 2-4.4-4.4Z')
-    + S('M14.8 8.6 5.2 18.2a1.7 1.7 0 0 1 2.4 2.4')
-    + S('M12.6 6.4 10.4 8.6');
-  PATHS['car-wash'] = A('M3.2 16.2v-1.8c0-.8.6-1.4 1.4-1.4h1.6l1.3-2.6c.3-.6.9-1 1.5-1h6.4c.6 0 1.2.4 1.5 1l1.3 2.6h1.6c.8 0 1.4.6 1.4 1.4v1.8H18.9a2.2 2.2 0 0 1-4.4 0H9.5a2.2 2.2 0 0 1-4.4 0Z')
-    + S('M3.2 16.2v-1.8c0-.8.6-1.4 1.4-1.4h1.6l1.3-2.6c.3-.6.9-1 1.5-1h6.4c.6 0 1.2.4 1.5 1l1.3 2.6h1.6c.8 0 1.4.6 1.4 1.4v1.8H18.9a2.2 2.2 0 0 1-4.4 0H9.5a2.2 2.2 0 0 1-4.4 0Z')
-    + C(11, 5, 1.4)
-    + C(15.4, 4.4, 1);
-  PATHS['carrot'] = A('M9.4 9.2h5.2l-2.2 10.4a.8.8 0 0 1-1.6 0Z')
-    + S('M9.4 9.2h5.2l-2.2 10.4a.8.8 0 0 1-1.6 0Z')
-    + S('M12 9.2V3.8')
-    + S('M10.1 9.2 7.9 5.6')
-    + S('M13.9 9.2 16.1 5.6');
-  PATHS['chat'] = A('M4.4 6.6h15.2v9.2H12l-4.4 3.4v-3.4H4.4Z')
-    + S('M4.4 6.6h15.2v9.2H12l-4.4 3.4v-3.4H4.4Z')
-    + S('M8.2 10.4h.01M12 10.4h.01M15.8 10.4h.01');
-  PATHS['checkup'] = A('M7 3h10a2.8 2.8 0 0 1 2.8 2.8v12.4A2.8 2.8 0 0 1 17 21H7a2.8 2.8 0 0 1-2.8-2.8V5.8A2.8 2.8 0 0 1 7 3Z')
-    + S('M7 3h10a2.8 2.8 0 0 1 2.8 2.8v12.4A2.8 2.8 0 0 1 17 21H7a2.8 2.8 0 0 1-2.8-2.8V5.8A2.8 2.8 0 0 1 7 3Z')
-    + S('M8.2 12.6h1.6l1.4-3.2 2 6.4 1.4-3.2h1.2');
-  PATHS['clinic'] = A('M18.6 16.2a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z')
-    + S('M6.6 3.8v4.6a5 5 0 0 0 5 5 5 5 0 0 0 5-5V3.8')
-    + S('M11.6 13.4v1.2a4 4 0 0 0 4 4h1.2')
-    + C(18.6, 18.6, 2.4);
-  PATHS['coins'] = A('M12 5a6.4 2.6 0 1 1 0 5.2A6.4 2.6 0 0 1 12 5Z')
-    + S('M12 5a6.4 2.6 0 1 1 0 5.2A6.4 2.6 0 0 1 12 5Z')
-    + S('M5.6 7.6v4c0 1.4 2.9 2.6 6.4 2.6s6.4-1.2 6.4-2.6v-4')
-    + S('M5.6 11.6v4c0 1.4 2.9 2.6 6.4 2.6s6.4-1.2 6.4-2.6v-4');
-  PATHS['daily'] = A('M9.2 9h5.6v9.2a2 2 0 0 1-2 2h-1.6a2 2 0 0 1-2-2Z')
-    + S('M9.2 9h5.6v9.2a2 2 0 0 1-2 2h-1.6a2 2 0 0 1-2-2Z')
-    + S('M10.4 9V6.6h3.2V9')
-    + S('M12 6.6V4.2h2.6')
-    + S('M9.2 13.2h5.6');
-  PATHS['dentist'] = A('M12 4.6c2.2 0 3.2 1.2 4.4 1.2 1.4 0 2.2 1 2.2 2.6 0 2.4-1 4-1.6 6.4-.4 1.6-.6 4.6-2 4.6-1 0-1.2-1.6-1.6-3.4-.3-1.4-.6-2-1.4-2s-1.1.6-1.4 2c-.4 1.8-.6 3.4-1.6 3.4-1.4 0-1.6-3-2-4.6C6.4 12.2 5.4 10.6 5.4 8.2 5.4 6.6 6.2 5.8 7.6 5.8 8.8 5.8 9.8 4.6 12 4.6Z')
-    + S('M12 4.6c2.2 0 3.2 1.2 4.4 1.2 1.4 0 2.2 1 2.2 2.6 0 2.4-1 4-1.6 6.4-.4 1.6-.6 4.6-2 4.6-1 0-1.2-1.6-1.6-3.4-.3-1.4-.6-2-1.4-2s-1.1.6-1.4 2c-.4 1.8-.6 3.4-1.6 3.4-1.4 0-1.6-3-2-4.6C6.4 12.2 5.4 10.6 5.4 8.2 5.4 6.6 6.2 5.8 7.6 5.8 8.8 5.8 9.8 4.6 12 4.6Z');
-  PATHS['dots'] = D(6, 12, 1.35)
-    + D(12, 12, 1.35)
-    + D(18, 12, 1.35);
-  PATHS['elder'] = A('M8.8 20.2V8.4a3.4 3.4 0 0 1 6.8 0v1.4h-1.6V8.4a1.8 1.8 0 0 0-3.6 0v11.8Z')
-    + S('M8.8 20.2V8.4a3.4 3.4 0 0 1 6.8 0v1.4')
-    + S('M6.4 20.2h4.8');
-  PATHS['ellipsis'] = D(6, 12, 1.45)
-    + D(12, 12, 1.45)
-    + D(18, 12, 1.45);
-  PATHS['envelope'] = A('M5.6 6h12.8a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2V8.2A2.2 2.2 0 0 1 5.6 6Z')
-    + S('M5.6 6h12.8a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2V8.2A2.2 2.2 0 0 1 5.6 6Z')
-    + S('M3.8 7.4 12 13l8.2-5.6');
-  PATHS['ev-charge'] = A('M9.3 6.8h5.4a2.8 2.8 0 0 1 2.8 2.8v6.4a2.8 2.8 0 0 1-2.8 2.8H9.3a2.8 2.8 0 0 1-2.8-2.8V9.6a2.8 2.8 0 0 1 2.8-2.8Z')
-    + S('M9.3 6.8h5.4a2.8 2.8 0 0 1 2.8 2.8v6.4a2.8 2.8 0 0 1-2.8 2.8H9.3a2.8 2.8 0 0 1-2.8-2.8V9.6a2.8 2.8 0 0 1 2.8-2.8Z')
-    + S('M9.4 6.8V4M14.6 6.8V4')
-    + S('M12 18.8v2.2')
-    + S('M12.6 9.8 9.9 13.4h1.8l-.3 2.4 2.7-3.6h-1.8Z');
-  PATHS['family'] = A('M5.4 9.2 12 3.6l6.6 5.6v10.4H5.4Z')
-    + S('M3.6 10.6 12 3.6l8.4 7')
-    + S('M5.4 9.2v10.4h13.2V9.2')
-    + D(9.8, 11.2, 1.2)
-    + D(14.2, 11.2, 1.2)
-    + D(9.8, 15.6, 1.2)
-    + D(14.2, 15.6, 1.2);
-  PATHS['file'] = A('M6.2 3.6h7.2l4.4 4.4v12.4H6.2Z')
-    + S('M6.2 3.6h7.2l4.4 4.4v12.4H6.2Z')
-    + S('M13.4 3.6V8h4.4')
-    + S('M9.2 12.4h5.6M9.2 16h3.8');
-  PATHS['food'] = A('M4.6 10.8h14.8c0 3.6-3.3 6.6-7.4 6.6S4.6 14.4 4.6 10.8Z')
-    + S('M4.6 10.8h14.8c0 3.6-3.3 6.6-7.4 6.6S4.6 14.4 4.6 10.8Z')
-    + S('M3.2 10.8h17.6')
-    + S('M9.4 4.2c-.9 1.1-.9 2.1.1 3.2')
-    + S('M13.6 3.6c-.9 1.1-.9 2.1.1 3.2');
-  PATHS['fruit'] = A('M12 8.2c3.4 0 6.2 2.6 6.2 6.2 0 3.4-2.6 6-6.2 6s-6.2-2.6-6.2-6c0-3.6 2.8-6.2 6.2-6.2Z')
-    + S('M12 8.2c3.4 0 6.2 2.6 6.2 6.2 0 3.4-2.6 6-6.2 6s-6.2-2.6-6.2-6c0-3.6 2.8-6.2 6.2-6.2Z')
-    + S('M12 8.2V5.4')
-    + S('M12 6.6c1.6-.4 2.8-1.4 3-3-1.6.2-2.8 1.2-3 3Z');
-  PATHS['fun'] = A('M12 3.6a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z')
-    + S('M12 3.6a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z')
-    + S('M12 13.6v3.4')
-    + S('M10.7 19.6c.7.8 1.9.8 2.6 0');
-  PATHS['gamepad'] = A('M8.4 8.2h7.2c2.6 0 4.4 2 4.6 4.6l.3 3.4c.1 1.4-1 2.4-2.3 2.2-1-.2-1.9-1-2.6-2l-.9-1.4h-5.4l-.9 1.4c-.7 1-1.6 1.8-2.6 2-1.3.2-2.4-.8-2.3-2.2l.3-3.4c.2-2.6 2-4.6 4.6-4.6Z')
-    + S('M8.4 8.2h7.2c2.6 0 4.4 2 4.6 4.6l.3 3.4c.1 1.4-1 2.4-2.3 2.2-1-.2-1.9-1-2.6-2l-.9-1.4h-5.4l-.9 1.4c-.7 1-1.6 1.8-2.6 2-1.3.2-2.4-.8-2.3-2.2l.3-3.4c.2-2.6 2-4.6 4.6-4.6Z')
-    + S('M9.2 11.4v2.4M8 12.6h2.4')
-    + D(15.2, 12.6, 1);
-  PATHS['gift'] = A('M4.6 9.4h14.8v3.2H4.6Z')
-    + S('M4.6 9.4h14.8v3.2H4.6Z')
-    + S('M6.2 12.6v7.6h11.6v-7.6')
-    + S('M12 9.4v10.8')
-    + S('M12 9.4C10.4 5.8 7.2 5.4 7.2 7.6c0 1.8 2.6 1.8 4.8 1.8Z')
-    + S('M12 9.4c1.6-3.6 4.8-4 4.8-1.8 0 1.8-2.6 1.8-4.8 1.8Z');
-  PATHS['glass'] = A('M7.4 4.4h9.2l-1 7.2a3.6 3.6 0 0 1-7.2 0Z')
-    + S('M7.4 4.4h9.2l-1 7.2a3.6 3.6 0 0 1-7.2 0Z')
-    + S('M12 15.4v5M8.6 20.4h6.8');
-  PATHS['hammer'] = '<g transform="rotate(-38 12 12)">' + A('M8.6 3.6h6.8v4.4H8.6Z') + S('M8.6 3.6h6.8v4.4H8.6Z') + S('M12 8v12.4') + '</g>';
-  PATHS['health'] = A('M12 3.6a8.4 8.4 0 1 1 0 16.8 8.4 8.4 0 0 1 0-16.8Z')
-    + S('M12 3.6a8.4 8.4 0 1 1 0 16.8 8.4 8.4 0 0 1 0-16.8Z')
-    + S('M12 8.2v7.6M8.2 12h7.6');
-  PATHS['heart'] = A('M12 20.2S3.8 15 3.8 9.4A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 8.2 2.2c0 5.6-8.2 10.8-8.2 10.8Z')
-    + S('M12 20.2S3.8 15 3.8 9.4A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 8.2 2.2c0 5.6-8.2 10.8-8.2 10.8Z');
-  PATHS['house'] = A('M6.2 9.6 12 4.8l5.8 4.8v10.4H6.2Z')
-    + S('M4 10.8 12 4l8 6.8')
-    + S('M6.2 9.6v10.4h11.6V9.6')
-    + S('M10.2 20v-5h3.6v5');
-  PATHS['insurance'] = A('M12 3 19.4 5.8V12c0 4.2-3 7.2-7.4 8.6C7.6 19.2 4.6 16.2 4.6 12V5.8Z')
-    + S('M12 3 19.4 5.8V12c0 4.2-3 7.2-7.4 8.6C7.6 19.2 4.6 16.2 4.6 12V5.8Z')
-    + S('M8.9 12 11.2 14.3 15.4 10.1');
-  PATHS['invest'] = A('M5.6 15.6 10 10.4l3.2 2.6 5.2-6.2v8.6H5.6Z')
-    + S('M3.6 19.4h16.8')
-    + S('M5.6 15.6 10 10.4l3.2 2.6 5.2-6.2')
-    + S('M15.2 6.8h3.4v3.4');
-  PATHS['kit'] = A('M5.8 7.8h12.4a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2V10a2.2 2.2 0 0 1 2.2-2.2Z')
-    + S('M5.8 7.8h12.4a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2H5.8a2.2 2.2 0 0 1-2.2-2.2V10a2.2 2.2 0 0 1 2.2-2.2Z')
-    + S('M9 7.8V5.6h6v2.2')
-    + S('M12 10.6v5.4M9.3 13.3h5.4');
-  PATHS['loan'] = A('M3 9.6 12 4.6l9 5Z')
-    + S('M3 9.6 12 4.6l9 5')
-    + S('M4.8 9.8v7.6M9.6 9.8v7.6M14.4 9.8v7.6M19.2 9.8v7.6')
-    + S('M3 19.4h18');
-  PATHS['medicine'] = A('M12 9.6h5.6a2.4 2.4 0 0 1 0 4.8H12Z')
-    + S('M6.4 9.6h11.2a2.4 2.4 0 0 1 0 4.8H6.4a2.4 2.4 0 0 1 0-4.8Z')
-    + S('M12 9.6v4.8');
-  PATHS['online-shopping'] = A('M5.6 8.6h11.2l-1 10H6.6Z')
-    + S('M5.6 8.6h11.2l-1 10H6.6Z')
-    + S('M8.8 8.6V6.9a2.4 2.4 0 0 1 4.8 0v1.7')
-    + S('M15.6 14.6v5.6l1.3-1.5h2l-3.3-4.1Z');
-  PATHS['package'] = A('M6 7.6h12a1.8 1.8 0 0 1 1.8 1.8v8.4A1.8 1.8 0 0 1 18 19.6H6a1.8 1.8 0 0 1-1.8-1.8V9.4A1.8 1.8 0 0 1 6 7.6Z')
-    + S('M6 7.6h12a1.8 1.8 0 0 1 1.8 1.8v8.4A1.8 1.8 0 0 1 18 19.6H6a1.8 1.8 0 0 1-1.8-1.8V9.4A1.8 1.8 0 0 1 6 7.6Z')
-    + S('M4.2 11.2h15.6')
-    + S('M12 7.6v12');
-  PATHS['parttime'] = A('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
-    + S('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
-    + S('M12 7.4V12l3.2 2');
-  PATHS['pet'] = A('M8.4 20.2c-1.6 0-2.6-1.2-2.4-2.8.2-1.4 1.4-2.6 2.6-3.4 1-.7 2.2-1 3.4-1s2.4.3 3.4 1c1.2.8 2.4 2 2.6 3.4.2 1.6-.8 2.8-2.4 2.8Z')
-    + S('M8.4 20.2c-1.6 0-2.6-1.2-2.4-2.8.2-1.4 1.4-2.6 2.6-3.4 1-.7 2.2-1 3.4-1s2.4.3 3.4 1c1.2.8 2.4 2 2.6 3.4.2 1.6-.8 2.8-2.4 2.8Z')
-    + C(7.4, 8.6, 1.9)
-    + C(12, 6.6, 1.9)
-    + C(16.6, 8.6, 1.9);
-  PATHS['phone'] = A('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
-    + S('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
-    + S('M10.6 5.8h2.8')
-    + S('M11 18.4h2');
-  PATHS['plane'] = A('M20.4 4.2 3.6 10.8l6.6 2.4 2.2 6.6Z')
-    + S('M20.4 4.2 3.6 10.8l6.6 2.4 2.2 6.6Z')
-    + S('M20.4 4.2 10.2 13.2');
-  PATHS['plug'] = A('M4.4 14.6v-2.2a7.6 7.6 0 0 1 15.2 0v2.2Z')
-    + S('M4.4 14.6v-2.2a7.6 7.6 0 0 1 15.2 0v2.2')
-    + S('M4.9 13.6h.4a1.7 1.7 0 0 1 1.7 1.7v3.1a1.7 1.7 0 0 1-1.7 1.7h-.4a1.7 1.7 0 0 1-1.7-1.7v-3.1a1.7 1.7 0 0 1 1.7-1.7Z')
-    + S('M17.7 13.6h.4a1.7 1.7 0 0 1 1.7 1.7v3.1a1.7 1.7 0 0 1-1.7 1.7h-.4a1.7 1.7 0 0 1-1.7-1.7v-3.1a1.7 1.7 0 0 1 1.7-1.7Z');
-  PATHS['recharge'] = A('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
-    + S('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
-    + S('M13.4 7.6 10.4 11.6h2.2l-1.4 3.4 3.4-3.9h-2.1Z')
-    + S('M10.9 17.8h2.2');
-  PATHS['redpacket'] = A('M4.8 4.8h14.4v14.4H4.8Z')
-    + S('M4.8 4.8h14.4v14.4H4.8Z')
-    + S('M4.8 4.8c2.4 2.2 4.4 3.4 7.2 3.4s4.8-1.2 7.2-3.4')
-    + C(12, 13.4, 2.2);
-  PATHS['rent'] = A('M8.2 4.8a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z')
-    + S('M8.2 4.8a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z')
-    + S('M10.8 11 19.4 19.6')
-    + S('M15.4 15.6l2.2 2.2')
-    + S('M17.6 13.4l2.2 2.2');
-  PATHS['salary'] = A('M5 6.4h14a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.4a2 2 0 0 1 2-2Z')
-    + S('M5 6.4h14a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.4a2 2 0 0 1 2-2Z')
-    + C(12, 12, 2.8)
-    + D(6.4, 9.4, 0.6)
-    + D(17.6, 14.6, 0.6);
-  PATHS['scissors'] = A('M6.4 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2ZM17.6 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z')
-    + S('M6.4 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z')
-    + S('M17.6 15a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z')
-    + S('M8.4 15.6 17.4 4.4M15.6 15.6 6.6 4.4');
-  PATHS['secondhand'] = A('M14.6 6.6 16.8 8.8 14.6 11ZM9.4 13 7.2 15.2 9.4 17.4Z')
-    + S('M4.6 8.8h12.2')
-    + S('M14.6 6.6 16.8 8.8 14.6 11')
-    + S('M19.4 15.2H7.2')
-    + S('M9.4 13 7.2 15.2 9.4 17.4');
-  PATHS['settings'] = S('M12 8.8a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4Z')
-    + S('M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8M5.3 5.3l2 2M16.7 16.7l2 2M18.7 5.3l-2 2M7.3 16.7l-2 2');
-  PATHS['shirt'] = A('M8.4 4.6 4.2 7.2l1.8 3.6 2.2-1v9.6h7.6V9.8l2.2 1 1.8-3.6-4.2-2.6Z')
-    + S('M8.4 4.6 4.2 7.2l1.8 3.6 2.2-1v9.6h7.6V9.8l2.2 1 1.8-3.6-4.2-2.6')
-    + S('M9.4 4.6c0 1.6 1.2 2.6 2.6 2.6s2.6-1 2.6-2.6');
-  PATHS['shower'] = A('M6.4 9.2h11.2l-2.8 3.6H9.2Z')
-    + S('M6.4 9.2h11.2l-2.8 3.6H9.2Z')
-    + S('M12 9.2V6.2a3 3 0 0 0-3-3H7.6')
-    + S('M9.6 16.2v1.6M12 17v1.6M14.4 16.2v1.6');
-  PATHS['snack'] = A('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
-    + S('M12 3.8a8.2 8.2 0 1 1 0 16.4 8.2 8.2 0 0 1 0-16.4Z')
-    + D(9.6, 9.8, 1.2)
-    + D(14.4, 9.8, 1.2)
-    + D(9.6, 14.4, 1.2)
-    + D(14.4, 14.4, 1.2);
-  PATHS['sofa'] = A('M7.2 11.2h9.6v4.2H7.2Z')
-    + S('M5.2 11.2V8.6a2 2 0 0 1 2-2h9.6a2 2 0 0 1 2 2v2.6')
-    + S('M3.6 11.2a1.8 1.8 0 0 1 3.6 0v4.2h9.6v-4.2a1.8 1.8 0 0 1 3.6 0v6.2H3.6Z')
-    + S('M6.4 17.4v2M17.6 17.4v2');
-  PATHS['software'] = A('M6.9 18.4h10.2a4.3 4.3 0 0 0 .5-8.6 5.6 5.6 0 0 0-10.7-1.6A3.9 3.9 0 0 0 6.9 18.4Z')
-    + S('M6.9 18.4h10.2a4.3 4.3 0 0 0 .5-8.6 5.6 5.6 0 0 0-10.7-1.6A3.9 3.9 0 0 0 6.9 18.4Z')
-    + S('M12 15.4V9.6')
-    + S('M9.8 11.8 12 9.6l2.2 2.2');
-  PATHS['sport'] = A('M4.4 10.4h2.8v3.2H4.4ZM16.8 10.4h2.8v3.2h-2.8Z')
-    + S('M4.4 10.4v3.2M7.2 8.8v6.4')
-    + S('M19.6 10.4v3.2M16.8 8.8v6.4')
-    + S('M7.2 12h9.6');
-  PATHS['stationery'] = '<g transform="rotate(45 12 12)">' + A('M9.4 17.2V5.6a1.2 1.2 0 0 1 1.2-1.2h2.8a1.2 1.2 0 0 1 1.2 1.2v11.6L12 20Z') + S('M9.4 17.2V5.6a1.2 1.2 0 0 1 1.2-1.2h2.8a1.2 1.2 0 0 1 1.2 1.2v11.6L12 20Z') + S('M9.4 8.6h5.2') + '</g>';
-  PATHS['subscription'] = A('M4.4 17.4 3.6 8.2l5.3 3.9L12 5.6l3.1 6.5 5.3-3.9-.8 9.2Z')
-    + S('M4.4 17.4 3.6 8.2l5.3 3.9L12 5.6l3.1 6.5 5.3-3.9-.8 9.2Z');
-  PATHS['supermarket'] = A('M8.2 13.2h10l2.4-6.6H6.6Z')
-    + S('M3.2 4.4h2.6l2.4 8.8h10l2.4-6.6H6.6')
-    + C(9.4, 18.8, 1.6)
-    + C(17.2, 18.8, 1.6);
-  PATHS['takeout'] = A('M5.0 10.6h14l-1 9.6H6Z')
-    + S('M5.0 10.6h14l-1 9.6H6Z')
-    + S('M5.4 14.4h13.2')
-    + S('M9.2 6.8c.9-.9-.7-1.9.2-2.8')
-    + S('M14.4 6.8c.9-.9-.7-1.9.2-2.8');
-  PATHS['ticket'] = A('M3.8 8.4V6.6h16.4v1.8a2.4 2.4 0 0 0 0 4.8v1.8H3.8v-1.8a2.4 2.4 0 0 0 0-4.8Z')
-    + S('M3.8 8.4V6.6h16.4v1.8a2.4 2.4 0 0 0 0 4.8v1.8H3.8v-1.8a2.4 2.4 0 0 0 0-4.8Z')
-    + S('M9.4 6.6v1.6M9.4 11.4v1.6M9.4 16.2v.8');
-  PATHS['topup'] = A('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
-    + S('M9.8 3h4.4a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.8a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.8 3Z')
-    + S('M13.4 7.6 10.4 11.6h2.2l-1.4 3.4 3.4-3.9h-2.1Z')
-    + S('M10.9 17.8h2.2');
-  PATHS['tuition'] = A('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
-    + S('M2.8 9.6 12 5.2l9.2 4.4-9.2 4.4Z')
-    + S('M6.4 11.4v4.2c0 1.6 2.5 2.8 5.6 2.8s5.6-1.2 5.6-2.8v-4.2')
-    + S('M21.2 9.6v5.2');
-  PATHS['utility-bill'] = A('M7 4.6s3.6 4.6 3.6 7.4a3.6 3.6 0 0 1-7.2 0C3.4 9.2 7 4.6 7 4.6Z')
-    + S('M7 4.6s3.6 4.6 3.6 7.4a3.6 3.6 0 0 1-7.2 0C3.4 9.2 7 4.6 7 4.6Z')
-    + S('M19.6 5.4 14.8 12h2.6l-3 6.6 4.8-6.6h-2.6Z');
-  PATHS['washer'] = A('M7.4 3.6h9.2a2.4 2.4 0 0 1 2.4 2.4v12a2.4 2.4 0 0 1-2.4 2.4H7.4A2.4 2.4 0 0 1 5 18V6a2.4 2.4 0 0 1 2.4-2.4Z')
-    + S('M7.4 3.6h9.2a2.4 2.4 0 0 1 2.4 2.4v12a2.4 2.4 0 0 1-2.4 2.4H7.4A2.4 2.4 0 0 1 5 18V6a2.4 2.4 0 0 1 2.4-2.4Z')
-    + S('M5 7.6h14')
-    + C(12, 14.2, 3.6)
-    + D(8.6, 5.6, 0.8);
-  PATHS['wrench'] = A('M15.8 4.2a4.6 4.6 0 0 0-4.2 6.4L4.4 17.8a1.9 1.9 0 0 0 2.7 2.7l7.2-7.2a4.6 4.6 0 0 0 5.5-6.3l-2.7 2.7-1.6-1.6Z')
-    + S('M15.8 4.2a4.6 4.6 0 0 0-4.2 6.4L4.4 17.8a1.9 1.9 0 0 0 2.7 2.7l7.2-7.2a4.6 4.6 0 0 0 5.5-6.3l-2.7 2.7-1.6-1.6Z');
-
-  /* ---- 图标 v2 结束 ---- */
 
   var META = Object.create(null);
   var CUSTOM_KEYS = [];
